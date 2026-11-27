@@ -796,6 +796,57 @@ void GenomeTrackFixedBin::read_interval(const GInterval &interval)
 		}
 		reset_sliding_window_state();
 	} else {
+		// MIN and/or MAX with no other function than AVG, NEAREST, SUM, EXISTS and SIZE, on a mapped track:
+		// one pass over the mapped bins, giving what the loop below gives (the same values in the same order;
+		// none of these functions slides)
+		constexpr uint32_t minmax_mask = (1u << MIN) | (1u << MAX);
+		constexpr uint32_t plain_mask = minmax_mask | (1u << AVG) | (1u << NEAREST) | (1u << SUM) |
+			(1u << EXISTS) | (1u << SIZE) | (1u << WEIGHTED_SUM);
+		if (m_mmap_data && !m_use_quantile && (m_func_mask & minmax_mask) && !(m_func_mask & ~plain_mask)) {
+			// an unregistered MIN or MAX starts as NaN, which no comparison replaces
+			float min_v = has_function(MIN) ? numeric_limits<float>::max() : numeric_limits<float>::quiet_NaN();
+			float max_v = has_function(MAX) ? -numeric_limits<float>::max() : numeric_limits<float>::quiet_NaN();
+			double sum_accum = 0;
+			uint64_t num_vs = 0;
+			// the bins read_bins_bulk reads: clamped to the samples, a stored inf is NaN
+			const int64_t bins_read = std::min(ebin - sbin, m_num_samples - sbin);
+			if (bins_read > 0) {
+				const float *vals = m_mmap_data + sbin;
+				for (int64_t i = 0; i < bins_read; ++i) {
+					const float v = vals[i];
+					if (std::isfinite(v)) {
+						sum_accum += v;
+						if (v < min_v)
+							min_v = v;
+						if (v > max_v)
+							max_v = v;
+						++num_vs;
+					}
+				}
+				const float last_v = vals[bins_read - 1];
+				m_cached_bin_idx = sbin + bins_read - 1;
+				m_cached_bin_val = std::isinf(last_v) ? numeric_limits<float>::quiet_NaN() : last_v;
+				m_cache_valid = true;
+				m_cur_bin = sbin + bins_read;
+				m_cur_coord = (sbin + bins_read) * m_bin_size;
+			}
+
+			if (num_vs > 0) {
+				m_last_sum = (float)sum_accum;
+				m_last_avg = m_last_nearest = (float)(sum_accum / num_vs);
+				m_last_min = min_v;
+				m_last_max = max_v;
+			} else
+				m_last_avg = m_last_nearest = m_last_sum = m_last_min = m_last_max = numeric_limits<float>::quiet_NaN();
+			if (has_function(EXISTS))
+				m_last_exists = num_vs > 0;
+			if (has_function(SIZE))
+				m_last_size = num_vs;
+			m_lse_sliding_valid = false;
+			m_running_lse_initialized = false;
+			return;
+		}
+
 		uint64_t num_vs = 0;
 		double stddev_mean = 0;
 		double stddev_m2 = 0;
