@@ -99,8 +99,6 @@ private:
 	vector<int64_t> m_expr_itr_scope_chrom_idx;
 	bool            m_isend;
 	bool            m_do_report_progress;
-	// the bin size of each dense track that create_expr_iterator() checked, by track name
-	unordered_map<string, unsigned> m_dense_bin_sizes;
 	// whether eval_next() fills the 1D buffers with fill_bins_bulk() (see can_fill_bins_bulk())
 	bool            m_bulk_bins{false};
 

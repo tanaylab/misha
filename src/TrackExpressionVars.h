@@ -297,14 +297,15 @@ public:
 
 	// Whether every variable is a track named as is - a dense track that is not a virtual track,
 	// so no function, shift, filter or percentile - and there are no sequence, interval or value
-	// variables. The value of an interval of a fixed-bin iterator is then that of the bin it lies
-	// in, as long as the iterator's bin size is the tracks' (see TrackExprScanner::fill_bins_bulk).
+	// variables. The value of an interval is then the mean of the track's bins it overlaps (see
+	// TrackExprScanner::fill_bins_bulk).
 	bool dense_tracks_only() const;
 
-	// For dense_tracks_only() variables: sets slots idx, idx + 1, ... of every variable to the values
-	// of bins first_bin, first_bin + 1, ... (num_bins of them), as set_vars() sets them for the
-	// iterator intervals of these bins. interval is the last of these intervals.
-	void set_vars_bins(const GInterval &interval, int64_t first_bin, unsigned num_bins, unsigned idx);
+	// For dense_tracks_only() variables: sets slots idx, idx + 1, ... of every variable as set_vars()
+	// sets them for intervals[0], intervals[1], ... (num_bins of them), the intervals of bins
+	// first_bin, first_bin + 1, ... of a fixed-bin iterator of bin size bin_size, clipped to one
+	// scope interval.
+	void set_vars_bins(const GInterval *intervals, int64_t first_bin, int64_t bin_size, unsigned num_bins, unsigned idx);
 
 private:
     rdb::IntervUtils &m_iu;

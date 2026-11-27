@@ -2326,37 +2326,76 @@ bool TrackExpressionVars::dense_tracks_only() const
 	return true;
 }
 
-void TrackExpressionVars::set_vars_bins(const GInterval &interval, int64_t first_bin, unsigned num_bins, unsigned idx)
+// The value read_interval() gives an interval of a plain dense track (read_interval_single_function,
+// AVG) whose bins are vals[0], ..., vals[n - 1]: the finite values summed in bin order in a double,
+// divided by their number and rounded to float, or NaN when there is none.
+static inline double avg_of_bins(const float *vals, int64_t n)
 {
+	double sum = 0;
+	uint64_t num_vs = 0;
+	for (int64_t i = 0; i < n; ++i) {
+		if (std::isfinite(vals[i])) {
+			sum += vals[i];
+			++num_vs;
+		}
+	}
+	return num_vs ? (double)(float)(sum / num_vs) : (double)numeric_limits<float>::quiet_NaN();
+}
+
+void TrackExpressionVars::set_vars_bins(const GInterval *intervals, int64_t first_bin, int64_t bin_size, unsigned num_bins, unsigned idx)
+{
+	const GInterval &interval = intervals[num_bins - 1];
 	if (m_interval1d.chromid != interval.chromid)
 		start_chrom(interval);
 
 	m_interval1d = interval;
 
 	for (Track_var &var : m_track_vars) {
-		int64_t num_read = 0;
-		const float *bin_vals = nullptr;
+		GenomeTrackFixedBin *track = (GenomeTrackFixedBin *)var.track_n_imdf->track.get();
+		const int64_t track_bin_size = track->get_bin_size();
+		double *vals = var.var + idx;
 
 		try {
-			GenomeTrackFixedBin *track = (GenomeTrackFixedBin *)var.track_n_imdf->track.get();
-			// in place when the track is mapped
-			bin_vals = track->mapped_bins(first_bin, num_bins, num_read);
-			if (!bin_vals) {
-				num_read = track->read_bins_bulk(first_bin, num_bins, m_bin_vals);
-				bin_vals = m_bin_vals.data();
+			if (track_bin_size == bin_size) {
+				// One bin an interval
+				int64_t num_read = 0;
+				// in place when the track is mapped
+				const float *bin_vals = track->mapped_bins(first_bin, num_bins, num_read);
+				if (!bin_vals) {
+					num_read = track->read_bins_bulk(first_bin, num_bins, m_bin_vals);
+					bin_vals = m_bin_vals.data();
+				}
+
+				// The value read_interval() gives for one bin is (float)(0. + v): NaN for a stored NaN
+				// or inf, and -0 becomes 0. A bin past the end of the data is NaN.
+				for (int64_t i = 0; i < num_read; ++i)
+					vals[i] = std::isfinite(bin_vals[i]) ? 0. + bin_vals[i] : numeric_limits<float>::quiet_NaN();
+				for (int64_t i = num_read; i < (int64_t)num_bins; ++i)
+					vals[i] = numeric_limits<float>::quiet_NaN();
+			} else {
+				// The track's bins sbin, ..., ebin - 1 of each interval, as read_interval_single_function
+				// finds them; in place from one read of the run when the track is mapped
+				const int64_t run_sbin = intervals[0].start / track_bin_size;
+				const int64_t run_ebin = (int64_t)ceil(interval.end / (double)track_bin_size);
+				int64_t num_read = 0;
+				const float *bin_vals = track->mapped_bins(run_sbin, run_ebin - run_sbin, num_read);
+
+				for (unsigned i = 0; i < num_bins; ++i) {
+					const int64_t sbin = intervals[i].start / track_bin_size;
+					const int64_t ebin = (int64_t)ceil(intervals[i].end / (double)track_bin_size);
+
+					if (bin_vals) {
+						const int64_t n = min(ebin, run_sbin + num_read) - sbin;
+						vals[i] = n > 0 ? avg_of_bins(bin_vals + (sbin - run_sbin), n) : (double)numeric_limits<float>::quiet_NaN();
+					} else {
+						const int64_t n = track->read_bins_bulk(sbin, ebin - sbin, m_bin_vals);
+						vals[i] = avg_of_bins(m_bin_vals.data(), n);
+					}
+				}
 			}
 		} catch (TGLException &e) {
 			verror("%s", e.msg());
 		}
-
-		// The value read_interval() gives for one bin (read_interval_single_function, AVG) is
-		// (float)(0. + v): NaN for a stored NaN or inf, and -0 becomes 0. A bin past the end of
-		// the data is NaN.
-		double *vals = var.var + idx;
-		for (int64_t i = 0; i < num_read; ++i)
-			vals[i] = std::isfinite(bin_vals[i]) ? 0. + bin_vals[i] : numeric_limits<float>::quiet_NaN();
-		for (int64_t i = num_read; i < (int64_t)num_bins; ++i)
-			vals[i] = numeric_limits<float>::quiet_NaN();
 	}
 }
 

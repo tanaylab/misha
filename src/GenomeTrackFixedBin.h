@@ -56,7 +56,8 @@ public:
 	// was removed.
 	void init_read_metadata(const char *filename, int chromid);
 
-	unsigned get_bin_size() const { return m_bin_size; }
+	// a dependent object reads through its master and has no bin size of its own
+	unsigned get_bin_size() const { return m_master_obj ? m_master_obj->get_bin_size() : m_bin_size; }
 
 	bool item_at(int chromid, int64_t coord, int64_t &start, int64_t &end) override {
 		// a dependent object reads through its master and has no bin size of its own
