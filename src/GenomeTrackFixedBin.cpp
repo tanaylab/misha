@@ -542,14 +542,20 @@ void GenomeTrackFixedBin::read_interval_single_function(const GInterval &interva
 	int64_t sbin = (int64_t)(interval.start / m_bin_size);
 	int64_t ebin = (int64_t)ceil(interval.end / (double)m_bin_size);
 
-	// Read all bins in the interval
-	m_scratch_bin_vals.clear();
-	int64_t bins_read = read_bins_bulk(sbin, ebin - sbin, m_scratch_bin_vals);
-	auto& bin_vals = m_scratch_bin_vals;
+	// Read all bins in the interval: in place when the track is mapped, where a stored inf is still inf,
+	// so the loops below skip what is not finite (read_bins_bulk makes an inf NaN)
+	int64_t bins_read = 0;
+	const float *bin_vals = mapped_bins(sbin, ebin - sbin, bins_read);
+	if (!bin_vals) {
+		m_scratch_bin_vals.clear();
+		bins_read = read_bins_bulk(sbin, ebin - sbin, m_scratch_bin_vals);
+		bin_vals = m_scratch_bin_vals.data();
+	}
 
 	if (bins_read > 0) {
+		const float last_v = bin_vals[bins_read - 1];
 		m_cached_bin_idx = sbin + bins_read - 1;
-		m_cached_bin_val = bin_vals[bins_read - 1];
+		m_cached_bin_val = std::isinf(last_v) ? numeric_limits<float>::quiet_NaN() : last_v;
 		m_cache_valid = true;
 	}
 
@@ -559,7 +565,7 @@ void GenomeTrackFixedBin::read_interval_single_function(const GInterval &interva
 		uint64_t num_vs = 0;
 		double sum_accum = 0;
 		for (int64_t i = 0; i < bins_read; ++i) {
-			if (!std::isnan(bin_vals[i])) {
+			if (std::isfinite(bin_vals[i])) {
 				sum_accum += bin_vals[i];
 				++num_vs;
 			}
@@ -577,7 +583,7 @@ void GenomeTrackFixedBin::read_interval_single_function(const GInterval &interva
 		double sum_accum = 0;
 		uint64_t num_vs = 0;
 		for (int64_t i = 0; i < bins_read; ++i) {
-			if (!std::isnan(bin_vals[i])) {
+			if (std::isfinite(bin_vals[i])) {
 				sum_accum += bin_vals[i];
 				++num_vs;
 			}
@@ -590,7 +596,7 @@ void GenomeTrackFixedBin::read_interval_single_function(const GInterval &interva
 		m_last_lse = -numeric_limits<float>::infinity();
 		uint64_t num_vs = 0;
 		for (int64_t i = 0; i < bins_read; ++i) {
-			if (!std::isnan(bin_vals[i])) {
+			if (std::isfinite(bin_vals[i])) {
 				lse_accumulate(m_last_lse, bin_vals[i]);
 				++num_vs;
 			}
@@ -604,7 +610,7 @@ void GenomeTrackFixedBin::read_interval_single_function(const GInterval &interva
 		m_last_min = numeric_limits<float>::max();
 		uint64_t num_vs = 0;
 		for (int64_t i = 0; i < bins_read; ++i) {
-			if (!std::isnan(bin_vals[i])) {
+			if (std::isfinite(bin_vals[i])) {
 				if (bin_vals[i] < m_last_min)
 					m_last_min = bin_vals[i];
 				++num_vs;
@@ -620,7 +626,7 @@ void GenomeTrackFixedBin::read_interval_single_function(const GInterval &interva
 		m_last_max = -numeric_limits<float>::max();
 		uint64_t num_vs = 0;
 		for (int64_t i = 0; i < bins_read; ++i) {
-			if (!std::isnan(bin_vals[i])) {
+			if (std::isfinite(bin_vals[i])) {
 				if (bin_vals[i] > m_last_max)
 					m_last_max = bin_vals[i];
 				++num_vs;
@@ -634,7 +640,7 @@ void GenomeTrackFixedBin::read_interval_single_function(const GInterval &interva
 	case EXISTS: {
 		m_last_exists = 0;
 		for (int64_t i = 0; i < bins_read; ++i) {
-			if (!std::isnan(bin_vals[i])) {
+			if (std::isfinite(bin_vals[i])) {
 				m_last_exists = 1;
 				break;
 			}
@@ -645,7 +651,7 @@ void GenomeTrackFixedBin::read_interval_single_function(const GInterval &interva
 	case SIZE: {
 		uint64_t num_vs = 0;
 		for (int64_t i = 0; i < bins_read; ++i) {
-			if (!std::isnan(bin_vals[i]))
+			if (std::isfinite(bin_vals[i]))
 				++num_vs;
 		}
 		m_last_size = num_vs;
@@ -657,7 +663,7 @@ void GenomeTrackFixedBin::read_interval_single_function(const GInterval &interva
 		double stddev_mean = 0;
 		double stddev_m2 = 0;
 		for (int64_t i = 0; i < bins_read; ++i) {
-			if (!std::isnan(bin_vals[i])) {
+			if (std::isfinite(bin_vals[i])) {
 				++num_vs;
 				const double delta = bin_vals[i] - stddev_mean;
 				stddev_mean += delta / static_cast<double>(num_vs);

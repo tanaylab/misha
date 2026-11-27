@@ -2335,9 +2335,16 @@ void TrackExpressionVars::set_vars_bins(const GInterval &interval, int64_t first
 
 	for (Track_var &var : m_track_vars) {
 		int64_t num_read = 0;
+		const float *bin_vals = nullptr;
 
 		try {
-			num_read = ((GenomeTrackFixedBin *)var.track_n_imdf->track.get())->read_bins_bulk(first_bin, num_bins, m_bin_vals);
+			GenomeTrackFixedBin *track = (GenomeTrackFixedBin *)var.track_n_imdf->track.get();
+			// in place when the track is mapped
+			bin_vals = track->mapped_bins(first_bin, num_bins, num_read);
+			if (!bin_vals) {
+				num_read = track->read_bins_bulk(first_bin, num_bins, m_bin_vals);
+				bin_vals = m_bin_vals.data();
+			}
 		} catch (TGLException &e) {
 			verror("%s", e.msg());
 		}
@@ -2347,7 +2354,7 @@ void TrackExpressionVars::set_vars_bins(const GInterval &interval, int64_t first
 		// the data is NaN.
 		double *vals = var.var + idx;
 		for (int64_t i = 0; i < num_read; ++i)
-			vals[i] = std::isnan(m_bin_vals[i]) ? numeric_limits<float>::quiet_NaN() : 0. + m_bin_vals[i];
+			vals[i] = std::isfinite(bin_vals[i]) ? 0. + bin_vals[i] : numeric_limits<float>::quiet_NaN();
 		for (int64_t i = num_read; i < (int64_t)num_bins; ++i)
 			vals[i] = numeric_limits<float>::quiet_NaN();
 	}
