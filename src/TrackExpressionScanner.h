@@ -46,6 +46,18 @@ public:
 	// returns the result of last evaluation of track expression as REAL
 	double last_real(int track_expr_idx) const;
 
+	// The evaluated rows from the current one to the end of the batch, for a caller that copies
+	// them a batch at a time: batch_size() rows, each expression's values (checked as last_real()
+	// checks them) and, for a 1D iterator, the intervals' 1-based chrom ids, starts and ends and
+	// the scope intervals. skip_batch() steps past them as batch_size() calls of next() would.
+	unsigned batch_size() const { return m_eval_buf_size - m_eval_buf_idx; }
+	const double *batch_reals(int track_expr_idx) const;
+	const int *batch_chroms1d() const { return m_1d.expr_itr_intervals_chroms + m_eval_buf_idx; }
+	const double *batch_starts1d() const { return m_1d.expr_itr_intervals_starts + m_eval_buf_idx; }
+	const double *batch_ends1d() const { return m_1d.expr_itr_intervals_ends + m_eval_buf_idx; }
+	const GInterval *batch_scope_intervals1d() const { return &m_1d.expr_itr_scope_intervals[m_eval_buf_idx]; }
+	bool skip_batch() { m_eval_buf_idx = m_eval_buf_size - 1; return next_batch(); }
+
 	// returns the result of last evaluation of track expression as LOGICAL
 	// 1 = true, 0 = false, -1 = NA
 	int    last_logical(int track_expr_idx) const;
@@ -172,6 +184,11 @@ inline bool TrackExprScanner::next()
 
 inline double TrackExprScanner::last_real(int idx) const
 {
+	return *batch_reals(idx);
+}
+
+inline const double *TrackExprScanner::batch_reals(int idx) const
+{
     if (m_eval_exprs[idx] != R_NilValue && !Rf_isReal(m_eval_bufs[idx])) {
         if (RdbInitializer::is_kid()) 
             verror("Expression \"%s\" does not produce a numeric result.", m_track_exprs[idx].c_str());
@@ -182,7 +199,7 @@ inline double TrackExprScanner::last_real(int idx) const
                     "The result of the last expression evaluation was saved in GERROR_EXPR variable.", m_track_exprs[idx].c_str());
         }
     }
-	return m_eval_doubles[idx][m_eval_buf_idx];
+	return m_eval_doubles[idx] + m_eval_buf_idx;
 }
 
 inline int TrackExprScanner::last_logical(int idx) const

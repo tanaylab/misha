@@ -1340,11 +1340,16 @@ SEXP C_gextract(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iterator_pol
 			double *p_starts = REAL(r_starts);
 			double *p_ends = REAL(r_ends);
 
-			// Main scan loop for 1D
-			for (; !scanner.isend(); scanner.next()) {
+			const uint64_t max_rows = iu.get_max_data_size();
+
+			// Main scan loop for 1D: copies the scanner's evaluated batch a column at a time
+			while (!scanner.isend()) {
+				const uint64_t n = scanner.batch_size();
+
 				// Grow all vectors if estimate was too small (rare: scope splitting)
-				if (row >= alloc_size) {
-					alloc_size = alloc_size * 2;
+				if (row + n > alloc_size) {
+					while (row + n > alloc_size)
+						alloc_size = alloc_size * 2;
 					grow_intsxp(r_chroms, p_chroms);
 					grow_realsxp(r_starts, p_starts);
 					grow_realsxp(r_ends, p_ends);
@@ -1354,20 +1359,23 @@ SEXP C_gextract(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iterator_pol
 						grow_realsxp(r_expr_vals[i], p_expr_vals[i]);
 				}
 
-				const GInterval &interval = scanner.last_interval1d();
-				p_chroms[row] = interval.chromid + 1;  // R factors are 1-based
-				p_starts[row] = interval.start;
-				p_ends[row] = interval.end;
-				p_ids[row] = iu.get_orig_interv_idx(scanner.last_scope_interval1d()) + 1;
-
 				for (unsigned iexpr = 0; iexpr < num_exprs; ++iexpr)
-					p_expr_vals[iexpr][row] = scanner.last_real(iexpr);
+					memcpy(p_expr_vals[iexpr] + row, scanner.batch_reals(iexpr), n * sizeof(double));
 
-				p_row_names[row] = (int)(row + 1);
-				row++;
+				memcpy(p_chroms + row, scanner.batch_chroms1d(), n * sizeof(int));  // R factors are 1-based
+				memcpy(p_starts + row, scanner.batch_starts1d(), n * sizeof(double));
+				memcpy(p_ends + row, scanner.batch_ends1d(), n * sizeof(double));
+				const GInterval *scope_intervals = scanner.batch_scope_intervals1d();
+				for (uint64_t i = 0; i < n; ++i)
+					p_ids[row + i] = iu.get_orig_interv_idx(scope_intervals[i]) + 1;
+				for (uint64_t i = 0; i < n; ++i)
+					p_row_names[row + i] = (int)(row + i + 1);
 
-				iu.verify_max_data_size(row, "Result", true, GEXTRACT_FILE_SUGGESTION, "rows");
+				// a check per row stops at row max_rows + 1 and names it
+				iu.verify_max_data_size(min(row + n, max_rows + 1), "Result", true, GEXTRACT_FILE_SUGGESTION, "rows");
+				row += n;
 				check_interrupt();
+				scanner.skip_batch();
 			}
 
 			// Truncate all vectors to actual size
