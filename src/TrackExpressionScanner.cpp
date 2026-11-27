@@ -306,6 +306,7 @@ bool TrackExprScanner::begin(const vector<string> &track_exprs, GIntervalsFetche
 	m_expr_itr_scope_idx.resize(m_eval_buf_limit, -1);
 	m_expr_itr_scope_chrom_idx.resize(m_eval_buf_limit, -1);
 	m_bulk_bins = can_fill_bins_bulk();
+	m_bulk_intervals = can_fill_intervals_bulk();
 
 	return next();
 }
@@ -347,7 +348,9 @@ bool TrackExprScanner::eval_next()
 				fill_bins_bulk();
 			else {
 				for (m_eval_buf_size = 0; m_eval_buf_size < m_eval_buf_limit && !m_expr_itr->isend(); ++m_eval_buf_size)
-					fill_slot1d(m_eval_buf_size);
+					fill_slot1d(m_eval_buf_size, !m_bulk_intervals);
+				if (m_bulk_intervals)
+					m_expr_vars.set_vars_intervals(&m_1d.expr_itr_intervals[0], m_eval_buf_size);
 			}
 
 			// Pad the remainder with sentinel values so R-side vectors remain valid
@@ -432,8 +435,9 @@ bool TrackExprScanner::eval_next()
 	return !m_isend;
 }
 
-// Fills slot idx of the 1D buffers from the iterator's current interval and moves the iterator on.
-void TrackExprScanner::fill_slot1d(unsigned idx)
+// Fills slot idx of the 1D buffers from the iterator's current interval and moves the iterator on;
+// the variables' values too unless set_vars is false.
+void TrackExprScanner::fill_slot1d(unsigned idx, bool set_vars)
 {
 	const GInterval &interval = ((TrackExpression1DIterator *)m_expr_itr)->last_interval();
 
@@ -447,9 +451,11 @@ void TrackExprScanner::fill_slot1d(unsigned idx)
 	m_expr_itr_scope_idx[idx] = ((TrackExpression1DIterator *)m_expr_itr)->get_cur_scope_idx();
 	m_expr_itr_scope_chrom_idx[idx] = ((TrackExpression1DIterator *)m_expr_itr)->get_cur_scope_chrom_idx();
 	// Publish iterator-derived variables for this slot so expressions can use them
-	if (m_row_subs)
-		m_expr_vars.set_substitution((*m_row_subs)[((TrackExpression1DIterator *)m_expr_itr)->get_cur_scope_idx()]);
-	m_expr_vars.set_vars(interval, idx);
+	if (set_vars) {
+		if (m_row_subs)
+			m_expr_vars.set_substitution((*m_row_subs)[((TrackExpression1DIterator *)m_expr_itr)->get_cur_scope_idx()]);
+		m_expr_vars.set_vars(interval, idx);
+	}
 	m_expr_itr->next();
 }
 
@@ -465,6 +471,18 @@ bool TrackExprScanner::can_fill_bins_bulk() const
 		return false;
 
 	if (!dynamic_cast<const TrackExpressionFixedBinIterator *>(m_expr_itr) || !m_expr_vars.dense_tracks_only())
+		return false;
+
+	const char *disable_env = getenv("MISHA_DISABLE_DENSE_BULK_READ");
+	return !disable_env || string(disable_env) != "1";
+}
+
+// With any other 1D iterator and the same expressions, eval_next() fills a batch's intervals first
+// and then sets the variables' values for all of them (TrackExpressionVars::set_vars_intervals), not
+// set_vars() per interval. The same environment variable turns this off.
+bool TrackExprScanner::can_fill_intervals_bulk() const
+{
+	if (m_rows || m_row_subs || m_expr_itr->get_type() != TrackExpressionIteratorBase::INTERVALS1D || !m_expr_vars.dense_tracks_only())
 		return false;
 
 	const char *disable_env = getenv("MISHA_DISABLE_DENSE_BULK_READ");

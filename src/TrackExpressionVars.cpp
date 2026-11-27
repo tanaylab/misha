@@ -2399,6 +2399,54 @@ void TrackExpressionVars::set_vars_bins(const GInterval *intervals, int64_t firs
 	}
 }
 
+void TrackExpressionVars::set_vars_intervals(const GInterval *intervals, unsigned num_intervals)
+{
+	struct Dense_track {
+		GenomeTrackFixedBin *track;
+		int64_t              bin_size;
+		double              *vals;
+	};
+	vector<Dense_track> tracks;
+
+	// a run of intervals of one chromosome at a time
+	for (unsigned first = 0, last; first < num_intervals; first = last) {
+		const int chromid = intervals[first].chromid;
+		for (last = first + 1; last < num_intervals && intervals[last].chromid == chromid; ++last)
+			;
+
+		if (m_interval1d.chromid != chromid)
+			start_chrom(intervals[first]);
+		m_interval1d = intervals[last - 1];
+
+		tracks.clear();
+		for (Track_var &var : m_track_vars) {
+			GenomeTrackFixedBin *track = (GenomeTrackFixedBin *)var.track_n_imdf->track.get();
+			tracks.push_back({track, (int64_t)track->get_bin_size(), var.var});
+		}
+
+		// Interval by interval, every track's bins of the interval: the tracks' reads of one interval
+		// are independent of each other, which a track at a time over the run would not overlap.
+		try {
+			for (unsigned i = first; i < last; ++i) {
+				for (const Dense_track &t : tracks) {
+					// the bins read_interval_single_function reads, and its AVG of them
+					const int64_t sbin = intervals[i].start / t.bin_size;
+					const int64_t ebin = (int64_t)ceil(intervals[i].end / (double)t.bin_size);
+					int64_t num_read = 0;
+					const float *bin_vals = t.track->mapped_bins(sbin, ebin - sbin, num_read);
+					if (!bin_vals) {
+						num_read = t.track->read_bins_bulk(sbin, ebin - sbin, m_bin_vals);
+						bin_vals = m_bin_vals.data();
+					}
+					t.vals[i] = avg_of_bins(bin_vals, num_read);
+				}
+			}
+		} catch (TGLException &e) {
+			verror("%s", e.msg());
+		}
+	}
+}
+
 std::vector<std::pair<int64_t, int64_t>> TrackExpressionVars::seq_read_offsets() const
 {
 	std::vector<std::pair<int64_t, int64_t>> offs;

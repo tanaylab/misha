@@ -113,6 +113,8 @@ private:
 	bool            m_do_report_progress;
 	// whether eval_next() fills the 1D buffers with fill_bins_bulk() (see can_fill_bins_bulk())
 	bool            m_bulk_bins{false};
+	// whether eval_next() sets a batch's values after its intervals (see can_fill_intervals_bulk())
+	bool            m_bulk_intervals{false};
 
 	struct {
 		GIntervals   intervals;  // iterator intervals
@@ -153,8 +155,9 @@ private:
 
 	bool next_batch();
 	bool eval_next();
-	void fill_slot1d(unsigned idx);
+	void fill_slot1d(unsigned idx, bool set_vars = true);
 	bool can_fill_bins_bulk() const;
+	bool can_fill_intervals_bulk() const;
 	void fill_bins_bulk();
 	void report_progress();
 

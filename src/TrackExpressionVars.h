@@ -307,6 +307,10 @@ public:
 	// scope interval.
 	void set_vars_bins(const GInterval *intervals, int64_t first_bin, int64_t bin_size, unsigned num_bins, unsigned idx);
 
+	// For dense_tracks_only() variables: sets slots 0, ..., num_intervals - 1 of every variable as
+	// set_vars() sets them for intervals[0], ..., intervals[num_intervals - 1], any 1D intervals.
+	void set_vars_intervals(const GInterval *intervals, unsigned num_intervals);
+
 private:
     rdb::IntervUtils &m_iu;
     string                  m_groot;
