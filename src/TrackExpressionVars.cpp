@@ -2342,6 +2342,49 @@ static inline double avg_of_bins(const float *vals, int64_t n)
 	return num_vs ? (double)(float)(sum / num_vs) : (double)numeric_limits<float>::quiet_NaN();
 }
 
+// avg_of_bins of four tracks' bins, vals[k][0], ..., vals[k][n[k] - 1], into *avgs[k]: the four sums'
+// adds interleaved in one loop, each sum still adding its own track's finite bins in bin order.
+static inline void avg_of_bins4(const float *const *vals, const int64_t *n, double *const *avgs)
+{
+	const float *v0 = vals[0], *v1 = vals[1], *v2 = vals[2], *v3 = vals[3];
+	double s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+	uint64_t c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+	const int64_t num = min(min(n[0], n[1]), min(n[2], n[3]));
+
+	for (int64_t i = 0; i < num; ++i) {
+		if (std::isfinite(v0[i])) {
+			s0 += v0[i];
+			++c0;
+		}
+		if (std::isfinite(v1[i])) {
+			s1 += v1[i];
+			++c1;
+		}
+		if (std::isfinite(v2[i])) {
+			s2 += v2[i];
+			++c2;
+		}
+		if (std::isfinite(v3[i])) {
+			s3 += v3[i];
+			++c3;
+		}
+	}
+
+	const double sums[4] = {s0, s1, s2, s3};
+	const uint64_t counts[4] = {c0, c1, c2, c3};
+	for (int k = 0; k < 4; ++k) {
+		double sum = sums[k];
+		uint64_t num_vs = counts[k];
+		for (int64_t i = num; i < n[k]; ++i) {
+			if (std::isfinite(vals[k][i])) {
+				sum += vals[k][i];
+				++num_vs;
+			}
+		}
+		*avgs[k] = num_vs ? (double)(float)(sum / num_vs) : (double)numeric_limits<float>::quiet_NaN();
+	}
+}
+
 void TrackExpressionVars::set_vars_bins(const GInterval *intervals, int64_t first_bin, int64_t bin_size, unsigned num_bins, unsigned idx)
 {
 	const GInterval &interval = intervals[num_bins - 1];
@@ -2425,9 +2468,15 @@ void TrackExpressionVars::set_vars_intervals(const GInterval *intervals, unsigne
 		}
 
 		// Interval by interval, every track's bins of the interval: the tracks' reads of one interval
-		// are independent of each other, which a track at a time over the run would not overlap.
+		// are independent of each other, which a track at a time over the run would not overlap. Mapped
+		// tracks are averaged four at a time in one loop, so that their loads and add chains overlap too.
 		try {
 			for (unsigned i = first; i < last; ++i) {
+				const float *held_vals[4];
+				int64_t held_n[4];
+				double *held_avgs[4];
+				int num_held = 0;
+
 				for (const Dense_track &t : tracks) {
 					// the bins read_interval_single_function reads, and its AVG of them
 					const int64_t sbin = intervals[i].start / t.bin_size;
@@ -2436,10 +2485,21 @@ void TrackExpressionVars::set_vars_intervals(const GInterval *intervals, unsigne
 					const float *bin_vals = t.track->mapped_bins(sbin, ebin - sbin, num_read);
 					if (!bin_vals) {
 						num_read = t.track->read_bins_bulk(sbin, ebin - sbin, m_bin_vals);
-						bin_vals = m_bin_vals.data();
+						t.vals[i] = avg_of_bins(m_bin_vals.data(), num_read);
+						continue;
 					}
-					t.vals[i] = avg_of_bins(bin_vals, num_read);
+
+					held_vals[num_held] = bin_vals;
+					held_n[num_held] = num_read;
+					held_avgs[num_held] = t.vals + i;
+					if (++num_held == 4) {
+						avg_of_bins4(held_vals, held_n, held_avgs);
+						num_held = 0;
+					}
 				}
+
+				for (int k = 0; k < num_held; ++k)
+					*held_avgs[k] = avg_of_bins(held_vals[k], held_n[k]);
 			}
 		} catch (TGLException &e) {
 			verror("%s", e.msg());
