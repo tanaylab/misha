@@ -233,6 +233,9 @@ SEXP gmapply_multitask(SEXP _intervals, SEXP _fn, SEXP _track_exprs, SEXP _enabl
 
 			TrackExprScanner scanner(iu);
 			int interval_idx = -1;
+			// the strand of the current scope interval, read when its first value is: once the
+			// scanner moves past its last value, the scanner's scope interval is the next one
+			bool minus_strand = false;
 			vector<double> result(kid_intervals1d ? kid_intervals1d->size() : kid_intervals2d->size(), numeric_limits<double>::quiet_NaN());
 			vector< vector<double> > vals(num_track_exprs);
 
@@ -258,6 +261,7 @@ SEXP gmapply_multitask(SEXP _intervals, SEXP _fn, SEXP _track_exprs, SEXP _enabl
 					INTEGER(rinterv_id)[0] = scanner.get_iterator()->is_1d() ?
 						iu.get_orig_interv_idx(scanner.last_scope_interval1d()) + 1 :
 						iu.get_orig_interv_idx(scanner.last_scope_interval2d()) + 1;
+					minus_strand = scanner.get_iterator()->is_1d() && scanner.last_scope_interval1d().strand == -1;
 
 					for (unsigned iexpr = 0; iexpr < num_track_exprs; ++iexpr)
 						vals[iexpr].clear();
@@ -287,7 +291,7 @@ SEXP gmapply_multitask(SEXP _intervals, SEXP _fn, SEXP _track_exprs, SEXP _enabl
 						rarg = CDR(rarg);
 						SETCAR(rarg, rvars[iexpr]);
 
-						if (scanner.get_iterator()->is_1d() && scanner.last_scope_interval1d().strand == -1) {
+						if (minus_strand) {
 							for (unsigned i = 0; i < num_vals; ++i)
 								REAL(rvars[iexpr])[i] = vals[iexpr][num_vals - i - 1];
 						} else {
