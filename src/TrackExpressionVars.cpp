@@ -2447,6 +2447,195 @@ void TrackExpressionVars::set_vars_intervals(const GInterval *intervals, unsigne
 	}
 }
 
+bool TrackExpressionVars::minmax_tracks_only() const
+{
+	if (!m_interv_vars.empty() || !m_value_vars.empty() || m_track_vars.empty())
+		return false;
+
+	for (const Track_var &var : m_track_vars) {
+		if ((var.val_func != Track_var::REG && var.val_func != Track_var::SUM && var.val_func != Track_var::REG_MIN &&
+			 var.val_func != Track_var::REG_MAX) || var.filter)
+			return false;
+
+		const Track_n_imdf &track_n_imdf = *var.track_n_imdf;
+		if (track_n_imdf.type != GenomeTrack::FIXED_BIN || track_n_imdf.imdf2d || !track_n_imdf.slice.empty())
+			return false;
+	}
+
+	// One function alone takes another path (read_interval_single_function); so would the first read of a track
+	// shared with another shift before that one's functions join it, were either alone.
+	for (const Track_n_imdf &track_n_imdf : m_track_n_imdfs) {
+		uint32_t funcs = 0;
+		for (const Track_var &var : m_track_vars) {
+			if (var.track_n_imdf == &track_n_imdf)
+				funcs |= 1u << var.val_func;
+		}
+		if (!(funcs & ((1u << Track_var::REG_MIN) | (1u << Track_var::REG_MAX))) || __builtin_popcount(funcs) < 2)
+			return false;
+	}
+	return true;
+}
+
+// The avg, sum, min and max read_interval() gives windows of more than one bin a[0], ..., a[na - 1] and
+// b[0], ..., b[nb - 1] of a track whose functions hold MIN or MAX and one more (a stored inf is no value):
+// the finite values in bin order, summed in a double, the extremes by strict comparison from +-FLT_MAX, the
+// sum and the mean rounded to float; NaN without a value. Written to out_a[0..3] and out_b[0..3]. The two
+// windows are read in lockstep, so that one's chain of additions runs beside the other's.
+static void reduce_two_windows(const float *a, int64_t na, const float *b, int64_t nb, float *out_a, float *out_b)
+{
+	double sum_a = 0, sum_b = 0;
+	int64_t num_a = 0, num_b = 0;
+	float min_a = numeric_limits<float>::max(), max_a = -numeric_limits<float>::max();
+	float min_b = min_a, max_b = max_a;
+
+	int64_t i = 0;
+	for (; i < na && i < nb; ++i) {
+		const float va = a[i];
+		const float vb = b[i];
+		if (std::isfinite(va)) {
+			sum_a += va;
+			++num_a;
+			if (va < min_a)
+				min_a = va;
+			if (va > max_a)
+				max_a = va;
+		}
+		if (std::isfinite(vb)) {
+			sum_b += vb;
+			++num_b;
+			if (vb < min_b)
+				min_b = vb;
+			if (vb > max_b)
+				max_b = vb;
+		}
+	}
+	for (int64_t j = i; j < na; ++j) {
+		const float va = a[j];
+		if (std::isfinite(va)) {
+			sum_a += va;
+			++num_a;
+			if (va < min_a)
+				min_a = va;
+			if (va > max_a)
+				max_a = va;
+		}
+	}
+	for (int64_t j = i; j < nb; ++j) {
+		const float vb = b[j];
+		if (std::isfinite(vb)) {
+			sum_b += vb;
+			++num_b;
+			if (vb < min_b)
+				min_b = vb;
+			if (vb > max_b)
+				max_b = vb;
+		}
+	}
+
+	const float nan = numeric_limits<float>::quiet_NaN();
+	out_a[0] = num_a ? (float)(sum_a / num_a) : nan;
+	out_a[1] = num_a ? (float)sum_a : nan;
+	out_a[2] = num_a ? min_a : nan;
+	out_a[3] = num_a ? max_a : nan;
+	if (out_b) {
+		out_b[0] = num_b ? (float)(sum_b / num_b) : nan;
+		out_b[1] = num_b ? (float)sum_b : nan;
+		out_b[2] = num_b ? min_b : nan;
+		out_b[3] = num_b ? max_b : nan;
+	}
+}
+
+void TrackExpressionVars::set_vars_minmax(const GInterval *intervals, unsigned num_intervals, unsigned idx)
+{
+	const GInterval &interval = intervals[num_intervals - 1];
+	if (m_interval1d.chromid != interval.chromid)
+		start_chrom(interval);
+	m_interval1d = interval;
+
+	const int64_t chrom_size = (int64_t)m_iu.get_chromkey().get_chrom_size(interval.chromid);
+	const float nan = numeric_limits<float>::quiet_NaN();
+
+	// the avg, sum, min and max of each interval, for one track and shift at a time
+	m_minmax_vals.resize(4 * (size_t)num_intervals);
+	float *res = m_minmax_vals.data();
+
+	for (Track_n_imdf &track_n_imdf : m_track_n_imdfs) {
+		GenomeTrackFixedBin *track = (GenomeTrackFixedBin *)track_n_imdf.track.get();
+		const int64_t bin_size = track->get_bin_size();
+		const Iterator_modifier1D *imdf = track_n_imdf.imdf1d;
+
+		// all the chromosome's bins, in place when the track is mapped
+		int64_t num_samples = 0;
+		const float *bins = track->mapped_bins(0, numeric_limits<int64_t>::max(), num_samples);
+
+		// The bins sbin, ..., ebin - 1 read_interval() reads for interval i shifted as Iterator_modifier1D::transform
+		// shifts it, or false when the shifted interval is out of range. (end + bin_size - 1) / bin_size is
+		// read_interval's ceil(end / (double)bin_size) for any end below 2^53.
+		auto window = [&](unsigned i, int64_t &sbin, int64_t &ebin) {
+			int64_t start = intervals[i].start;
+			int64_t end = intervals[i].end;
+			if (imdf) {
+				start = max(start + imdf->sshift, (int64_t)0);
+				end = min(end + imdf->eshift, chrom_size);
+				if (start >= end)
+					return false;
+			}
+			sbin = start / bin_size;
+			ebin = (end + bin_size - 1) / bin_size;
+			return true;
+		};
+
+		try {
+			for (unsigned i = 0; i < num_intervals; ++i) {
+				float *out = res + 4 * (size_t)i;
+				int64_t sbin, ebin;
+
+				if (!window(i, sbin, ebin)) {
+					out[0] = out[1] = out[2] = out[3] = nan;
+					continue;
+				}
+
+				if (ebin == sbin + 1) {
+					// one bin: its value itself for every function (-0 stays -0), NaN for a stored NaN or inf or past the data
+					float v = nan;
+					if (bins) {
+						if (sbin < num_samples)
+							v = bins[sbin];
+					} else if (track->read_bins_bulk(sbin, 1, m_bin_vals))
+						v = m_bin_vals[0];
+					out[0] = out[1] = out[2] = out[3] = std::isfinite(v) ? v : nan;
+					continue;
+				}
+
+				if (!bins) {
+					const int64_t n = track->read_bins_bulk(sbin, ebin - sbin, m_bin_vals);
+					reduce_two_windows(m_bin_vals.data(), n, nullptr, 0, out, nullptr);
+					continue;
+				}
+
+				// with the next interval when it reads more than one bin too
+				int64_t sbin2, ebin2;
+				if (i + 1 < num_intervals && window(i + 1, sbin2, ebin2) && ebin2 > sbin2 + 1) {
+					reduce_two_windows(bins + min(sbin, num_samples), min(ebin, num_samples) - sbin,
+									   bins + min(sbin2, num_samples), min(ebin2, num_samples) - sbin2, out, out + 4);
+					++i;
+				} else
+					reduce_two_windows(bins + min(sbin, num_samples), min(ebin, num_samples) - sbin, nullptr, 0, out, nullptr);
+			}
+		} catch (TGLException &e) {
+			verror("%s", e.msg());
+		}
+
+		for (Track_var &var : m_track_vars) {
+			if (var.track_n_imdf != &track_n_imdf)
+				continue;
+			const int k = var.val_func == Track_var::REG ? 0 : var.val_func == Track_var::SUM ? 1 : var.val_func == Track_var::REG_MIN ? 2 : 3;
+			for (unsigned i = 0; i < num_intervals; ++i)
+				var.var[idx + i] = res[4 * (size_t)i + k];
+		}
+	}
+}
+
 std::vector<std::pair<int64_t, int64_t>> TrackExpressionVars::seq_read_offsets() const
 {
 	std::vector<std::pair<int64_t, int64_t>> offs;

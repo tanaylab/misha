@@ -113,6 +113,8 @@ private:
 	bool            m_do_report_progress;
 	// whether eval_next() fills the 1D buffers with fill_bins_bulk() (see can_fill_bins_bulk())
 	bool            m_bulk_bins{false};
+	// whether fill_bins_bulk() sets the values with set_vars_minmax() rather than set_vars_bins()
+	bool            m_bulk_minmax{false};
 	// whether eval_next() sets a batch's values after its intervals (see can_fill_intervals_bulk())
 	bool            m_bulk_intervals{false};
 

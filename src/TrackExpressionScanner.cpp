@@ -306,6 +306,7 @@ bool TrackExprScanner::begin(const vector<string> &track_exprs, GIntervalsFetche
 	m_expr_itr_scope_idx.resize(m_eval_buf_limit, -1);
 	m_expr_itr_scope_chrom_idx.resize(m_eval_buf_limit, -1);
 	m_bulk_bins = can_fill_bins_bulk();
+	m_bulk_minmax = m_bulk_bins && !m_expr_vars.dense_tracks_only();
 	m_bulk_intervals = can_fill_intervals_bulk();
 
 	return next();
@@ -463,14 +464,18 @@ void TrackExprScanner::fill_slot1d(unsigned idx, bool set_vars)
 // (TrackExpressionVars::dense_tracks_only), the value of an iterator interval is the mean of the
 // track's bins it overlaps: the value of the one bin it lies in when the track's bin size is the
 // iterator's. fill_bins_bulk() then fills a run of iterator bins with one loop per track, not a
-// read_interval() per interval and track. MISHA_DISABLE_DENSE_BULK_READ=1 in the environment turns
-// this off (read as MISHA_DISABLE_SPATIAL_SLIDING is), so that tests can compare the two.
+// read_interval() per interval and track. So does it when every variable is the avg, sum, min or max of
+// a dense track, shifted or not, and every track and shift has min or max with another function
+// (TrackExpressionVars::minmax_tracks_only): fill_bins_bulk() then reads each interval's window in one
+// loop (TrackExpressionVars::set_vars_minmax). MISHA_DISABLE_DENSE_BULK_READ=1 in the environment
+// turns this off (read as MISHA_DISABLE_SPATIAL_SLIDING is), so that tests can compare the two.
 bool TrackExprScanner::can_fill_bins_bulk() const
 {
 	if (m_rows || m_row_subs || m_expr_itr->get_type() != TrackExpressionIteratorBase::FIXED_BIN)
 		return false;
 
-	if (!dynamic_cast<const TrackExpressionFixedBinIterator *>(m_expr_itr) || !m_expr_vars.dense_tracks_only())
+	if (!dynamic_cast<const TrackExpressionFixedBinIterator *>(m_expr_itr) ||
+		(!m_expr_vars.dense_tracks_only() && !m_expr_vars.minmax_tracks_only()))
 		return false;
 
 	const char *disable_env = getenv("MISHA_DISABLE_DENSE_BULK_READ");
@@ -491,7 +496,7 @@ bool TrackExprScanner::can_fill_intervals_bulk() const
 
 // Fills the 1D buffers as fill_slot1d() would, a run of bins of one scope interval at a time:
 // the intervals are clipped to the scope interval as TrackExpressionFixedBinIterator::next() clips
-// them, and the values come from TrackExpressionVars::set_vars_bins().
+// them, and the values come from TrackExpressionVars::set_vars_bins() or set_vars_minmax().
 void TrackExprScanner::fill_bins_bulk()
 {
 	TrackExpressionFixedBinIterator &itr = *(TrackExpressionFixedBinIterator *)m_expr_itr;
@@ -553,7 +558,10 @@ void TrackExprScanner::fill_bins_bulk()
 		fill_n(m_expr_itr_scope_chrom_idx.begin() + first, num_bins, scope_chrom_idx);
 		m_1d.cur_chromid = chromid;
 
-		m_expr_vars.set_vars_bins(intervals, first_bin, binsize, (unsigned)num_bins, m_eval_buf_size);
+		if (m_bulk_minmax)
+			m_expr_vars.set_vars_minmax(intervals, (unsigned)num_bins, m_eval_buf_size);
+		else
+			m_expr_vars.set_vars_bins(intervals, first_bin, binsize, (unsigned)num_bins, m_eval_buf_size);
 		m_eval_buf_size += num_bins;
 		itr.advance(num_bins);
 	}

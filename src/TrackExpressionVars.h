@@ -311,6 +311,18 @@ public:
 	// set_vars() sets them for intervals[0], ..., intervals[num_intervals - 1], any 1D intervals.
 	void set_vars_intervals(const GInterval *intervals, unsigned num_intervals);
 
+	// Whether every variable is the avg, sum, min or max of a dense track (a virtual track, shifted
+	// or not, or the track named as is) with no filter, percentile, slice or 2D shift, there are no
+	// sequence, interval or value variables, and the functions of every track and shift hold min or
+	// max and one more: read_interval() then reduces each interval in one loop over its bins
+	// (GenomeTrackFixedBin::read_interval), whatever the order of the variables.
+	bool minmax_tracks_only() const;
+
+	// For minmax_tracks_only() variables: sets slots idx, ..., idx + num_intervals - 1 of every
+	// variable as set_vars() sets them for intervals[0], ..., intervals[num_intervals - 1], 1D
+	// intervals of one chromosome.
+	void set_vars_minmax(const GInterval *intervals, unsigned num_intervals, unsigned idx);
+
 private:
     rdb::IntervUtils &m_iu;
     string                  m_groot;
@@ -387,6 +399,7 @@ private:
 	bool                                     m_has_track_vars{true};
 
 	std::vector<float>                       m_bin_vals;  // set_vars_bins
+	std::vector<float>                       m_minmax_vals;  // set_vars_minmax
 
 	void                 parse_imdf(SEXP rvtrack, const string &vtrack, Iterator_modifier1D *imdf1d, Iterator_modifier2D *imdf2d);
 	Iterator_modifier1D *add_imdf(const Iterator_modifier1D &imdf1d);
