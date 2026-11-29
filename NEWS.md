@@ -1,3 +1,7 @@
+# misha 5.21.2
+
+* `gcluster.run()` no longer submits with `qsub -V`, which copied the whole environment of the session, tokens and passwords included, into the job record and the SGE spool files, where other users of the cluster can read it. The jobs now get only the variables named in the new argument `env.vars` (by default the search path, the library paths of R, the locale, `TMPDIR` and the thread variables), passed by name with `qsub -v`; add a name there for a job that needs another variable.
+
 # misha 5.21.1
 
 * The macOS conda package builds again; 5.20.0 and 5.21.0 could not be built with the current macOS conda toolchain (clang 23).

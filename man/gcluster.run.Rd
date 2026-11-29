@@ -10,7 +10,8 @@ gcluster.run(
   max.jobs = 400,
   debug = FALSE,
   R = "R",
-  control_dir = NULL
+  control_dir = NULL,
+  env.vars = .gcluster.env.vars
 )
 }
 \arguments{
@@ -27,6 +28,11 @@ gcluster.run(
 \item{control_dir}{directory where the control files are stored. Note that this
 directory should be accessible from all nodes. If 'NULL', a temporary directory
 would be created under the current misha database.}
+
+\item{env.vars}{names of the environment variables the jobs get (with
+'qsub -v'); names that are not set are left out. The default passes the
+search path, the library paths of R, the locale, TMPDIR and the thread
+variables; add a name here for a job that needs another variable.}
 }
 \value{
 Return value ('retv') is a list, such that 'retv[[i]]' represents
@@ -51,7 +57,12 @@ therefore the commands must be inter-independent.
 Optional flags to 'qsub' command can be passed through 'opt.flags'
 parameter. Users are strongly recommended to use only '-l' flag as other
 flags might interfere with those that are already used (-terse, -S, -o, -e,
--V). For additional information please refer to the manual of 'qsub'.
+-v). For additional information please refer to the manual of 'qsub'.
+
+The jobs get only the environment variables named in 'env.vars' (those that
+are set), passed by name with 'qsub -v'. 'qsub -V' is not used: it copies the
+whole environment, tokens and passwords included, into the job record and the
+spool files of SGE, where other users of the cluster can read it.
 
 The maximal number of simultaneously submitted jobs is controlled by
 'max.jobs'.
