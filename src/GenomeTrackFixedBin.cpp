@@ -1276,13 +1276,13 @@ void GenomeTrackFixedBin::init_read(const char *filename, const char *mode, int 
 	// be read at the old offsets. The cached index is checked against the file once per track and
 	// call, where the track's type is read (GenomeTrack::get_type); a size or signature error that is
 	// still met (a track read without that, or replaced in between) has the read done once more
-	// with the index as it is now and track.dat reopened (a handle kept open from before may be the
-	// replaced file). An error with the current index is raised as it is.
+	// with the index as it is now and track.dat reopened (a handle or mapping kept open from before
+	// may be the replaced file). An error with the current index is raised as it is.
 	const std::string track_dir = GenomeTrack::get_track_dir(filename);
 	try {
 		init_read_once(filename, mode, chromid, setup_mmap);
 	} catch (TGLException &) {
-		if (!drop_stale_index(track_dir) && !m_dat_open)
+		if (!drop_stale_index(track_dir) && !m_dat_open && !m_mmap.is_open())
 			throw;
 		m_bfile.close();
 		m_dat_open = false;
@@ -1296,7 +1296,6 @@ void GenomeTrackFixedBin::init_read_once(const char *filename, const char *mode,
 {
 	m_base_offset = 0; // Reset for per-chromosome
 	m_cur_coord = 0;
-	uint64_t header_start = 0;
 	uint64_t total_bytes = 0;
 	m_cached_bin_idx = -1;
 	m_cached_bin_val = numeric_limits<float>::quiet_NaN();
@@ -1323,13 +1322,17 @@ void GenomeTrackFixedBin::init_read_once(const char *filename, const char *mode,
 	// hot iterator path) and returns nullptr when the track has no index.
 	const std::string track_dir = GenomeTrack::get_track_dir(filename);
 	auto idx = get_track_index(track_dir);
+	const std::string dat_path = track_dir + "/track.dat";
 
 	if (idx) {
 		// --- INDEXED PATH ---
-		const std::string dat_path  = track_dir + "/track.dat";
+		// track.dat stays mapped across the contigs of a track (below). The mapping then gives the
+		// contig's header too, so a contig switch does not reopen the file to read 4 bytes. A mapping
+		// exists only after a non-empty contig, so m_bin_size is set by then.
+		const bool mapped = setup_mmap && strcmp(mode, "rb") == 0 && m_mmap.is_open() && m_mmap_path == dat_path;
 
 		// Reopen file if: not open, path changed, or mode changed
-		if (!m_dat_open || m_dat_path != dat_path || m_dat_mode != mode) {
+		if (!mapped && (!m_dat_open || m_dat_path != dat_path || m_dat_mode != mode)) {
 			m_bfile.close();
 			if (m_bfile.open(dat_path.c_str(), mode))
 				TGLError<GenomeTrackFixedBin>("Cannot open %s: %s", dat_path.c_str(), strerror(errno));
@@ -1364,17 +1367,22 @@ void GenomeTrackFixedBin::init_read_once(const char *filename, const char *mode,
 			return;
 		}
 
-		if (entry->offset + entry->length > (uint64_t)m_bfile.file_size())
+		if (entry->offset + entry->length > (mapped ? (uint64_t)m_mmap.size() : (uint64_t)m_bfile.file_size()))
 			TGLError<GenomeTrackFixedBin>("Index entry of chromosome %d extends past the end of %s", chromid, dat_path.c_str());
-		if (m_bfile.seek(entry->offset, SEEK_SET))
-			TGLError<GenomeTrackFixedBin>("Failed to seek to offset %llu in %s",
-				(unsigned long long)entry->offset, dat_path.c_str());
 
-		header_start = entry->offset;
 		// For indexed format, read just bin_size (no signature)
 		// The data was copied as-is from per-chromosome files which have: bin_size + values
-		if (m_bfile.read(&m_bin_size, sizeof(m_bin_size)) != sizeof(m_bin_size))
-			TGLError<GenomeTrackFixedBin>("Invalid fixed-bin header in %s", dat_path.c_str());
+		if (mapped) {
+			if (entry->offset + sizeof(m_bin_size) > m_mmap.size())
+				TGLError<GenomeTrackFixedBin>("Invalid fixed-bin header in %s", dat_path.c_str());
+			memcpy(&m_bin_size, m_mmap.data() + entry->offset, sizeof(m_bin_size));
+		} else {
+			if (m_bfile.seek(entry->offset, SEEK_SET))
+				TGLError<GenomeTrackFixedBin>("Failed to seek to offset %llu in %s",
+					(unsigned long long)entry->offset, dat_path.c_str());
+			if (m_bfile.read(&m_bin_size, sizeof(m_bin_size)) != sizeof(m_bin_size))
+				TGLError<GenomeTrackFixedBin>("Invalid fixed-bin header in %s", dat_path.c_str());
+		}
 
 		m_base_offset = entry->offset; 
 		total_bytes = entry->length;
@@ -1392,12 +1400,11 @@ void GenomeTrackFixedBin::init_read_once(const char *filename, const char *mode,
 			TGLError<GenomeTrackFixedBin>("Invalid format of a dense track file %s", filename);
 		}
 
-		header_start = 0;
 		total_bytes = m_bfile.file_size();
 	}
 
 	// --- COMMON LOGIC ---
-	const uint64_t header_size = m_bfile.tell() - header_start;
+	const uint64_t header_size = sizeof(m_bin_size);
 	if (total_bytes < header_size)
 		TGLError<GenomeTrackFixedBin>("Invalid format of a dense track file %s", filename);
 	const uint64_t data_bytes = total_bytes - header_size;
@@ -1412,7 +1419,7 @@ void GenomeTrackFixedBin::init_read_once(const char *filename, const char *mode,
 	// For indexed format: reuse existing mmap if same file (avoid re-mmap per chromosome)
 	// (m_mmap_data / m_mmap_num_bins / m_cur_bin were reset at the top of init_read.)
 	if (setup_mmap && strcmp(mode, "rb") == 0 && m_num_samples > 0) {
-		const std::string file_path = m_dat_open ? m_dat_path : std::string(filename);
+		const std::string file_path = idx ? dat_path : std::string(filename);
 
 		// Only re-mmap if file changed (indexed format reuses same track.dat)
 		if (!m_mmap.is_open() || m_mmap_path != file_path) {
@@ -1442,8 +1449,8 @@ void GenomeTrackFixedBin::init_read_once(const char *filename, const char *mode,
 	// When the mmap path is active, m_bfile is dead weight — read_next_bin
 	// and read_bins_bulk both branch through m_mmap_data instead. Close it
 	// so per-track FILE*s do not pile up across thousands of motif tracks
-	// and overflow RLIMIT_NOFILE. Header re-reads on chrom transitions
-	// just reopen via the smart-handle / per-chrom path above.
+	// and overflow RLIMIT_NOFILE. On chrom transitions an indexed track
+	// reads the header from the mapping; a per-chrom track reopens its file.
 	if (m_mmap_data) {
 		m_bfile.close();
 		m_dat_open = false;
