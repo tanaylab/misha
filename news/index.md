@@ -2,6 +2,11 @@
 
 ## misha (development version)
 
+- Faster
+  [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md)
+  on dense tracks and their virtual tracks, and on PWM virtual tracks
+  over coarse bins, at any `gmax.processes`; results are unchanged.
+
 - **Behavior fix:** with multitasking,
   [`gintervals.mapply()`](https://tanaylab.github.io/misha/reference/gintervals.mapply.md)
   could pass a minus-strand interval’s values in plus-strand order, and
