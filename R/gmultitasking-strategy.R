@@ -230,14 +230,39 @@
         # original track positions handled by worker i, in chunk order
         orig_pos <- c(orig_pos, which(assignment == i))
     }
-    value_df <- do.call(cbind, out_value_cols)
-    names(value_df) <- out_value_names
     # Restore the requested track order: the round-robin split emits columns as
     # worker1's tracks, worker2's, ... which is not the caller's track order.
-    value_df <- value_df[, order(orig_pos), drop = FALSE]
+    ord <- order(orig_pos)
 
-    iv_df <- base[, seq_len(iv_n), drop = FALSE]
-    out <- cbind(iv_df, value_df)
+    # cbind() of data frames goes through data.frame(), which expands each
+    # argument's row names and checks them: O(rows) per worker, seconds for a
+    # million rows over 24 workers. When every result has the same number of
+    # rows and automatic row names, and no column name is empty, NA or a
+    # duplicated interval column, the columns are joined as lists into the
+    # object the two cbind() calls below return.
+    n_rows <- .row_names_info(base, 2L)
+    iv_names <- names(base)[seq_len(iv_n)]
+    col_names <- c(iv_names, out_value_names)
+    plain <- n_rows > 0L && !anyNA(col_names) && all(nzchar(col_names)) &&
+        !anyDuplicated(iv_names) &&
+        all(vapply(results[!nullish], function(r) {
+            rn <- .row_names_info(r, 0L)
+            is.data.frame(r) && is.integer(rn) && length(rn) == 2L && is.na(rn[1L]) && abs(rn[2L]) == n_rows
+        }, logical(1)))
+    if (plain) {
+        value_names <- out_value_names[ord]
+        if (anyDuplicated(value_names)) value_names <- make.unique(value_names)
+        out <- c(.subset(base, seq_len(iv_n)), unlist(out_value_cols, recursive = FALSE, use.names = FALSE)[ord])
+        names(out) <- c(iv_names, value_names)
+        class(out) <- "data.frame"
+        attr(out, "row.names") <- .set_row_names(n_rows)
+    } else {
+        value_df <- do.call(cbind, out_value_cols)
+        names(value_df) <- out_value_names
+        value_df <- value_df[, ord, drop = FALSE]
+        iv_df <- base[, seq_len(iv_n), drop = FALSE]
+        out <- cbind(iv_df, value_df)
+    }
     if (has_id) {
         out[["intervalID"]] <- base[["intervalID"]]
     }
