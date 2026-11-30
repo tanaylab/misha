@@ -1,4 +1,4 @@
-# misha (development version)
+# misha 5.21.2
 
 * Faster `gextract()` on dense tracks and their virtual tracks, and on PWM virtual tracks over coarse bins, at any `gmax.processes`; results are unchanged.
 
