@@ -56,26 +56,36 @@ using namespace rdb;
 static const char *GEXTRACT_FILE_SUGGESTION =
 	"  - Write the result to a file, which gmax.data.size does not limit: gextract(..., file = \"x.tsv\") or file = \"x.parquet\"\n";
 
+// binsize: if given, set to the bin size of a fixed-bin iterator, else to 0
 static uint64_t estimate_records_for_expr(
 	IntervUtils &iu,
 	SEXP exprs,
 	GIntervalsFetcher1D *scope1d,
 	GIntervalsFetcher2D *scope2d,
 	SEXP iterator_policy,
-	SEXP band)
+	SEXP band,
+	int64_t *binsize = NULL)
 {
+	if (binsize)
+		*binsize = 0;
+
 	uint64_t estimated = iu.estimate_num_bins(iterator_policy, scope1d, scope2d);
-	if (estimated)
+	if (estimated) {
+		if (binsize && Rf_length(iterator_policy) == 1)
+			*binsize = Rf_isReal(iterator_policy) ? (int64_t)REAL(iterator_policy)[0] : INTEGER(iterator_policy)[0];
 		return estimated;
+	}
 
 	// Try to infer iterator details when iterator policy is implicit.
 	TrackExprScanner scanner(iu);
 	TrackExpressionIteratorBase *expr_itr = scanner.create_expr_iterator(exprs, scope1d, scope2d, iterator_policy, band, true);
 
 	if (auto *bin_itr = dynamic_cast<TrackExpressionFixedBinIterator *>(expr_itr)) {
-		int64_t binsize = bin_itr->get_bin_size();
-		if (binsize > 0) {
-			SEXP rbinsize = PROTECT(Rf_ScalarReal((double)binsize));
+		int64_t itr_binsize = bin_itr->get_bin_size();
+		if (itr_binsize > 0) {
+			if (binsize)
+				*binsize = itr_binsize;
+			SEXP rbinsize = PROTECT(Rf_ScalarReal((double)itr_binsize));
 			estimated = iu.estimate_num_bins(rbinsize, scope1d, scope2d);
 			UNPROTECT(1);
 			return estimated;
@@ -118,6 +128,23 @@ static uint64_t estimate_records_for_expr(
 	}
 
 	return 0;
+}
+
+// The number of rows a fixed-bin iterator gives over the intervals: the bins each interval
+// overlaps, found as TrackExpressionFixedBinIterator::next() finds them, and one row for an
+// empty interval
+static uint64_t count_fixed_bin_rows(GIntervalsFetcher1D *intervals, int64_t binsize)
+{
+	uint64_t num_rows = 0;
+
+	for (intervals->begin_iter(); !intervals->isend(); intervals->next()) {
+		const GInterval &interval = intervals->cur_interval();
+		int64_t first_bin = (int64_t)(interval.start / (double)binsize);
+		int64_t end_bin = (int64_t)ceil(interval.end / (double)binsize);
+
+		num_rows += end_bin > first_bin ? end_bin - first_bin : 1;
+	}
+	return num_rows;
 }
 
 static uint64_t inflate_estimated_records(IntervUtils &iu, uint64_t estimated, double factor)
@@ -512,6 +539,9 @@ static SEXP transform_intervals_join(SEXP answer, SEXP _intervals,
 // memory: the interval columns, one column per expression and intervalID, rows in kid
 // order. A kid's block holds its intervals (GInterval or GInterval2D records), then their
 // intervalIDs, then one run of doubles per expression (see the kid's pack_data() calls).
+// A block allocated by allocate_res_columns() (1D) holds the columns themselves instead:
+// chrom, start, end, intervalID, then one per expression, each get_kid_res_capacity()
+// records long.
 //
 // This is the data frame convert_intervs() builds from the concatenated intervals, down
 // to the attributes: factor levels from the chrom key (a separate levels vector per chrom
@@ -565,11 +595,12 @@ static SEXP build_answer_from_kids(IntervUtils &iu, bool is_1d, unsigned num_exp
 	int *ids_col = INTEGER(ids);
 
 	vector<const char *> kid_res(nkids);
-	vector<uint64_t> kid_size(nkids), kid_offset(nkids);
+	vector<uint64_t> kid_size(nkids), kid_offset(nkids), kid_capacity(nkids);
 	uint64_t offset = 0;
 	for (int i = 0; i < nkids; ++i) {
 		kid_res[i] = (const char *)get_kid_res(i);
 		kid_size[i] = get_kid_res_size(i);
+		kid_capacity[i] = get_kid_res_capacity(i);
 		kid_offset[i] = offset;
 		offset += kid_size[i];
 	}
@@ -582,6 +613,8 @@ static SEXP build_answer_from_kids(IntervUtils &iu, bool is_1d, unsigned num_exp
 	auto copy_kid = [&](int i) {
 		const uint64_t n = kid_size[i];
 		const uint64_t o = kid_offset[i];
+		const uint64_t capacity = kid_capacity[i];
+		const uint64_t stride = capacity ? capacity : n;
 		const char *ptr = kid_res[i];
 
 		if (!n)
@@ -612,7 +645,17 @@ static SEXP build_answer_from_kids(IntervUtils &iu, bool is_1d, unsigned num_exp
 #endif
 		};
 
-		if (is_1d) {
+		if (capacity) {
+			memcpy(chrom_cols[0] + o, ptr, n * sizeof(int));
+			ptr += capacity * sizeof(int);
+			for (double *coords : coord_cols) {
+				memcpy(coords + o, ptr, n * sizeof(double));
+				ptr += capacity * sizeof(double);
+				release(ptr);
+			}
+			memcpy(ids_col + o, ptr, n * sizeof(int));
+			ptr += capacity * sizeof(int);
+		} else if (is_1d) {
 			int *chroms = chrom_cols[0];
 			double *starts = coord_cols[0], *ends = coord_cols[1];
 			for (uint64_t j = 0; j < n; ++j) {
@@ -638,18 +681,20 @@ static SEXP build_answer_from_kids(IntervUtils &iu, bool is_1d, unsigned num_exp
 				ends2[o + j] = interv.end2();
 			}
 		}
-		ptr += n * interv_size;
-		release(ptr);
+		if (!capacity) {
+			ptr += n * interv_size;
+			release(ptr);
 
-		static_assert(sizeof(unsigned) == sizeof(int), "intervalID is packed as unsigned");
-		memcpy(ids_col + o, ptr, n * sizeof(unsigned));
-		ptr += n * sizeof(unsigned);
+			static_assert(sizeof(unsigned) == sizeof(int), "intervalID is packed as unsigned");
+			memcpy(ids_col + o, ptr, n * sizeof(unsigned));
+			ptr += n * sizeof(unsigned);
+		}
 
 		// column by column, so that a thread holds at most about one column of shared
 		// memory that is copied but not yet released
 		for (unsigned iexpr = 0; iexpr < num_exprs; ++iexpr) {
 			memcpy(value_cols[iexpr] + o, ptr, n * sizeof(double));
-			ptr += n * sizeof(double);
+			ptr += stride * sizeof(double);
 			release(ptr);
 		}
 	};
@@ -1340,11 +1385,16 @@ SEXP C_gextract(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iterator_pol
 			double *p_starts = REAL(r_starts);
 			double *p_ends = REAL(r_ends);
 
-			// Main scan loop for 1D
-			for (; !scanner.isend(); scanner.next()) {
+			const uint64_t max_rows = iu.get_max_data_size();
+
+			// Main scan loop for 1D: copies the scanner's evaluated batch a column at a time
+			while (!scanner.isend()) {
+				const uint64_t n = scanner.batch_size();
+
 				// Grow all vectors if estimate was too small (rare: scope splitting)
-				if (row >= alloc_size) {
-					alloc_size = alloc_size * 2;
+				if (row + n > alloc_size) {
+					while (row + n > alloc_size)
+						alloc_size = alloc_size * 2;
 					grow_intsxp(r_chroms, p_chroms);
 					grow_realsxp(r_starts, p_starts);
 					grow_realsxp(r_ends, p_ends);
@@ -1354,20 +1404,23 @@ SEXP C_gextract(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iterator_pol
 						grow_realsxp(r_expr_vals[i], p_expr_vals[i]);
 				}
 
-				const GInterval &interval = scanner.last_interval1d();
-				p_chroms[row] = interval.chromid + 1;  // R factors are 1-based
-				p_starts[row] = interval.start;
-				p_ends[row] = interval.end;
-				p_ids[row] = iu.get_orig_interv_idx(scanner.last_scope_interval1d()) + 1;
-
 				for (unsigned iexpr = 0; iexpr < num_exprs; ++iexpr)
-					p_expr_vals[iexpr][row] = scanner.last_real(iexpr);
+					memcpy(p_expr_vals[iexpr] + row, scanner.batch_reals(iexpr), n * sizeof(double));
 
-				p_row_names[row] = (int)(row + 1);
-				row++;
+				memcpy(p_chroms + row, scanner.batch_chroms1d(), n * sizeof(int));  // R factors are 1-based
+				memcpy(p_starts + row, scanner.batch_starts1d(), n * sizeof(double));
+				memcpy(p_ends + row, scanner.batch_ends1d(), n * sizeof(double));
+				const GInterval *scope_intervals = scanner.batch_scope_intervals1d();
+				for (uint64_t i = 0; i < n; ++i)
+					p_ids[row + i] = iu.get_orig_interv_idx(scope_intervals[i]) + 1;
+				for (uint64_t i = 0; i < n; ++i)
+					p_row_names[row + i] = (int)(row + i + 1);
 
-				iu.verify_max_data_size(row, "Result", true, GEXTRACT_FILE_SUGGESTION, "rows");
+				// a check per row stops at row max_rows + 1 and names it
+				iu.verify_max_data_size(min(row + n, max_rows + 1), "Result", true, GEXTRACT_FILE_SUGGESTION, "rows");
+				row += n;
 				check_interrupt();
+				scanner.skip_batch();
 			}
 
 			// Truncate all vectors to actual size
@@ -1580,7 +1633,7 @@ SEXP gextract_multitask(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iter
 		// along the sorted scope)
 		if (filename && is_parquet_file(filename)) {
 			int num_kids = iu.prepare4multitasking(_exprs, intervals1d, intervals2d, _iterator_policy, _band,
-												   allow_multichrom_range_split_for_gextract(_iterator_policy, intervset_out));
+												   allow_multichrom_range_split_for_gextract(_iterator_policy, intervset_out), true);
 
 			// one shard, or an empty scope (whose file C_gextract writes too)
 			if (num_kids <= 1)
@@ -1705,7 +1758,7 @@ SEXP gextract_multitask(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iter
 		// We intentionally rely on prepare4multitasking() + runtime allocation guards,
 		// because estimate-based auto-disabling previously regressed gextract throughput.
 		bool allow_multichrom_1d_range_split = allow_multichrom_range_split_for_gextract(_iterator_policy, intervset_out);
-		int num_kids = iu.prepare4multitasking(_exprs, intervals1d, intervals2d, _iterator_policy, _band, allow_multichrom_1d_range_split);
+		int num_kids = iu.prepare4multitasking(_exprs, intervals1d, intervals2d, _iterator_policy, _band, allow_multichrom_1d_range_split, true);
 
 		if (!num_kids)
 			rreturn(R_NilValue);
@@ -1715,7 +1768,8 @@ SEXP gextract_multitask(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iter
 
 		bool is_1d_iterator = iu.is_1d_iterator(_exprs, intervals1d, intervals2d, _iterator_policy);
 		// Estimate number of records to cap shared-memory allocation size
-		uint64_t base_estimated_records = estimate_records_for_expr(iu, _exprs, intervals1d, intervals2d, _iterator_policy, _band);
+		int64_t binsize1d = 0;
+		uint64_t base_estimated_records = estimate_records_for_expr(iu, _exprs, intervals1d, intervals2d, _iterator_policy, _band, &binsize1d);
 		double max_records_factor = iu.get_multitask_max_records_factor();
 		uint64_t estimated_records = inflate_estimated_records(iu, base_estimated_records, max_records_factor);
 
@@ -1877,6 +1931,54 @@ SEXP gextract_multitask(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iter
 			TrackExprScanner scanner(iu);
 			auto t_scan_start = std::chrono::steady_clock::now();
 
+			// The rows of a fixed-bin iterator are counted in advance (before the scan, which
+			// iterates the same intervals) and written straight into the result, a batch of
+			// each column at a time
+			uint64_t capacity = is_1d_iterator && binsize1d > 0 ? count_fixed_bin_rows(kid_intervals1d, binsize1d) : 0;
+
+			scanner.begin(_exprs, kid_intervals1d, kid_intervals2d, _iterator_policy, _band);
+
+			const TrackExpressionFixedBinIterator *bin_itr = dynamic_cast<const TrackExpressionFixedBinIterator *>(scanner.get_iterator());
+			if (capacity && bin_itr && bin_itr->get_bin_size() == binsize1d) {
+				const uint64_t max_rows = iu.get_max_data_size();
+
+				// the per-row check of the loop further down, made once for all the rows: it fails
+				// with the message that check gives when the scan reaches the limit
+				iu.verify_max_data_size(min(capacity, max_rows + 1), "Result", true, GEXTRACT_FILE_SUGGESTION, "rows");
+
+				// chrom (1-based, as R factors are), start, end, intervalID, then one column per expression
+				char *chroms = (char *)allocate_res_columns(capacity);
+				char *starts = chroms + capacity * sizeof(int);
+				char *ends = starts + capacity * sizeof(double);
+				char *ids = ends + capacity * sizeof(double);
+				char *vals = ids + capacity * sizeof(int);
+				vector<int> batch_ids;
+				uint64_t row = 0;
+
+				for (; !scanner.isend(); scanner.skip_batch()) {
+					const uint64_t n = scanner.batch_size();
+					const GInterval *scope_intervals = scanner.batch_scope_intervals1d();
+
+					// More rows than counted would write past the block: fail as allocate_res() fails
+					// when the arena is full, on which the parent runs the call serially
+					if (n > capacity - row)
+						verror("Result size exceeded the maximal allowed: more rows than counted.");
+
+					memcpy(chroms + row * sizeof(int), scanner.batch_chroms1d(), n * sizeof(int));
+					memcpy(starts + row * sizeof(double), scanner.batch_starts1d(), n * sizeof(double));
+					memcpy(ends + row * sizeof(double), scanner.batch_ends1d(), n * sizeof(double));
+					batch_ids.resize(n);
+					for (uint64_t i = 0; i < n; ++i)
+						batch_ids[i] = iu.get_orig_interv_idx(scope_intervals[i]) + 1;
+					memcpy(ids + row * sizeof(int), batch_ids.data(), n * sizeof(int));
+					for (unsigned iexpr = 0; iexpr < num_exprs; ++iexpr)
+						memcpy(vals + (iexpr * capacity + row) * sizeof(double), scanner.batch_reals(iexpr), n * sizeof(double));
+					row += n;
+				}
+				update_res_data_size(row);
+				rreturn(R_NilValue);
+			}
+
 			// Pre-reserve buffers to avoid reallocations during the scan.
 			uint64_t kid_size = is_1d_iterator ? kid_intervals1d->size() : kid_intervals2d->size();
 			if (is_1d_iterator)
@@ -1887,7 +1989,7 @@ SEXP gextract_multitask(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iter
 			for (unsigned i = 0; i < num_exprs; ++i)
 				values[i].reserve(kid_size);
 			
-			for (scanner.begin(_exprs, kid_intervals1d, kid_intervals2d, _iterator_policy, _band); !scanner.isend(); scanner.next()) {
+			for (; !scanner.isend(); scanner.next()) {
 				for (unsigned iexpr = 0; iexpr < num_exprs; ++iexpr)
 					values[iexpr].push_back(scanner.last_real(iexpr));
 			

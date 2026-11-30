@@ -1,5 +1,7 @@
 # misha (development version)
 
+* Faster `gextract()` on dense tracks and their virtual tracks, and on PWM virtual tracks over coarse bins, at any `gmax.processes`; results are unchanged.
+
 * **Behavior fix:** with multitasking, `gintervals.mapply()` could pass a minus-strand interval's values in plus-strand order, and the other way round, when strands were mixed. Functions that ignore the order, such as `max` or `sum`, were not affected.
 
 # misha 5.21.1

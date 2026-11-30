@@ -56,7 +56,8 @@ public:
 	// was removed.
 	void init_read_metadata(const char *filename, int chromid);
 
-	unsigned get_bin_size() const { return m_bin_size; }
+	// a dependent object reads through its master and has no bin size of its own
+	unsigned get_bin_size() const { return m_master_obj ? m_master_obj->get_bin_size() : m_bin_size; }
 
 	bool item_at(int chromid, int64_t coord, int64_t &start, int64_t &end) override {
 		// a dependent object reads through its master and has no bin size of its own
@@ -87,6 +88,9 @@ public:
 	bool read_next_bin(float &val);
 	// Bulk read multiple bins into buffer, returns number of bins actually read
 	int64_t read_bins_bulk(int64_t start_bin, int64_t num_bins, std::vector<float> &vals);
+	// The bins read_bins_bulk would read, in place in the mapping: returns them and sets bins_read, or
+	// returns nullptr when the track is not mapped. A stored inf is left as it is (read_bins_bulk gives NaN).
+	const float *mapped_bins(int64_t start_bin, int64_t num_bins, int64_t &bins_read);
 	void write_next_bin(float val);
 	void write_next_bins(float *vals, uint64_t num_vals);
 
@@ -197,6 +201,24 @@ inline void GenomeTrackFixedBin::goto_bin(uint64_t bin)
 	m_cur_coord = bin * m_bin_size;
 }
 
+
+inline const float *GenomeTrackFixedBin::mapped_bins(int64_t start_bin, int64_t num_bins, int64_t &bins_read)
+{
+	if (m_master_obj)
+		return m_master_obj->mapped_bins(start_bin, num_bins, bins_read);
+	if (!m_mmap_data)
+		return nullptr;
+
+	// clamped to the samples, and the cursor moved, as read_bins_bulk does
+	bins_read = num_bins < m_num_samples - start_bin ? num_bins : m_num_samples - start_bin;
+	if (bins_read <= 0) {
+		bins_read = 0;
+		return m_mmap_data;
+	}
+	m_cur_bin = start_bin + bins_read;
+	m_cur_coord = m_cur_bin * m_bin_size;
+	return m_mmap_data + start_bin;
+}
 
 inline bool GenomeTrackFixedBin::read_next_bin(float &val)
 {

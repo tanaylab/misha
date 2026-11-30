@@ -306,6 +306,8 @@ bool TrackExprScanner::begin(const vector<string> &track_exprs, GIntervalsFetche
 	m_expr_itr_scope_idx.resize(m_eval_buf_limit, -1);
 	m_expr_itr_scope_chrom_idx.resize(m_eval_buf_limit, -1);
 	m_bulk_bins = can_fill_bins_bulk();
+	m_bulk_minmax = m_bulk_bins && !m_expr_vars.dense_tracks_only();
+	m_bulk_intervals = can_fill_intervals_bulk();
 
 	return next();
 }
@@ -347,7 +349,9 @@ bool TrackExprScanner::eval_next()
 				fill_bins_bulk();
 			else {
 				for (m_eval_buf_size = 0; m_eval_buf_size < m_eval_buf_limit && !m_expr_itr->isend(); ++m_eval_buf_size)
-					fill_slot1d(m_eval_buf_size);
+					fill_slot1d(m_eval_buf_size, !m_bulk_intervals);
+				if (m_bulk_intervals)
+					m_expr_vars.set_vars_intervals(&m_1d.expr_itr_intervals[0], m_eval_buf_size);
 			}
 
 			// Pad the remainder with sentinel values so R-side vectors remain valid
@@ -432,8 +436,9 @@ bool TrackExprScanner::eval_next()
 	return !m_isend;
 }
 
-// Fills slot idx of the 1D buffers from the iterator's current interval and moves the iterator on.
-void TrackExprScanner::fill_slot1d(unsigned idx)
+// Fills slot idx of the 1D buffers from the iterator's current interval and moves the iterator on;
+// the variables' values too unless set_vars is false.
+void TrackExprScanner::fill_slot1d(unsigned idx, bool set_vars)
 {
 	const GInterval &interval = ((TrackExpression1DIterator *)m_expr_itr)->last_interval();
 
@@ -447,42 +452,51 @@ void TrackExprScanner::fill_slot1d(unsigned idx)
 	m_expr_itr_scope_idx[idx] = ((TrackExpression1DIterator *)m_expr_itr)->get_cur_scope_idx();
 	m_expr_itr_scope_chrom_idx[idx] = ((TrackExpression1DIterator *)m_expr_itr)->get_cur_scope_chrom_idx();
 	// Publish iterator-derived variables for this slot so expressions can use them
-	if (m_row_subs)
-		m_expr_vars.set_substitution((*m_row_subs)[((TrackExpression1DIterator *)m_expr_itr)->get_cur_scope_idx()]);
-	m_expr_vars.set_vars(interval, idx);
+	if (set_vars) {
+		if (m_row_subs)
+			m_expr_vars.set_substitution((*m_row_subs)[((TrackExpression1DIterator *)m_expr_itr)->get_cur_scope_idx()]);
+		m_expr_vars.set_vars(interval, idx);
+	}
 	m_expr_itr->next();
 }
 
-// With a fixed-bin iterator whose bin size is that of every track, and only dense tracks named
-// as is in the expressions (TrackExpressionVars::dense_tracks_only), every iterator interval lies
-// in one bin and takes its value. fill_bins_bulk() then fills a run of bins with one read per
-// track, not a read_interval() per interval and track. MISHA_DISABLE_DENSE_BULK_READ=1 in the
-// environment turns this off (read as MISHA_DISABLE_SPATIAL_SLIDING is), so that tests can compare
-// the two.
+// With a fixed-bin iterator and only dense tracks named as is in the expressions
+// (TrackExpressionVars::dense_tracks_only), the value of an iterator interval is the mean of the
+// track's bins it overlaps: the value of the one bin it lies in when the track's bin size is the
+// iterator's. fill_bins_bulk() then fills a run of iterator bins with one loop per track, not a
+// read_interval() per interval and track. So does it when every variable is the avg, sum, min or max of
+// a dense track, shifted or not, and every track and shift has min or max with another function
+// (TrackExpressionVars::minmax_tracks_only): fill_bins_bulk() then reads each interval's window in one
+// loop (TrackExpressionVars::set_vars_minmax). MISHA_DISABLE_DENSE_BULK_READ=1 in the environment
+// turns this off (read as MISHA_DISABLE_SPATIAL_SLIDING is), so that tests can compare the two.
 bool TrackExprScanner::can_fill_bins_bulk() const
 {
 	if (m_rows || m_row_subs || m_expr_itr->get_type() != TrackExpressionIteratorBase::FIXED_BIN)
 		return false;
 
-	const TrackExpressionFixedBinIterator *itr = dynamic_cast<const TrackExpressionFixedBinIterator *>(m_expr_itr);
-	if (!itr || !m_expr_vars.dense_tracks_only())
+	if (!dynamic_cast<const TrackExpressionFixedBinIterator *>(m_expr_itr) ||
+		(!m_expr_vars.dense_tracks_only() && !m_expr_vars.minmax_tracks_only()))
 		return false;
 
 	const char *disable_env = getenv("MISHA_DISABLE_DENSE_BULK_READ");
-	if (disable_env && string(disable_env) == "1")
+	return !disable_env || string(disable_env) != "1";
+}
+
+// With any other 1D iterator and the same expressions, eval_next() fills a batch's intervals first
+// and then sets the variables' values for all of them (TrackExpressionVars::set_vars_intervals), not
+// set_vars() per interval. The same environment variable turns this off.
+bool TrackExprScanner::can_fill_intervals_bulk() const
+{
+	if (m_rows || m_row_subs || m_expr_itr->get_type() != TrackExpressionIteratorBase::INTERVALS1D || !m_expr_vars.dense_tracks_only())
 		return false;
 
-	for (unsigned ivar = 0; ivar < m_expr_vars.get_num_track_vars(); ++ivar) {
-		auto ibinsize = m_dense_bin_sizes.find(m_expr_vars.get_track_name(ivar));
-		if (ibinsize == m_dense_bin_sizes.end() || (int64_t)ibinsize->second != itr->get_bin_size())
-			return false;
-	}
-	return true;
+	const char *disable_env = getenv("MISHA_DISABLE_DENSE_BULK_READ");
+	return !disable_env || string(disable_env) != "1";
 }
 
 // Fills the 1D buffers as fill_slot1d() would, a run of bins of one scope interval at a time:
 // the intervals are clipped to the scope interval as TrackExpressionFixedBinIterator::next() clips
-// them, and the values come from TrackExpressionVars::set_vars_bins().
+// them, and the values come from TrackExpressionVars::set_vars_bins() or set_vars_minmax().
 void TrackExprScanner::fill_bins_bulk()
 {
 	TrackExpressionFixedBinIterator &itr = *(TrackExpressionFixedBinIterator *)m_expr_itr;
@@ -544,8 +558,10 @@ void TrackExprScanner::fill_bins_bulk()
 		fill_n(m_expr_itr_scope_chrom_idx.begin() + first, num_bins, scope_chrom_idx);
 		m_1d.cur_chromid = chromid;
 
-		const GInterval &interval = intervals[num_bins - 1];
-		m_expr_vars.set_vars_bins(interval, first_bin, (unsigned)num_bins, m_eval_buf_size);
+		if (m_bulk_minmax)
+			m_expr_vars.set_vars_minmax(intervals, (unsigned)num_bins, m_eval_buf_size);
+		else
+			m_expr_vars.set_vars_bins(intervals, first_bin, binsize, (unsigned)num_bins, m_eval_buf_size);
 		m_eval_buf_size += num_bins;
 		itr.advance(num_bins);
 	}
@@ -1165,8 +1181,6 @@ TrackExpressionIteratorBase *TrackExprScanner::create_expr_iterator(SEXP giterat
 	int common_track_type = -1;
 	int common_binsize = -1;
 
-	m_dense_bin_sizes.clear();
-
 	// Read-only lookup of per-chrom sizes; using the cached const ref avoids
 	// a per-call O(num_contigs) copy that adds up across multitask kids on
 	// large-contig genomes.
@@ -1284,7 +1298,6 @@ for (unsigned ivar = 0; ivar < vars.get_num_track_vars(); ++ivar) {
 							common_track_type = -1;
 					}
 					if (track_type == GenomeTrack::FIXED_BIN) {
-						m_dense_bin_sizes[*itrack_name] = bin_size;
 						if (Rf_isString(giterator)) {
 							if (*itrack_name == CHAR(STRING_ELT(giterator, 0)))
 								common_binsize = (int)bin_size;
@@ -1372,7 +1385,6 @@ for (unsigned ivar = 0; ivar < vars.get_num_track_vars(); ++ivar) {
 
 						if (track_type == GenomeTrack::FIXED_BIN) {
 							binsize = gtrack_fbin.get_bin_size();
-							m_dense_bin_sizes[*itrack_name] = binsize;
 
 							if (Rf_isString(giterator)) {
 								if (*itrack_name == CHAR(STRING_ELT(giterator, 0)))
