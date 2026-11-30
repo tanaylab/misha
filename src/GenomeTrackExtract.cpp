@@ -1588,7 +1588,7 @@ SEXP gextract_multitask(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iter
 		// along the sorted scope)
 		if (filename && is_parquet_file(filename)) {
 			int num_kids = iu.prepare4multitasking(_exprs, intervals1d, intervals2d, _iterator_policy, _band,
-												   allow_multichrom_range_split_for_gextract(_iterator_policy, intervset_out));
+												   allow_multichrom_range_split_for_gextract(_iterator_policy, intervset_out), true);
 
 			// one shard, or an empty scope (whose file C_gextract writes too)
 			if (num_kids <= 1)
@@ -1713,7 +1713,7 @@ SEXP gextract_multitask(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iter
 		// We intentionally rely on prepare4multitasking() + runtime allocation guards,
 		// because estimate-based auto-disabling previously regressed gextract throughput.
 		bool allow_multichrom_1d_range_split = allow_multichrom_range_split_for_gextract(_iterator_policy, intervset_out);
-		int num_kids = iu.prepare4multitasking(_exprs, intervals1d, intervals2d, _iterator_policy, _band, allow_multichrom_1d_range_split);
+		int num_kids = iu.prepare4multitasking(_exprs, intervals1d, intervals2d, _iterator_policy, _band, allow_multichrom_1d_range_split, true);
 
 		if (!num_kids)
 			rreturn(R_NilValue);

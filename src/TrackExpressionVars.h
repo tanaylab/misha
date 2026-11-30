@@ -274,6 +274,9 @@ public:
 
 	void parse_exprs(const vector<string> &track_exprs);
 	void init(const TrackExpressionIteratorBase &expr_itr);
+	// whether any track variable scores a motif along the sequence (PWM, PWM edit distance,
+	// Potts): work that grows with bp, not with iterator bins
+	bool has_motif_vars() const;
 	void define_r_vars(unsigned size);
     const Track_var *var(const char *var_name) const;
 
@@ -508,6 +511,14 @@ inline bool TrackExpressionVars::is_seq_variable(unsigned ivar) const {
            m_track_vars[ivar].val_func == Track_var::POTTS_MAX ||
            m_track_vars[ivar].val_func == Track_var::POTTS_MAX_POS ||
            m_track_vars[ivar].val_func == Track_var::POTTS_COUNT;
+}
+
+inline bool TrackExpressionVars::has_motif_vars() const {
+    for (const Track_var &var : m_track_vars) {
+        if (is_pwm_function(var.val_func) || is_pwm_edit_distance_function(var.val_func) || is_potts_function(var.val_func))
+            return true;
+    }
+    return false;
 }
 
 // Helper methods to check variable function types

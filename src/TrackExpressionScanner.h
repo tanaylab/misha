@@ -79,6 +79,7 @@ public:
 	}
 
 	const TrackExpressionIteratorBase *get_iterator() { return m_expr_itr; }
+	bool has_motif_vars() const { return m_expr_vars.has_motif_vars(); }
 
 	// Gets the tracks names that appear in the track expression, returns a TrackExpressionIterator after begin is being called.
 	// In addition returns the intervals that are used by the iterator (if the iterator is of INTERVALS type).
