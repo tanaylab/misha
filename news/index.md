@@ -1,6 +1,6 @@
 # Changelog
 
-## misha (development version)
+## misha 5.21.2
 
 - Faster
   [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md)
