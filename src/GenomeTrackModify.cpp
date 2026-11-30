@@ -256,6 +256,11 @@ SEXP gtrack_modify(SEXP _track, SEXP _track_expr, SEXP _intervals, SEXP _iterato
 					gtrack.init_update(filename, cur_interval.chromid);
 			}
 
+			// A bin the track does not hold (a chromosome that is a length-0 entry of an indexed
+			// track.dat) has nowhere to go: a write there would land in another chromosome's bytes.
+			if ((uint64_t)(cur_interval.start / gtrack.get_bin_size()) >= (uint64_t)gtrack.get_num_samples())
+				verror("Cannot modify track %s: it holds no data on %s", track, iu.get_chromkey().id2chrom(cur_interval.chromid).c_str());
+
 			if (last_interval.chromid != cur_interval.chromid || last_interval.end != cur_interval.start)
 				gtrack.goto_bin((uint64_t)(cur_interval.start / gtrack.get_bin_size()));
 
