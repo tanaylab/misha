@@ -88,3 +88,20 @@ test_that("gintervals.mapply works with intervals.set.out 2d", {
         }, "test.rects", intervs, iterator = c(10000, 10000)) %>% arrange(chrom1, start1, end1, chrom2, start1, end2)
     )
 })
+
+test_that("multitasked gintervals.mapply orders each interval's values by its own strand", {
+    # Strands alternate, so taking the order of a neighboring interval gives
+    # the wrong order; the function weighs each value by its position.
+    starts <- seq(0, 9e6, by = 1e6)
+    iv <- gintervals(rep(c(1, 2), each = length(starts)), rep(starts, 2), rep(starts, 2) + 5e5,
+        strands = rep(c(1, -1), length(starts))
+    )
+    by_position <- function(x) sum(x * seq_along(x), na.rm = TRUE)
+    withr::local_options(gmultitasking = FALSE)
+    expected <- gintervals.mapply(by_position, "test.fixedbin", iv)
+    withr::local_options(gmultitasking = TRUE, gmax.processes = 4)
+    t0 <- proc.time()[["user.child"]] + proc.time()[["sys.child"]]
+    expect_equal(gintervals.mapply(by_position, "test.fixedbin", iv), expected)
+    # the kids ran: their CPU time is the parent's child time
+    expect_gt(proc.time()[["user.child"]] + proc.time()[["sys.child"]], t0)
+})
