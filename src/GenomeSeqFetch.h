@@ -61,6 +61,19 @@ private:
 	BufferedFile m_bfile;
 	SeqSubstitution m_sub;
 
+	// Read-ahead for sequential reads, kept apart from m_bfile's buffer, which is small for
+	// scattered intervals. Offsets are positions in the open file; the previous read decides
+	// whether the next one is sequential.
+	std::vector<char>  m_readahead;
+	int64_t            m_readahead_start;
+	int64_t            m_readahead_end;
+	int64_t            m_prev_start;
+	int64_t            m_prev_end;
+
+	// Reads size bytes at offset of the open file into buf; returns the number of bytes read.
+	uint64_t read_file(int64_t offset, char *buf, uint64_t size);
+	void reset_readahead();
+
 	// Single-interval cache for sequence-based vtracks
 	bool               m_cache_valid;
 	GInterval          m_cached_interval;

@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <errno.h>
 #include <sys/stat.h>
 
@@ -7,8 +9,20 @@
 #include "GenomeSeqFetch.h"
 #include "GenomeIndex.h"
 
+// Scattered short intervals, the usual case, are read through m_bfile's buffer, which a miss fills
+// (a request at least as large goes straight to the file), so its size is what each such interval
+// costs to read. A read that starts inside the previous read, or right at its end, and runs past it
+// (bins or tiles scanned in order) fills a larger read-ahead instead, which also asks the kernel
+// for sequential read-ahead: a small buffer alone would make a scan of short bins issue a read per
+// buffer, a round trip each when the file is not in the page cache.
+static const unsigned SEQ_BUFFER_SIZE = 4096;
+static const int64_t  SEQ_READAHEAD_SIZE = 131072;
+
 GenomeSeqFetch::GenomeSeqFetch()
-    : m_cur_chromid(-1), m_cache_valid(false), m_indexed_mode(false), m_index(nullptr) {}
+    : m_cur_chromid(-1), m_bfile(SEQ_BUFFER_SIZE), m_cache_valid(false), m_indexed_mode(false), m_index(nullptr)
+{
+    reset_readahead();
+}
 
 GenomeSeqFetch::~GenomeSeqFetch() {
     if (m_index) {
@@ -16,8 +30,42 @@ GenomeSeqFetch::~GenomeSeqFetch() {
     }
 }
 
+void GenomeSeqFetch::reset_readahead()
+{
+    m_readahead_start = m_readahead_end = 0;
+    m_prev_start = m_prev_end = -1;
+}
+
+uint64_t GenomeSeqFetch::read_file(int64_t offset, char *buf, uint64_t size)
+{
+    const int64_t end = offset + (int64_t)size;
+    const bool sequential = offset > m_prev_start && offset <= m_prev_end && end > m_prev_end;
+
+    m_prev_start = offset;
+    m_prev_end = end;
+
+    if (offset >= m_readahead_start && end <= m_readahead_end) {
+        memcpy(buf, &m_readahead[offset - m_readahead_start], size);
+        return size;
+    }
+
+    m_bfile.seek(offset, SEEK_SET);
+    if (!sequential || size >= SEQ_BUFFER_SIZE)
+        return m_bfile.read(buf, size);
+
+    const uint64_t want = (uint64_t)std::max<int64_t>(std::min(SEQ_READAHEAD_SIZE, m_bfile.file_size() - offset), (int64_t)size);
+    m_readahead.resize(SEQ_READAHEAD_SIZE);
+    const uint64_t got = m_bfile.read(m_readahead.data(), want);
+    m_readahead_start = offset;
+    m_readahead_end = offset + (int64_t)got;
+    const uint64_t n = std::min(size, got);
+    memcpy(buf, m_readahead.data(), n);
+    return n;
+}
+
 void GenomeSeqFetch::set_seqdir(const std::string &dir) {
     m_seqdir = dir;
+    reset_readahead();
 
     // Indexed format: genome.idx and genome.seq both, as R (.is_per_chromosome_db,
     // gdb.convert_to_indexed) and rdb::is_db_indexed count it; a genome.idx left alone by an
@@ -108,8 +156,7 @@ void GenomeSeqFetch::read_interval(const GInterval &interval, const GenomeChromK
 
 		// Seek and read from consolidated file
 		result.resize(size);
-		m_bfile.seek(abs_offset, SEEK_SET);
-		if (m_bfile.read(&*result.begin(), result.size()) != result.size()) {
+		if (read_file(abs_offset, &*result.begin(), result.size()) != result.size()) {
 			if (m_bfile.error())
 				TGLError<GenomeSeqFetch>(FILE_READ_FAILED,
 					"Failed to read sequence data from genome.seq: %s", strerror(errno));
@@ -125,6 +172,7 @@ void GenomeSeqFetch::read_interval(const GInterval &interval, const GenomeChromK
 
 			m_cur_chromid = interval.chromid;
 			m_cache_valid = false;  // Invalidate cache on chromosome change
+			reset_readahead();
 
 			// Try chromosome name as-is first
 			snprintf(filename, sizeof(filename), "%s/%s.seq", m_seqdir.c_str(), chrom_name);
@@ -153,8 +201,7 @@ void GenomeSeqFetch::read_interval(const GInterval &interval, const GenomeChromK
 
 		// Resize output buffer to required size; reserve a bit more to avoid reallocations
 		result.resize(size);
-		m_bfile.seek(interval.start, SEEK_SET);
-		if (m_bfile.read(&*result.begin(), result.size()) != result.size()) {
+		if (read_file(interval.start, &*result.begin(), result.size()) != result.size()) {
 			if (m_bfile.error())
 				TGLError<GenomeSeqFetch>(FILE_READ_FAILED, "Reading sequence file %s failed: %s", m_bfile.file_name().c_str(), strerror(errno));
 
