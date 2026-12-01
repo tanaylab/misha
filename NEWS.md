@@ -1,4 +1,6 @@
-# misha (development version)
+# misha 5.22.0
+
+### Features
 
 * `gseq.pwm()` gains `mode = "scores"`, the score of every window of a sequence: the same values as a `pwm` virtual track at `iterator = 1`, 2.5x to 4x faster than `gextract()` there.
 
