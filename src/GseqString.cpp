@@ -891,6 +891,8 @@ SEXP C_gseq_pwm(SEXP r_seqs, SEXP r_pssm, SEXP r_mode, SEXP r_bidirect,
                 const std::string rc = reverse_only ? seq2reverse_complementary(seq) : std::string();
                 const std::string::const_iterator fwd = seq.begin();
                 for (int j = start_min0; j <= start_max0; ++j) {
+                    if ((j & 0xFFFFF) == 0)
+                        rdb::check_interrupt();
                     std::string::const_iterator pos = fwd + j;
                     float val;
                     if (bidirect) {
