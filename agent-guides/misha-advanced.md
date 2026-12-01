@@ -284,6 +284,8 @@ For de-novo motifs, train a PSSM from labelled sequences with `prego::regress_pw
 
 The iterator-bin width and the **PSSM width** interact. With `iterator = 20` and a 12bp PSSM, every 20bp bin contains 9 candidate windows (offsets 0..8 within the bin). With `iterator = 1`, each bin contains a single window.
 
+For a score at every base, extract the region extended by `nrow(pssm) - 1` (clipped at the chromosome end) as `iv_ext`: the first `n` elements (`n` = region length) of `gseq.pwm(gseq.extract(iv_ext), pssm, mode = "scores")[[1]]` are the same values as the `pwm` vtrack at `iterator = 1` over the region, and it is 2.5x (both strands) to 4x (one strand) faster than `gextract()`. Use `[[1]][seq_len(n)]`; the trailing elements are NaN (no full window fits).
+
 **`extend`** (logical, default `TRUE`): when `TRUE`, the scan window is extended by `nrow(pssm) - 1` bp past the *end* of the iterator interval, so a motif whose anchor sits just before the boundary still gets scored without being clipped. (No extension on the start side; the engine only walks anchors forward.) Set `FALSE` only if you specifically want to drop boundary-straddling motifs.
 
 **`bidirect` and `strand` - which strand(s) get scanned.**

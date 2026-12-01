@@ -7,7 +7,7 @@
 gseq.pwm(
   seqs,
   pssm,
-  mode = c("lse", "max", "pos", "count"),
+  mode = c("lse", "max", "pos", "count", "scores"),
   bidirect = TRUE,
   strand = 1L,
   score.thresh = NULL,
@@ -33,7 +33,7 @@ gseq.pwm(
 Each row holds the probabilities or counts of the four bases at one motif position; log-odds matrices, \code{NA}
 values and rows summing to 0 are rejected.}
 
-\item{mode}{character; one of "lse", "max", "pos", or "count"}
+\item{mode}{character; one of "lse", "max", "pos", "count", or "scores"}
 
 \item{bidirect}{logical; if TRUE, scans both strands (default: TRUE)}
 
@@ -95,8 +95,9 @@ Numeric vector (for "lse"/"max"/"count" modes), integer vector (for "pos" mode),
   \code{return_strand=TRUE}). A sequence whose windows are all unscorable (for example
   all \code{N}) gives \code{0} for \code{"count"}, as \code{pwm.count} does. A sequence
   or ROI with no window at all (shorter than the motif), or an \code{NA} sequence, gives
-  \code{NA} in every mode, \code{"count"} included, as the PWM virtual tracks give for an
-  interval without an anchor.
+  \code{NA} in every other mode, \code{"count"} included, as the PWM virtual tracks give for an
+  interval without an anchor. For \code{"scores"}, a list with one numeric vector per
+  sequence (named as \code{seqs}), as long as the sequence; see Details.
 }
 \description{
 Scores full DNA sequences using a Position Weight Matrix (PWM) over a specified
@@ -149,6 +150,17 @@ the score at the position from \code{"pos"}. The asymmetry is the \code{pwm} fam
 mirrored here rather than fixed on one side. With \code{bidirect = FALSE}
 only the strand named by \code{strand} is read and there is nothing to
 combine.
+
+With \code{mode = "scores"} each element of the returned list holds, for the corresponding
+sequence, the score of the window anchored at each base (1-based, its leftmost base, on
+either strand), as \code{pwm} gives at \code{iterator = 1}, bit for bit when called with
+\code{extend = TRUE}. Bases where no window is anchored (before \code{start_pos}, past the
+last anchor \code{end_pos} and \code{extend} allow, or too close to the end of the sequence)
+are \code{NaN}; a window holding a base other than A, C, G or T scores \code{-Inf}; an
+\code{NA} sequence gives a single \code{NA}. It runs in the calling process whatever
+\code{gmultitasking} says, and refuses \code{spat.factor}, \code{spat.min},
+\code{spat.max}, \code{neutral_chars}, and, while \code{skip_gaps} is TRUE, sequences
+holding a gap character.
 }
 \examples{
 \dontrun{
