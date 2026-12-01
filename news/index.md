@@ -1,6 +1,8 @@
 # Changelog
 
-## misha (development version)
+## misha 5.22.0
+
+#### Features
 
 - [`gseq.pwm()`](https://tanaylab.github.io/misha/reference/gseq.pwm.md)
   gains `mode = "scores"`, the score of every window of a sequence: the
