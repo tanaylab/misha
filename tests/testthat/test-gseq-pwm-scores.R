@@ -130,8 +130,11 @@ test_that("scores return one NaN-padded vector per sequence", {
     expect_equal(lengths(r, use.names = FALSE), c(8L, 2L, 1L))
     expect_true(all(is.nan(r$b)))
     expect_identical(r$c, NA_real_)
-    options(gmultitasking = TRUE)
-    expect_identical(f(), r)
+    # Force forking, so a route through the multitask entry would show
+    withr::with_options(
+        list(gmultitasking = TRUE, gmax.processes = 2, gmin.seqs.work4process = 0),
+        expect_identical(f(), r)
+    )
     expect_identical(gseq.pwm(character(0), pssm, mode = "scores"), list())
 })
 
