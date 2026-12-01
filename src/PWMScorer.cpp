@@ -316,6 +316,44 @@ void PWMScorer::target_strands(bool scan_fwd, bool scan_rev, bool& tf, bool& tr)
     tr = (scan_fwd && minus) || (scan_rev && !minus);
 }
 
+// The BoundScanner codes of the last letters a scan of this thread read. The
+// pwm virtual tracks of one interval scan the same letters one after another,
+// and a code depends on the letters alone, not on the motif. Reuse is decided
+// by comparing the letters, so a different interval, chromosome, strand or
+// sequence is encoded anew.
+namespace {
+struct ScanCodes {
+    std::string seq;              // the letters
+    std::vector<uint16_t> codes;  // codes[p] for p < seq.size(), letters past the end read as A
+};
+}
+
+// Letters beyond this are scanned without keeping their codes (3 bytes a letter)
+static const size_t kMaxCachedLetters = size_t(1) << 22;
+
+// Codes for the nlet letters at s, valid for BoundScanner::scan(): the cached
+// codes when their letters begin with these (a longer read serves a shorter
+// motif), extended when these begin with the cached letters (a longer motif
+// after a shorter one), else encoded anew.
+static const uint16_t* scan_codes(const char* s, size_t nlet)
+{
+    static thread_local ScanCodes c;
+    const size_t have = c.seq.size();
+    if (have >= nlet && std::memcmp(c.seq.data(), s, nlet) == 0)
+        return c.codes.data();
+    size_t from = 0;
+    if (have > 0 && have < nlet && std::memcmp(c.seq.data(), s, have) == 0) {
+        // the last kQ - 1 codes read past the old end
+        from = have > size_t(pwm_fast_scan::detail::kQ - 1) ? have - (pwm_fast_scan::detail::kQ - 1) : 0;
+        c.seq.append(s + have, nlet - have);
+    } else {
+        c.seq.assign(s, nlet);
+    }
+    c.codes.resize(nlet);
+    pwm_fast_scan::detail::encode(s, nlet, from, nlet - from, c.codes.data() + from);
+    return c.codes.data();
+}
+
 // Calls fn(i) for every anchor i in [lo, hi] that may reach `cut` on a target
 // strand it reads (tf: calc_like, tr: calc_like_rc); the others provably score
 // below it there. Without a usable scanner, or for a range too short to pay for
@@ -332,7 +370,12 @@ void PWMScorer::visit_anchors(const std::string& target, size_t lo, size_t hi, b
             fn(i);
         return;
     }
-    m_bound.scan(target.data() + lo, n, tf, tr, cut, [&](size_t x) { fn(lo + x); });
+    const char* s = target.data() + lo;
+    const size_t nlet = n + m_pssm.size() - 1;
+    if (nlet > kMaxCachedLetters)
+        m_bound.scan(s, n, tf, tr, cut, [&](size_t x) { fn(lo + x); });
+    else
+        m_bound.scan(scan_codes(s, nlet), n, tf, tr, cut, [&](size_t x) { fn(lo + x); });
 }
 
 size_t PWMScorer::max_like_match_fast(const std::string& target, float& best_logp, int& best_dir,
@@ -707,7 +750,20 @@ double PWMScorer::score_with_spatial(const std::string& target, int64_t motif_le
         const bool bidirect = m_pssm.is_bidirect();
         if (m_mode == TOTAL_LIKELIHOOD) {
             for_scored_anchors(target, lo, hi, bidirect, false, [&](size_t i, float tf, float tr) {
-                const float v = pos_value_from(bidirect, tf, tr, m_strand, get_spatial_log_factor(spat_pos(i)));
+                const float spat = get_spatial_log_factor(spat_pos(i));
+                // An anchor far below the running total adds +0.0f to it:
+                // log_sum_log() would add logf(1 + expf(d)) with d < -17.5,
+                // where expf(d) < 2^-25, 1 + expf(d) is exactly 1 in float. Its strand
+                // union is at most the larger strand plus log 2 (and roundings
+                // well under 0.1 at |energy| < 1e6), so the larger strand
+                // decides without the union's expf and logf.
+                const float bound = (bidirect ? std::max(tf, tr) : tf) + spat;
+                if (std::isfinite(bound) && !std::isnan(tf) && !std::isnan(tr) && std::isfinite(energy) &&
+                    std::fabs(energy) < 1e6f && bound < energy - 18.5f) {
+                    energy += 0.0f;
+                    return;
+                }
+                const float v = pos_value_from(bidirect, tf, tr, m_strand, spat);
                 log_sum_log(energy, v);
             });
             return energy;
@@ -734,11 +790,63 @@ double PWMScorer::score_with_spatial(const std::string& target, int64_t motif_le
     return get_max_likelihood_pos_with_spatial(target, motif_length);
 }
 
+// The values pos_value_from() gives, without a spatial term, for the n anchors
+// at target indices in_lo .. in_lo + n - 1 of a plus-strand target, taken from
+// scores computed ahead, or nullptr. A short slide would otherwise score its
+// few incoming anchors in a call of its own, encoding motif_len - 1 letters
+// past them each time; the scores ahead cover the next kAheadAnchors anchors
+// in one pass. A value depends only on the letters of its window, and the
+// stored letters must equal the target's, so a read that differs (another
+// sequence, a substituted base) is scored as before.
+const float* PWMScorer::scores_ahead(const std::string& target, const GInterval& expanded_interval,
+                                     size_t in_lo, size_t n, const GenomeChromKey& chromkey)
+{
+    if (n >= kScoreBlock)
+        return nullptr;
+    const size_t m = m_pssm.size();
+    const size_t nlet = n + m - 1;
+    const int64_t g = expanded_interval.start + int64_t(in_lo);
+    AheadScores& a = m_ahead;
+    auto covers = [&]() {
+        return a.chromid == expanded_interval.chromid && g >= a.start &&
+               g + int64_t(n) <= a.start + int64_t(a.vals.size());
+    };
+    if (!covers()) {
+        a.chromid = -1;
+        GInterval ahead = expanded_interval;
+        ahead.start = g;
+        ahead.end = std::min<int64_t>(g + int64_t(kAheadAnchors + m - 1),
+                                      chromkey.get_chrom_size(expanded_interval.chromid));
+        if (ahead.end - ahead.start < int64_t(nlet))
+            return nullptr;
+        try {
+            m_seqfetch_ptr->read_interval(ahead, chromkey, a.letters);
+        } catch (TGLException&) {
+            return nullptr;
+        }
+        if (a.letters.size() < nlet)
+            return nullptr;
+        a.seq.assign(a.letters.begin(), a.letters.end());
+        a.vals.resize(a.seq.size() - m + 1);
+        const bool bidirect = m_pssm.is_bidirect();
+        for_scored_anchors(a.seq, 0, a.vals.size() - 1, bidirect, false, [&](size_t i, float tf, float tr) {
+            a.vals[i] = pos_value_from(bidirect, tf, tr, m_strand, 0.0f);
+        });
+        a.chromid = expanded_interval.chromid;
+        a.start = g;
+    }
+    const size_t off = size_t(g - a.start);
+    if (std::memcmp(a.seq.data() + off, target.data() + in_lo, nlet) != 0)
+        return nullptr;
+    return a.vals.data() + off;
+}
+
 // Try to advance the sliding window by stride positions
 double PWMScorer::try_slide_window(const std::string& target,
                                   const GInterval& original_interval,
                                   const GInterval& expanded_interval,
-                                  size_t i_min, size_t i_max, size_t motif_len, size_t stride)
+                                  size_t i_min, size_t i_max, size_t motif_len, size_t stride,
+                                  const GenomeChromKey& chromkey)
 {
     const size_t W = m_slide.window_size;
     const size_t first_incoming_pos = m_slide.pos0 + W;
@@ -774,9 +882,24 @@ double PWMScorer::try_slide_window(const std::string& target,
                 m_slide.rlse.push_front(val);
             });
         } else {
-            // Plus strand: pop from front, push to back
-            for (size_t k = 0; k < stride; ++k) {
-                m_slide.rlse.pop_front();
+            // Plus strand: pop from front, push to back.
+            //
+            // A tile (stride == window) pops every value. The last pop always
+            // takes the maximum, the only entry left in maxdq, and resums an
+            // empty window: M = -inf, sum_scaled = 0, both deques empty, with W
+            // and steps_since_refresh untouched. Setting that state directly
+            // skips the exp of every earlier pop. This needs maxdq to match the
+            // window by value, which a NaN value breaks; m_block_ok rules out
+            // the NaN and +inf weights that could produce one.
+            RunningLogSumExp& rlse = m_slide.rlse;
+            if (m_block_ok && stride == rlse.window.size()) {
+                rlse.window.clear();
+                rlse.maxdq.clear();
+                rlse.M = -std::numeric_limits<double>::infinity();
+                rlse.sum_scaled = 0.0;
+            } else {
+                for (size_t k = 0; k < stride; ++k)
+                    rlse.pop_front();
             }
 
             // Push incoming values from the right side
@@ -784,13 +907,19 @@ double PWMScorer::try_slide_window(const std::string& target,
                 return std::numeric_limits<float>::quiet_NaN();
             }
             const size_t in_lo = i_max - (stride - 1);
-            for_scored_anchors(target, in_lo, i_max, bidirect, false,
-                               [&](size_t incoming_i, float tf, float tr) {
-                const size_t k = incoming_i - in_lo;
-                float val = pos_value_from(bidirect, tf, tr, strand_mode,
-                                           get_spatial_log_factor(first_incoming_pos + k));
-                m_slide.rlse.push(val);
-            });
+            const float* ahead = m_use_spat ? nullptr : scores_ahead(target, expanded_interval, in_lo, stride, chromkey);
+            if (ahead) {
+                for (size_t k = 0; k < stride; ++k)
+                    m_slide.rlse.push(ahead[k]);
+            } else {
+                for_scored_anchors(target, in_lo, i_max, bidirect, false,
+                                   [&](size_t incoming_i, float tf, float tr) {
+                    const size_t k = incoming_i - in_lo;
+                    float val = pos_value_from(bidirect, tf, tr, strand_mode,
+                                               get_spatial_log_factor(first_incoming_pos + k));
+                    m_slide.rlse.push(val);
+                });
+            }
         }
 
         // Update cache state
@@ -1269,7 +1398,8 @@ double PWMScorer::seed_sliding_window(const std::string& target,
 double PWMScorer::score_with_sliding_window(const std::string& target,
                                            const GInterval& original_interval,
                                            const GInterval& expanded_interval,
-                                           size_t i_min, size_t i_max, size_t motif_len)
+                                           size_t i_min, size_t i_max, size_t motif_len,
+                                           const GenomeChromKey& chromkey)
 {
     char strand_mode = m_strand;
 
@@ -1307,7 +1437,7 @@ double PWMScorer::score_with_sliding_window(const std::string& target,
         // otherwise double, if that routing ever changes - the sibling in
         // PottsScorer::seed_sliding_window() IS on the position path and was
         // load-bearing.
-        double result = try_slide_window(target, original_interval, expanded_interval, i_min, i_max, motif_len, stride);
+        double result = try_slide_window(target, original_interval, expanded_interval, i_min, i_max, motif_len, stride, chromkey);
         if (!std::isnan(result)) {
             return result;
         }
@@ -1498,7 +1628,7 @@ double PWMScorer::score_interval(const GInterval& interval, const GenomeChromKey
 
         // Non-spatial sliding window optimization (original code)
         if (!m_use_spat && m_mode != MAX_LIKELIHOOD_POS) {
-            return score_with_sliding_window(target, interval, expanded_interval, i_min, i_max, motif_len);
+            return score_with_sliding_window(target, interval, expanded_interval, i_min, i_max, motif_len, chromkey);
         }
 
         // Standard scoring without sliding window optimization

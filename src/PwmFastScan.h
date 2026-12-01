@@ -90,7 +90,6 @@ static const int kQ = 4;                  // letters per code
 static const int kAlpha = 5;              // A, C, G, T, other
 static const int kOther = 4;
 static const int kCodes = 625;            // kAlpha^kQ
-static const unsigned kTopPow = 125;      // kAlpha^(kQ - 1)
 static const size_t kChunk = 4096;        // windows encoded at a time
 static const size_t kBatch = 64;          // windows filtered together, block by block
 
@@ -135,22 +134,33 @@ inline float float_at_least(double e)
 
 // Writes the codes of positions p0 .. p0 + np - 1 of s, which holds nlet
 // readable letters. Letters past the end read as A: only a shorter last block
-// reaches past a window, and its table ignores those letters.
+// reaches past a window, and its table ignores those letters. Each code is
+// built from its own letters, which are carried along in locals, so no
+// arithmetic depends on the previous position's code.
 inline void encode(const char *s, size_t nlet, size_t p0, size_t np, uint16_t *out)
 {
+    static_assert(kQ == 4, "encode() builds each code from four letters");
     const unsigned char *lc = letter_codes();
-    unsigned c = 0;
-    size_t a = p0;    // next letter to shift in
-    for (int i = 0; i < kQ - 1; ++i, ++a)
-        c = c * kAlpha + (a < nlet ? lc[(unsigned char)s[a]] : 0u);
+    const unsigned char *t = (const unsigned char *)s + p0;
+    const size_t left = nlet > p0 ? nlet - p0 : 0;   // readable letters from p0 on
+    auto at = [&](size_t i) -> unsigned { return i < left ? lc[t[i]] : 0u; };
+    unsigned l0 = at(0), l1 = at(1), l2 = at(2);
+    // the positions whose four letters are all readable, then the rest
+    const size_t full = left >= (size_t)kQ ? std::min(np, left - (kQ - 1)) : 0;
     size_t p = 0;
-    for (; p < np && a < nlet; ++p, ++a) {
-        c = (c % kTopPow) * kAlpha + lc[(unsigned char)s[a]];
-        out[p] = (uint16_t)c;
+    for (; p < full; ++p) {
+        const unsigned l3 = lc[t[p + 3]];
+        out[p] = (uint16_t)(((l0 * kAlpha + l1) * kAlpha + l2) * kAlpha + l3);
+        l0 = l1;
+        l1 = l2;
+        l2 = l3;
     }
     for (; p < np; ++p) {
-        c = (c % kTopPow) * kAlpha;
-        out[p] = (uint16_t)c;
+        const unsigned l3 = at(p + 3);
+        out[p] = (uint16_t)(((l0 * kAlpha + l1) * kAlpha + l2) * kAlpha + l3);
+        l0 = l1;
+        l1 = l2;
+        l2 = l3;
     }
 }
 
@@ -217,6 +227,14 @@ public:
     template <class Fn>
     void scan(const char *s, size_t nwin, bool use_fwd, bool use_rc, const double &cut, Fn &&fn) const;
 
+    // The same scan over codes the caller encoded with detail::encode():
+    // codes[p], p < nwin + m - 1, is the code of the letters starting at p.
+    // Its letters past the last window may be any, since only a shorter last
+    // block reads them and its table ignores them, so the codes of a longer
+    // sequence with the same first nwin + m - 1 letters serve as well.
+    template <class Fn>
+    void scan(const uint16_t *codes, size_t nwin, bool use_fwd, bool use_rc, const double &cut, Fn &&fn) const;
+
 private:
     struct Strand {
         std::vector<float> tab;    // nb tables of kCodes entries, in lookahead order
@@ -231,6 +249,10 @@ private:
     // Whether the window whose codes start at cx passes every block of st,
     // with lim[k] the partial sum it needs after the k-th block
     bool passes(const Strand &st, const uint16_t *cx, const double *lim) const;
+    // Both scans: the codes are pre's, or s's encoded a chunk at a time when pre is null
+    template <class Fn>
+    void scan_impl(const char *s, const uint16_t *pre, size_t nwin, bool use_fwd, bool use_rc,
+                   const double &cut, Fn &fn) const;
 
     int m_;
     int nb_;
@@ -369,6 +391,19 @@ inline bool BoundScanner::passes(const Strand &st, const uint16_t *cx, const dou
 template <class Fn>
 void BoundScanner::scan(const char *s, size_t nwin, bool use_fwd, bool use_rc, const double &cut, Fn &&fn) const
 {
+    scan_impl(s, nullptr, nwin, use_fwd, use_rc, cut, fn);
+}
+
+template <class Fn>
+void BoundScanner::scan(const uint16_t *codes, size_t nwin, bool use_fwd, bool use_rc, const double &cut, Fn &&fn) const
+{
+    scan_impl(nullptr, codes, nwin, use_fwd, use_rc, cut, fn);
+}
+
+template <class Fn>
+void BoundScanner::scan_impl(const char *s, const uint16_t *pre, size_t nwin, bool use_fwd, bool use_rc,
+                             const double &cut, Fn &fn) const
+{
     using namespace detail;
     if (nwin == 0)
         return;
@@ -382,7 +417,7 @@ void BoundScanner::scan(const char *s, size_t nwin, bool use_fwd, bool use_rc, c
     const size_t nlet = nwin + (size_t)m_ - 1;
     const size_t span = (size_t)(nb_ - 1) * kQ;   // offset of the last block
     const size_t chunk_max = std::min(nwin, kChunk);
-    std::vector<uint16_t> codes(chunk_max + span);
+    std::vector<uint16_t> buf(pre ? 0 : chunk_max + span);
     std::vector<double> lim(2 * (size_t)nb_);
 
     // lim[t * nb + k]: the partial sum strand t needs after its k-th block,
@@ -424,7 +459,9 @@ void BoundScanner::scan(const char *s, size_t nwin, bool use_fwd, bool use_rc, c
 
     for (size_t x0 = 0; x0 < nwin;) {
         const size_t n = std::min(chunk_max, nwin - x0);
-        encode(s, nlet, x0, n + span, codes.data());
+        const uint16_t *codes = pre ? pre + x0 : buf.data();
+        if (!pre)
+            encode(s, nlet, x0, n + span, buf.data());
         size_t i = 0;
         while (i < n) {
             if (stale())
@@ -442,7 +479,7 @@ void BoundScanner::scan(const char *s, size_t nwin, bool use_fwd, bool use_rc, c
             // are passes()' tests, in its order and on the same sums, without
             // its branches; a window kept on a strand passes it.
             const size_t bn = std::min(kBatch, n - i);
-            const uint16_t *cx = codes.data() + i;
+            const uint16_t *cx = codes + i;
             for (int t = 0; t < 2; ++t) {
                 size_t c = 0;
                 if (on[t]) {
@@ -492,7 +529,7 @@ void BoundScanner::scan(const char *s, size_t nwin, bool use_fwd, bool use_rc, c
                 b += j1 == jb;
                 const size_t j = i + jb;
                 if (raised) {
-                    const uint16_t *cj = codes.data() + j;
+                    const uint16_t *cj = codes + j;
                     if (!(on[0] && passes(st_[0], cj, lim.data())) &&
                         !(on[1] && passes(st_[1], cj, lim.data() + nb_)))
                         continue;

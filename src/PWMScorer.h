@@ -155,7 +155,8 @@ private:
 
     double score_with_sliding_window(const std::string& target, const GInterval& original_interval,
                                      const GInterval& expanded_interval,
-                                     size_t i_min, size_t i_max, size_t motif_len);
+                                     size_t i_min, size_t i_max, size_t motif_len,
+                                     const GenomeChromKey& chromkey);
     double reduce_window(const std::string& target, const GInterval& expanded_interval,
                          size_t i_min, size_t i_max, size_t motif_len);
     double seed_sliding_window(const std::string& target, const GInterval& original_interval,
@@ -163,7 +164,20 @@ private:
                               size_t i_min, size_t i_max, size_t motif_len, bool populate);
     double try_slide_window(const std::string& target, const GInterval& original_interval,
                            const GInterval& expanded_interval,
-                           size_t i_min, size_t i_max, size_t motif_len, size_t stride);
+                           size_t i_min, size_t i_max, size_t motif_len, size_t stride,
+                           const GenomeChromKey& chromkey);
+
+    // Scores of the anchors ahead of a plus-strand pwm slide (see scores_ahead())
+    struct AheadScores {
+        int chromid = -1;             // -1: none
+        int64_t start = 0;            // genomic start of the anchor of vals[0]
+        std::vector<char> letters;    // the read
+        std::string seq;              // the same letters
+        std::vector<float> vals;      // one value per anchor whose window fits in seq
+    };
+    static const size_t kAheadAnchors = 4096;
+    const float* scores_ahead(const std::string& target, const GInterval& expanded_interval,
+                              size_t in_lo, size_t n, const GenomeChromKey& chromkey);
 
     // Spatial sliding window methods
     bool can_use_spatial_sliding(const GInterval& orig, const GInterval& expd,
@@ -292,6 +306,7 @@ private:
 
     // Cache
     SlideCache m_slide;
+    AheadScores m_ahead;
     SpatSlideCache m_spat_slide;
 };
 
