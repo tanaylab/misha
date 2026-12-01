@@ -1196,25 +1196,26 @@ double PWMScorer::score_with_sliding_window(const std::string& target,
     // MAX_CACHED_WINDOW_ANCHORS cannot be reused by any iterator that would
     // also fit in memory. stride == 0 means "no usable history yet" - the
     // first call of a scan - where there is nothing to predict from, so the
-    // size bound is what decides. PottsScorer::score_with_sliding_window()
+    // size bound decides (pwm.max aside, below). PottsScorer::score_with_sliding_window()
     // makes the same decision, minus the size bound, which it needs too.
     // With a known stride the window demonstrably WILL be reused - `stride <
     // window` says the next interval starts inside it - so it is kept whatever
     // its size: refusing there costs a full re-scan per interval, and 1.1 Mb
     // windows stepping 1 kb ran 12.8x slower for the sake of 5-37 MB.
     //
-    // `stride == 0` is the first call of a scan, which has no history to
-    // predict from - and it cannot simply decline on size, because declining
-    // leaves the cache invalid, so the NEXT call sees stride == 0 too and the
-    // window never bootstraps. What distinguishes the two cases is the
-    // iterator interval's own width: a gvtrack.iterator shift that makes the
-    // window far wider than the interval guarantees consecutive windows
-    // overlap, which is the whole reason to keep one. A whole-chromosome
-    // iterator has no shift, so its window is as wide as its interval and
-    // nothing can slide onto it - that is the gigabyte case the size bound
-    // exists for.
+    // A decline still records the geometry, so a scan whose next interval
+    // starts inside this window populates on that call instead, at the price
+    // of scanning its first window twice. Below the size bound the other
+    // modes populate at once, which saves a sliding scan that second pass.
+    // pwm.max declines the first call outright: its populate scores every
+    // anchor, and so does each of its slides, while reduce_window() skips the
+    // anchors BoundScanner proves below the running best and returns the same
+    // maximum, so a tiled scan (stride == window) never builds the deque. The
+    // size bound keeps out the gigabyte case: a whole-chromosome iterator has
+    // no shift, so its window is as wide as its interval and nothing can slide
+    // onto it.
     const size_t window = i_max - i_min + 1;
-    const bool populate = (stride == 0) ? (window <= MAX_CACHED_WINDOW_ANCHORS)
+    const bool populate = (stride == 0) ? (m_mode != MAX_LIKELIHOOD && window <= MAX_CACHED_WINDOW_ANCHORS)
                                         : (stride < window);
     return seed_sliding_window(target, original_interval, expanded_interval, i_min, i_max, motif_len, populate);
 }
