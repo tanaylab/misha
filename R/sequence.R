@@ -130,7 +130,7 @@ gseq.comp <- function(seq) {
 #' @param pssm numeric matrix or data frame with columns named A, C, G, T (additional columns are allowed and will be ignored).
 #'   Each row holds the probabilities or counts of the four bases at one motif position; log-odds matrices, \code{NA}
 #'   values and rows summing to 0 are rejected.
-#' @param mode character; one of "lse", "max", "pos", or "count"
+#' @param mode character; one of "lse", "max", "pos", "count", or "scores"
 #' @param bidirect logical; if TRUE, scans both strands (default: TRUE)
 #' @param strand integer; \code{1} for the forward strand, \code{-1} for the
 #'   reverse (default: \code{1}). Used only when \code{bidirect = FALSE}, and
@@ -176,7 +176,8 @@ gseq.comp <- function(seq) {
 #'   all \code{N}) gives \code{0} for \code{"count"}, as \code{pwm.count} does. A sequence
 #'   or ROI with no window at all (shorter than the motif), or an \code{NA} sequence, gives
 #'   \code{NA} in every mode, \code{"count"} included, as the PWM virtual tracks give for an
-#'   interval without an anchor.
+#'   interval without an anchor. For \code{"scores"}, a list with one numeric vector per
+#'   sequence (named as \code{seqs}), as long as the sequence; see Details.
 #'
 #' @details
 #' This function scores DNA sequences directly without requiring a genomics database.
@@ -223,6 +224,17 @@ gseq.comp <- function(seq) {
 #' mirrored here rather than fixed on one side. With \code{bidirect = FALSE}
 #' only the strand named by \code{strand} is read and there is nothing to
 #' combine.
+#'
+#' With \code{mode = "scores"} each element of the returned list holds, for the corresponding
+#' sequence, the score of the window anchored at each base (1-based, its leftmost base, on
+#' either strand), as \code{pwm} gives at \code{iterator = 1}, bit for bit when called with
+#' \code{extend = TRUE}. Bases where no window is anchored (before \code{start_pos}, past the
+#' last anchor \code{end_pos} and \code{extend} allow, or too close to the end of the sequence)
+#' are \code{NaN}; a window holding a base other than A, C, G or T scores \code{-Inf}; an
+#' \code{NA} sequence gives a single \code{NA}. It runs in the calling process whatever
+#' \code{gmultitasking} says, and refuses \code{spat.factor}, \code{spat.min},
+#' \code{spat.max}, \code{neutral_chars}, and, while \code{skip_gaps} is TRUE, sequences
+#' holding a gap character.
 #'
 #' @seealso \code{\link{gvtrack.create}} for detailed PWM parameter documentation
 #'
@@ -279,7 +291,7 @@ gseq.comp <- function(seq) {
 #' @export
 gseq.pwm <- function(seqs,
                      pssm,
-                     mode = c("lse", "max", "pos", "count"),
+                     mode = c("lse", "max", "pos", "count", "scores"),
                      bidirect = TRUE,
                      strand = 1L,
                      score.thresh = NULL,
@@ -322,6 +334,7 @@ gseq.pwm <- function(seqs,
         colnames_msg = "pssm must have columns named A, C, G, T"
     )
 
+    seq_names <- names(seqs)
     seqs <- as.character(seqs)
 
     w <- nrow(pssm)
@@ -400,6 +413,29 @@ gseq.pwm <- function(seqs,
         spat.min = if (!is.null(spat.min)) as.integer(spat.min),
         spat.max = if (!is.null(spat.max)) as.integer(spat.max)
     )
+
+    if (mode == "scores") {
+        if (!is.null(spat.factor) || !is.null(spat.min) || !is.null(spat.max)) {
+            stop("gseq.pwm(mode = \"scores\") does not take spat.factor, spat.min or spat.max.", call. = FALSE)
+        }
+        if (length(neutral_chars) > 0) {
+            stop("gseq.pwm(mode = \"scores\") does not take neutral_chars.", call. = FALSE)
+        }
+        if (skip_gaps) {
+            has_gap <- Reduce(`|`, lapply(gap_chars, function(g) grepl(g, seqs, fixed = TRUE)))
+            if (any(has_gap)) {
+                stop("gseq.pwm(mode = \"scores\") does not skip gap characters: remove them from the sequences or use skip_gaps = FALSE.", call. = FALSE)
+            }
+        }
+        out <- .Call(
+            "C_gseq_pwm", seqs, pssm, mode, as.logical(bidirect), strand, as.numeric(score.thresh),
+            as.integer(b$roi_start), as.integer(b$roi_end), extend, spat_params, FALSE,
+            skip_gaps, as.character(gap_chars), as.numeric(prior), as.character(neutral_chars),
+            neutral_chars_policy
+        )
+        names(out) <- seq_names
+        return(out)
+    }
 
     # Call C++ implementation (multitask or sequential)
     if (.ggetOption("gmultitasking")) {

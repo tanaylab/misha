@@ -738,12 +738,12 @@ SEXP C_gseq_pwm(SEXP r_seqs, SEXP r_pssm, SEXP r_mode, SEXP r_bidirect,
         }
 
         int n_seqs = Rf_length(r_seqs);
+        std::string mode = CHAR(STRING_ELT(r_mode, 0));
         if (n_seqs == 0) {
-            return Rf_allocVector(REALSXP, 0);
+            return Rf_allocVector(mode == "scores" ? VECSXP : REALSXP, 0);
         }
 
         // Extract core PWM parameters
-        std::string mode = CHAR(STRING_ELT(r_mode, 0));
         bool return_strand = Rf_asLogical(r_return_strand);
 
         PwmCoreParams core;
@@ -850,6 +850,65 @@ SEXP C_gseq_pwm(SEXP r_seqs, SEXP r_pssm, SEXP r_mode, SEXP r_bidirect,
             SEXP smax = VECTOR_ELT(r_spat_params, 3);
             if (!Rf_isNull(smin)) spat_min = Rf_asInteger(smin);
             if (!Rf_isNull(smax)) spat_max = Rf_asInteger(smax);
+        }
+
+        if (mode == "scores") {
+            // One vector per sequence: the score of the window anchored at each base, NaN where
+            // no window is anchored. Same float terms and order as the pwm virtual track at
+            // iterator = 1: calc_like forward, calc_like_rc for the reverse strand under
+            // bidirect, and calc_like over the reverse-complemented sequence for strand = -1
+            // alone (calc_like_rc adds the same terms in the opposite order).
+            SEXP r_list;
+            PROTECT(r_list = rdb::RSaneAllocVector(VECSXP, n_seqs)); // rchk: protect
+            for (int i = 0; i < n_seqs; ++i) {
+                rdb::check_interrupt();
+                const SEXP r_seq = STRING_ELT(r_seqs, i);
+                if (r_seq == NA_STRING) {
+                    SEXP na;
+                    PROTECT(na = Rf_ScalarReal(NA_REAL)); // rchk: protect
+                    SET_VECTOR_ELT(r_list, i, na);
+                    UNPROTECT(1); // rchk: unprotect:1 (na)
+                    continue;
+                }
+                const std::string seq(CHAR(r_seq));
+                const int L = seq.length();
+                SEXP r_scores;
+                PROTECT(r_scores = rdb::RSaneAllocVector(REALSXP, L)); // rchk: protect
+                SET_VECTOR_ELT(r_list, i, r_scores);
+                UNPROTECT(1); // rchk: unprotect:1 (r_scores)
+                double* out = REAL(r_scores);
+                std::fill(out, out + L, R_NaN);
+
+                int roi_start = std::max(get_int_elem(r_roi_start, i, 1), 1);
+                int roi_end = std::min(get_int_elem(r_roi_end, i, L), L);
+                if (roi_start > roi_end)
+                    continue;
+                int start_min0, start_max0;
+                compute_bounds(seq, w, roi_start, roi_end, extend_val, nullptr, start_min0, start_max0);
+
+                const bool bidirect = core.bidirect;
+                const bool reverse_only = !bidirect && core.strand_mode == -1;
+                const std::string rc = reverse_only ? seq2reverse_complementary(seq) : std::string();
+                const std::string::const_iterator fwd = seq.begin();
+                for (int j = start_min0; j <= start_max0; ++j) {
+                    std::string::const_iterator pos = fwd + j;
+                    float val;
+                    if (bidirect) {
+                        float tr;
+                        core.pssm.calc_like(pos, val);
+                        core.pssm.calc_like_rc(pos, tr);
+                        log_sum_log(val, tr);
+                    } else if (reverse_only) {
+                        std::string::const_iterator rpos = rc.begin() + (L - j - w);
+                        core.pssm.calc_like(rpos, val);
+                    } else {
+                        core.pssm.calc_like(pos, val);
+                    }
+                    out[j] = val;
+                }
+            }
+            UNPROTECT(1); // rchk: unprotect:1 (r_list)
+            return r_list;
         }
 
 // Prepare result vectors
