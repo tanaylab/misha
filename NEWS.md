@@ -4,6 +4,8 @@
 
 * Faster `pwm`, `pwm.max`, `pwm.max.pos` and `pwm.count` virtual tracks: 2.5x on a mix of typical scans and up to 11x on genome-wide `pwm.max`, at any `gmax.processes`; results are unchanged.
 
+* Faster `pwm` virtual tracks with `strand = -1` and `bidirect = FALSE` over bins wider than one base (up to 17x); results are unchanged.
+
 # misha 5.22.0
 
 ### Features
