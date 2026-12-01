@@ -2,6 +2,13 @@
 
 ## misha (development version)
 
+#### Behavior fixes
+
+- **Behavior fix:**
+  [`gtrack.modify()`](https://tanaylab.github.io/misha/reference/gtrack.modify.md)
+  on a chromosome where an indexed dense track holds no data now fails;
+  it used to overwrite another chromosome’s values.
+
 #### Performance
 
 - Faster `pwm`, `pwm.max`, `pwm.max.pos` and `pwm.count` virtual tracks:
