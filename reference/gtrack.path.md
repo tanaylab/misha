@@ -36,8 +36,8 @@ names.
 
 gdb.init_examples()
 gtrack.path("dense_track")
-#> [1] "/tmp/RtmpaFszSG/trackdb/test/tracks/dense_track.track"
+#> [1] "/tmp/RtmpWfeLu0/trackdb/test/tracks/dense_track.track"
 gtrack.path(c("dense_track", "sparse_track"))
-#> [1] "/tmp/RtmpaFszSG/trackdb/test/tracks/dense_track.track" 
-#> [2] "/tmp/RtmpaFszSG/trackdb/test/tracks/sparse_track.track"
+#> [1] "/tmp/RtmpWfeLu0/trackdb/test/tracks/dense_track.track" 
+#> [2] "/tmp/RtmpWfeLu0/trackdb/test/tracks/sparse_track.track"
 ```

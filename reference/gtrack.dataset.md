@@ -38,5 +38,5 @@ for each track.
 
 gdb.init_examples()
 gtrack.dataset("dense_track")
-#> [1] "/tmp/RtmpaFszSG/trackdb/test"
+#> [1] "/tmp/RtmpWfeLu0/trackdb/test"
 ```
