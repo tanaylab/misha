@@ -42,7 +42,7 @@ All reported positions are on the full input sequence."></head><body>
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>Score DNA sequences with a PWM over a region of interest</h1>
-      <small class="dont-index">Source: <a href="https://github.com/tanaylab/misha/blob/v5.21.2/R/sequence.R" class="external-link"><code>R/sequence.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/tanaylab/misha/blob/master/R/sequence.R" class="external-link"><code>R/sequence.R</code></a></small>
       <div class="d-none name"><code>gseq.pwm.Rd</code></div>
     </div>
 
@@ -58,7 +58,7 @@ All reported positions are on the full input sequence.</p>
     <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">gseq.pwm</span><span class="op">(</span></span>
 <span>  <span class="va">seqs</span>,</span>
 <span>  <span class="va">pssm</span>,</span>
-<span>  mode <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"lse"</span>, <span class="st">"max"</span>, <span class="st">"pos"</span>, <span class="st">"count"</span><span class="op">)</span>,</span>
+<span>  mode <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"lse"</span>, <span class="st">"max"</span>, <span class="st">"pos"</span>, <span class="st">"count"</span>, <span class="st">"scores"</span><span class="op">)</span>,</span>
 <span>  bidirect <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  strand <span class="op">=</span> <span class="fl">1L</span>,</span>
 <span>  score.thresh <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -93,7 +93,7 @@ values and rows summing to 0 are rejected.</p></dd>
 
 
 <dt id="arg-mode">mode<a class="anchor" aria-label="anchor" href="#arg-mode"></a></dt>
-<dd><p>character; one of "lse", "max", "pos", or "count"</p></dd>
+<dd><p>character; one of "lse", "max", "pos", "count", or "scores"</p></dd>
 
 
 <dt id="arg-bidirect">bidirect<a class="anchor" aria-label="anchor" href="#arg-bidirect"></a></dt>
@@ -189,8 +189,9 @@ scanning window). Has no effect when <code>neutral_chars</code> is empty.</p></d
   <code>return_strand=TRUE</code>). A sequence whose windows are all unscorable (for example
   all <code>N</code>) gives <code>0</code> for <code>"count"</code>, as <code>pwm.count</code> does. A sequence
   or ROI with no window at all (shorter than the motif), or an <code>NA</code> sequence, gives
-  <code>NA</code> in every mode, <code>"count"</code> included, as the PWM virtual tracks give for an
-  interval without an anchor.</p>
+  <code>NA</code> in every other mode, <code>"count"</code> included, as the PWM virtual tracks give for an
+  interval without an anchor. For <code>"scores"</code>, a list with one numeric vector per
+  sequence (named as <code>seqs</code>), as long as the sequence; see Details.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
@@ -234,6 +235,16 @@ the score at the position from <code>"pos"</code>. The asymmetry is the <code>pw
 mirrored here rather than fixed on one side. With <code>bidirect = FALSE</code>
 only the strand named by <code>strand</code> is read and there is nothing to
 combine.</p>
+<p>With <code>mode = "scores"</code> each element of the returned list holds, for the corresponding
+sequence, the score of the window anchored at each base (1-based, its leftmost base, on
+either strand), as <code>pwm</code> gives at <code>iterator = 1</code>, bit for bit when called with
+<code>extend = TRUE</code>. Bases where no window is anchored (before <code>start_pos</code>, past the
+last anchor <code>end_pos</code> and <code>extend</code> allow, or too close to the end of the sequence)
+are <code>NaN</code>; a window holding a base other than A, C, G or T scores <code>-Inf</code>; an
+<code>NA</code> sequence gives a single <code>NA</code>. It runs in the calling process whatever
+<code>gmultitasking</code> says, and refuses <code>spat.factor</code>, <code>spat.min</code>,
+<code>spat.max</code>, <code>neutral_chars</code>, and, while <code>skip_gaps</code> is TRUE, sequences
+holding a gap character.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

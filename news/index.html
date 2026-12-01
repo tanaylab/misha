@@ -36,9 +36,14 @@
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>Changelog</h1>
-      <small>Source: <a href="https://github.com/tanaylab/misha/blob/v5.21.2/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
+      <small>Source: <a href="https://github.com/tanaylab/misha/blob/master/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="development version" id="misha-development-version">misha (development version)<a class="anchor" aria-label="anchor" href="#misha-development-version"></a></h2>
+<ul><li>
+<code><a href="../reference/gseq.pwm.html">gseq.pwm()</a></code> gains <code>mode = "scores"</code>, the score of every window of a sequence: the same values as a <code>pwm</code> virtual track at <code>iterator = 1</code>, 2.5x to 4x faster than <code><a href="../reference/gextract.html">gextract()</a></code> there.</li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="5.21.2" id="misha-5212">misha 5.21.2<a class="anchor" aria-label="anchor" href="#misha-5212"></a></h2>
 <ul><li><p>Faster <code><a href="../reference/gextract.html">gextract()</a></code> on dense tracks and their virtual tracks, and on PWM virtual tracks over coarse bins, at any <code>gmax.processes</code>; results are unchanged.</p></li>

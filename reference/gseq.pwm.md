@@ -11,7 +11,7 @@ by `extend`. All reported positions are on the full input sequence.
 gseq.pwm(
   seqs,
   pssm,
-  mode = c("lse", "max", "pos", "count"),
+  mode = c("lse", "max", "pos", "count", "scores"),
   bidirect = TRUE,
   strand = 1L,
   score.thresh = NULL,
@@ -46,7 +46,7 @@ gseq.pwm(
 
 - mode:
 
-  character; one of "lse", "max", "pos", or "count"
+  character; one of "lse", "max", "pos", "count", or "scores"
 
 - bidirect:
 
@@ -148,8 +148,10 @@ Numeric vector (for "lse"/"max"/"count" modes), integer vector (for
 mode with `return_strand=TRUE`). A sequence whose windows are all
 unscorable (for example all `N`) gives `0` for `"count"`, as `pwm.count`
 does. A sequence or ROI with no window at all (shorter than the motif),
-or an `NA` sequence, gives `NA` in every mode, `"count"` included, as
-the PWM virtual tracks give for an interval without an anchor.
+or an `NA` sequence, gives `NA` in every other mode, `"count"` included,
+as the PWM virtual tracks give for an interval without an anchor. For
+`"scores"`, a list with one numeric vector per sequence (named as
+`seqs`), as long as the sequence; see Details.
 
 ## Details
 
@@ -200,6 +202,18 @@ the value from `"max"` is not necessarily the score at the position from
 strands, `pwm.max.pos` does not) and is mirrored here rather than fixed
 on one side. With `bidirect = FALSE` only the strand named by `strand`
 is read and there is nothing to combine.
+
+With `mode = "scores"` each element of the returned list holds, for the
+corresponding sequence, the score of the window anchored at each base
+(1-based, its leftmost base, on either strand), as `pwm` gives at
+`iterator = 1`, bit for bit when called with `extend = TRUE`. Bases
+where no window is anchored (before `start_pos`, past the last anchor
+`end_pos` and `extend` allow, or too close to the end of the sequence)
+are `NaN`; a window holding a base other than A, C, G or T scores
+`-Inf`; an `NA` sequence gives a single `NA`. It runs in the calling
+process whatever `gmultitasking` says, and refuses `spat.factor`,
+`spat.min`, `spat.max`, `neutral_chars`, and, while `skip_gaps` is TRUE,
+sequences holding a gap character.
 
 ## See also
 

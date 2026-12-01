@@ -1,5 +1,14 @@
 # Changelog
 
+## misha (development version)
+
+- [`gseq.pwm()`](https://tanaylab.github.io/misha/reference/gseq.pwm.md)
+  gains `mode = "scores"`, the score of every window of a sequence: the
+  same values as a `pwm` virtual track at `iterator = 1`, 2.5x to 4x
+  faster than
+  [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md)
+  there.
+
 ## misha 5.21.2
 
 - Faster
