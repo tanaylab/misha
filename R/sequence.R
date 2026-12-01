@@ -175,7 +175,7 @@ gseq.comp <- function(seq) {
 #'   \code{return_strand=TRUE}). A sequence whose windows are all unscorable (for example
 #'   all \code{N}) gives \code{0} for \code{"count"}, as \code{pwm.count} does. A sequence
 #'   or ROI with no window at all (shorter than the motif), or an \code{NA} sequence, gives
-#'   \code{NA} in every mode, \code{"count"} included, as the PWM virtual tracks give for an
+#'   \code{NA} in every other mode, \code{"count"} included, as the PWM virtual tracks give for an
 #'   interval without an anchor. For \code{"scores"}, a list with one numeric vector per
 #'   sequence (named as \code{seqs}), as long as the sequence; see Details.
 #'
