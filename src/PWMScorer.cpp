@@ -61,6 +61,27 @@ static inline size_t anchor_target_index(const GInterval& expanded, int64_t geno
         : size_t(genomic_pos - expanded.start);
 }
 
+// pos_value_with_spat() of an anchor whose calc_like() and calc_like_rc() on
+// the target are tf and tr (tr is read only when bidirectional)
+static inline float pos_value_from(bool bidirect, float tf, float tr,
+                                   char strand_mode,      // 1=plus, -1=minus
+                                   float spat_log)        // log(spatial_factor)
+{
+    // Score in ORIGINAL-genome meaning to match non-sliding implementations.
+    // On the minus strand the target is reverse-complemented, so the original
+    // forward strand is calc_like_rc() of the target and the reverse one calc_like().
+    float val;
+    if (bidirect) {
+        // LSE union of forward & reverse
+        val = (strand_mode == -1) ? tr : tf;
+        log_sum_log(val, (strand_mode == -1) ? tf : tr);
+    } else {
+        // Single selected strand: calc_like() of the target on either strand
+        val = tf;
+    }
+    return val + spat_log;
+}
+
 // Compute log-likelihood at position i with spatial weighting
 // Combines forward and reverse complement strands using logsumexp if bidirectional
 // This is used for TOTAL_LIKELIHOOD mode
@@ -70,21 +91,12 @@ static inline float pos_value_with_spat(const DnaPSSM& pssm,
                                         char strand_mode,      // 1=plus, -1=minus
                                         float spat_log)        // log(spatial_factor)
 {
-    // Score in ORIGINAL-genome meaning to match non-sliding implementations
-    float val = -std::numeric_limits<float>::infinity();
-    if (pssm.is_bidirect()) {
-        // LSE union of forward & reverse
-        float fwd = score_forward_original(pssm, target, i, strand_mode);
-        float rev = score_reverse_original(pssm, target, i, strand_mode);
-        val = fwd;
-        log_sum_log(val, rev);
-    } else {
-        // Single selected strand
-        val = (strand_mode == -1)
-              ? score_reverse_original(pssm, target, i, strand_mode)
-              : score_forward_original(pssm, target, i, strand_mode);
-    }
-    return val + spat_log;
+    std::string::const_iterator it = target.begin() + i;
+    float tf = 0.f, tr = 0.f;
+    pssm.calc_like(it, tf);
+    if (pssm.is_bidirect())
+        pssm.calc_like_rc(it, tr);
+    return pos_value_from(pssm.is_bidirect(), tf, tr, strand_mode, spat_log);
 }
 
 // Compute best log-likelihood and its direction at position i with spatial weighting
@@ -148,6 +160,7 @@ PWMScorer::PWMScorer(const DnaPSSM& pssm, const std::string& genome_root, bool e
         }
     }
     init_bound_scanner();
+    init_block_tables();
 }
 
 PWMScorer::PWMScorer(const DnaPSSM& pssm, GenomeSeqFetch* shared_seqfetch, bool extend,
@@ -168,6 +181,110 @@ PWMScorer::PWMScorer(const DnaPSSM& pssm, GenomeSeqFetch* shared_seqfetch, bool 
         }
     }
     init_bound_scanner();
+    init_block_tables();
+}
+
+void PWMScorer::init_block_tables()
+{
+    // calc_like() adds column k's weight of the k-th letter, and calc_like_rc()
+    // column m-1-k's weight of its complement, from 0. Both answer -inf for a
+    // window with a letter other than A, C, G or T; adding a weight of -inf
+    // for such a letter answers the same unless a weight is NaN or +inf, which
+    // then leaves every anchor to calc_like() and calc_like_rc() themselves.
+    const size_t m = m_pssm.size();
+    const float inf = std::numeric_limits<float>::infinity();
+    m_block_wf.assign(m * 5, -inf);
+    m_block_wr.assign(m * 5, -inf);
+    m_block_ok = true;
+    for (size_t k = 0; k < m; ++k) {
+        for (int b = 0; b < 4; ++b) {
+            const float w = m_pssm[(int)k].get_log_prob_from_code(b);
+            if (std::isnan(w) || w == inf)
+                m_block_ok = false;
+            m_block_wf[k * 5 + b] = w;
+            m_block_wr[(m - 1 - k) * 5 + (3 - b)] = w;
+        }
+    }
+    m_block_codes.resize(kScoreBlock + m);
+}
+
+// out[j] = 0 + w[0][codes[j]] + w[1][codes[j + 1]] + ..., the columns in order,
+// for j < n. Eight anchors at a time, each with its own accumulator: the eight
+// sums are independent, where one anchor at a time is a chain of m dependent
+// additions.
+static inline void sum_tiles(const float* w, const uint8_t* codes, size_t n, size_t m, float* out)
+{
+    size_t j = 0;
+    for (; j + 8 <= n; j += 8) {
+        const uint8_t* c = codes + j;
+        float a0 = 0.f, a1 = 0.f, a2 = 0.f, a3 = 0.f, a4 = 0.f, a5 = 0.f, a6 = 0.f, a7 = 0.f;
+        for (size_t k = 0; k < m; ++k, ++c) {
+            const float* wk = w + k * 5;
+            a0 += wk[c[0]]; a1 += wk[c[1]]; a2 += wk[c[2]]; a3 += wk[c[3]];
+            a4 += wk[c[4]]; a5 += wk[c[5]]; a6 += wk[c[6]]; a7 += wk[c[7]];
+        }
+        out[j] = a0; out[j + 1] = a1; out[j + 2] = a2; out[j + 3] = a3;
+        out[j + 4] = a4; out[j + 5] = a5; out[j + 6] = a6; out[j + 7] = a7;
+    }
+    for (; j < n; ++j) {
+        float a = 0.f;
+        for (size_t k = 0; k < m; ++k)
+            a += w[k * 5 + codes[j + k]];
+        out[j] = a;
+    }
+}
+
+// calc_like() into fwd[j] and, when want_rc, calc_like_rc() into rc[j], for the
+// anchors i0 + j, j < n <= kScoreBlock, bit for bit: every anchor adds the
+// same floats in the same order as those functions do. The block's letters
+// are encoded once, where each window read and encoded all m of its own.
+void PWMScorer::score_block(const std::string& target, size_t i0, size_t n, bool want_rc, float* fwd, float* rc)
+{
+    const size_t m = m_pssm.size();
+    if (!m_block_ok) {
+        for (size_t j = 0; j < n; ++j) {
+            std::string::const_iterator it = target.begin() + i0 + j;
+            m_pssm.calc_like(it, fwd[j]);
+            if (want_rc)
+                m_pssm.calc_like_rc(it, rc[j]);
+        }
+        return;
+    }
+    const unsigned char* lc = pwm_fast_scan::detail::letter_codes();
+    const char* s = target.data() + i0;
+    uint8_t* codes = m_block_codes.data();
+    for (size_t j = 0; j + 1 < n + m; ++j)
+        codes[j] = lc[(unsigned char)s[j]];
+    sum_tiles(m_block_wf.data(), codes, n, m, fwd);
+    if (want_rc)
+        sum_tiles(m_block_wr.data(), codes, n, m, rc);
+}
+
+// Calls fn(i, tf, tr) for every anchor i in [lo, hi], in ascending order, or
+// descending when `descending`, with tf and tr its calc_like() and (when
+// want_rc) calc_like_rc() on the target. Every window must fit in the target.
+template <class Fn>
+void PWMScorer::for_scored_anchors(const std::string& target, size_t lo, size_t hi, bool want_rc,
+                                   bool descending, Fn&& fn)
+{
+    if (lo > hi)
+        return;
+    float fwd[kScoreBlock], rc[kScoreBlock];
+    const float* tr = want_rc ? rc : fwd;   // not read without want_rc
+    const size_t total = hi - lo + 1;
+    for (size_t done = 0; done < total;) {
+        const size_t n = (total - done < kScoreBlock) ? total - done : kScoreBlock;
+        const size_t i0 = descending ? hi + 1 - done - n : lo + done;
+        score_block(target, i0, n, want_rc, fwd, rc);
+        if (descending) {
+            for (size_t j = n; j-- > 0;)
+                fn(i0 + j, fwd[j], tr[j]);
+        } else {
+            for (size_t j = 0; j < n; ++j)
+                fn(i0 + j, fwd[j], tr[j]);
+        }
+        done += n;
+    }
 }
 
 void PWMScorer::init_bound_scanner()
@@ -587,15 +704,15 @@ double PWMScorer::score_with_spatial(const std::string& target, int64_t motif_le
             return energy;
         const size_t lo = std::max(0, m_pssm.get_min_range());
         const size_t hi = m_pssm.max_offset(target.length());
+        const bool bidirect = m_pssm.is_bidirect();
         if (m_mode == TOTAL_LIKELIHOOD) {
-            for (size_t i = lo; i <= hi; ++i) {
-                const float v = pos_value_with_spat(m_pssm, target, i, m_strand, get_spatial_log_factor(spat_pos(i)));
+            for_scored_anchors(target, lo, hi, bidirect, false, [&](size_t i, float tf, float tr) {
+                const float v = pos_value_from(bidirect, tf, tr, m_strand, get_spatial_log_factor(spat_pos(i)));
                 log_sum_log(energy, v);
-            }
+            });
             return energy;
         }
         // pwm.max: only an anchor that can beat the best so far is scored
-        const bool bidirect = m_pssm.is_bidirect();
         bool tf, tr;
         target_strands(bidirect || m_strand != -1, bidirect || m_strand == -1, tf, tr);
         double cut = -std::numeric_limits<double>::infinity();
@@ -637,6 +754,7 @@ double PWMScorer::try_slide_window(const std::string& target,
         // Plus strand: target forward, old at front, new at back → pop front, push back
         // Minus strand: target RC'd, old at back, new at front → pop back, push front
 
+        const bool bidirect = m_pssm.is_bidirect();
         if (m_strand == -1) {
             // Minus strand: pop from back (lowest genomic starts), push new anchors to front.
             for (size_t k = 0; k < stride; ++k) {
@@ -645,15 +763,16 @@ double PWMScorer::try_slide_window(const std::string& target,
 
             // New anchors on minus strand reside at the lowest target indices (i_min, i_min+1, ...),
             // so push them in reverse order to keep the deque in ascending target-index order.
-            for (size_t k = stride; k > 0; --k) {
-                size_t incoming_i = i_min + (k - 1);
-                if (incoming_i + motif_len > tlen) {
-                    return std::numeric_limits<float>::quiet_NaN();
-                }
-                float val = pos_value_with_spat(m_pssm, target, incoming_i, strand_mode,
-                                                get_spatial_log_factor(first_incoming_pos + (stride - k)));
-                m_slide.rlse.push_front(val);
+            if (i_min + stride - 1 + motif_len > tlen) {
+                return std::numeric_limits<float>::quiet_NaN();
             }
+            for_scored_anchors(target, i_min, i_min + stride - 1, bidirect, true,
+                               [&](size_t incoming_i, float tf, float tr) {
+                const size_t k = incoming_i - i_min + 1;
+                float val = pos_value_from(bidirect, tf, tr, strand_mode,
+                                           get_spatial_log_factor(first_incoming_pos + (stride - k)));
+                m_slide.rlse.push_front(val);
+            });
         } else {
             // Plus strand: pop from front, push to back
             for (size_t k = 0; k < stride; ++k) {
@@ -661,15 +780,17 @@ double PWMScorer::try_slide_window(const std::string& target,
             }
 
             // Push incoming values from the right side
-            for (size_t k = 0; k < stride; ++k) {
-                size_t incoming_i = i_max - (stride - 1 - k);
-                if (incoming_i + motif_len > tlen) {
-                    return std::numeric_limits<float>::quiet_NaN();
-                }
-                float val = pos_value_with_spat(m_pssm, target, incoming_i, strand_mode,
-                                                get_spatial_log_factor(first_incoming_pos + k));
-                m_slide.rlse.push(val);
+            if (i_max + motif_len > tlen) {
+                return std::numeric_limits<float>::quiet_NaN();
             }
+            const size_t in_lo = i_max - (stride - 1);
+            for_scored_anchors(target, in_lo, i_max, bidirect, false,
+                               [&](size_t incoming_i, float tf, float tr) {
+                const size_t k = incoming_i - in_lo;
+                float val = pos_value_from(bidirect, tf, tr, strand_mode,
+                                           get_spatial_log_factor(first_incoming_pos + k));
+                m_slide.rlse.push(val);
+            });
         }
 
         // Update cache state
@@ -706,18 +827,21 @@ double PWMScorer::try_slide_window(const std::string& target,
         // k. If that guard ever moves, this ordering has to be revisited: the
         // TOTAL_LIKELIHOOD branch above walks k from stride down to 1 and uses
         // `first_incoming_pos + (stride - k)` for exactly this reason.
-        for (size_t k = 0; k < stride; ++k) {
-            size_t incoming_i = (strand_mode == -1)
-                ? (i_min + (stride - 1 - k))
-                : (i_max - (stride - 1 - k));
-            if (incoming_i + motif_len > tlen) {
-                return std::numeric_limits<float>::quiet_NaN();
-            }
-            float val = pos_value_with_spat(m_pssm, target, incoming_i, strand_mode,
-                                            get_spatial_log_factor(first_incoming_pos + k));
+        const bool bidirect = m_pssm.is_bidirect();
+        const bool is_minus = (strand_mode == -1);
+        const size_t in_lo = is_minus ? i_min : i_max - (stride - 1);
+        const size_t in_hi = in_lo + (stride - 1);
+        if (in_hi + motif_len > tlen) {
+            return std::numeric_limits<float>::quiet_NaN();
+        }
+        for_scored_anchors(target, in_lo, in_hi, bidirect, is_minus,
+                           [&](size_t incoming_i, float tf, float tr) {
+            const size_t k = is_minus ? in_hi - incoming_i : incoming_i - in_lo;
+            float val = pos_value_from(bidirect, tf, tr, strand_mode,
+                                       get_spatial_log_factor(first_incoming_pos + k));
             int64_t genomic_pos = anchor_genomic_pos(expanded_interval, incoming_i, motif_len, strand_mode);
             m_slide.rmax.push(val, 1, genomic_pos);  // Direction doesn't matter for MAX_LIKELIHOOD
-        }
+        });
 
         // Update cache state
         m_slide.pos0 += stride;
@@ -900,19 +1024,20 @@ double PWMScorer::reduce_window(const std::string& target,
     if (m_mode == TOTAL_LIKELIHOOD) {
         // A streaming log-sum-exp with the same max shift RunningLogSumExp::init()
         // applies, over the same per-anchor value.
+        const bool bidirect = m_pssm.is_bidirect();
         double M = -std::numeric_limits<double>::infinity();
         double sum = 0.0;
-        for (size_t i = i_min; i <= i_max; ++i) {
-            const float v = pos_value_with_spat(m_pssm, target, i, strand_mode,
-                                                get_spatial_log_factor(i - i_min));
-            if (!std::isfinite(v)) continue;   // -inf contributes nothing
+        for_scored_anchors(target, i_min, i_max, bidirect, false, [&](size_t i, float tf, float tr) {
+            const float v = pos_value_from(bidirect, tf, tr, strand_mode,
+                                           get_spatial_log_factor(i - i_min));
+            if (!std::isfinite(v)) return;   // -inf contributes nothing
             if (double(v) > M) {
                 if (std::isfinite(M)) sum *= std::exp(M - double(v));
                 else sum = 0.0;
                 M = v;
             }
             sum += std::exp(double(v) - M);
-        }
+        });
         // (float), because the populating path returns RunningLogSumExp's
         // value through the same cast. Without it `pwm` became path-dependent
         // by ~2e-07 - under an ulp, but master answered the same number
@@ -1016,13 +1141,14 @@ double PWMScorer::seed_sliding_window(const std::string& target,
     if (m_mode == TOTAL_LIKELIHOOD || m_mode == MAX_LIKELIHOOD) {
         // Use log-sum for TOTAL_LIKELIHOOD and MAX_LIKELIHOOD
         // MAX_LIKELIHOOD finds the max of the combined (log-summed) strand likelihoods
-        for (size_t i = i_min; i <= i_max; ++i) {
-            float v = pos_value_with_spat(m_pssm, target, i, strand_mode,
-                                          get_spatial_log_factor(pos0 + (i - i_min)));
+        const bool bidirect = m_pssm.is_bidirect();
+        for_scored_anchors(target, i_min, i_max, bidirect, false, [&](size_t i, float tf, float tr) {
+            float v = pos_value_from(bidirect, tf, tr, strand_mode,
+                                     get_spatial_log_factor(pos0 + (i - i_min)));
             vals.push_back(v);
             dirs.push_back(1);  // Direction doesn't matter for these modes
             genomic_positions.push_back(anchor_genomic_pos(expanded_interval, i, motif_len, strand_mode));
-        }
+        });
     } else if (m_mode == MAX_LIKELIHOOD_POS) {
         // Need best score and direction per position
         for (size_t i = i_min; i <= i_max; ++i) {

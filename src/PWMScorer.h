@@ -247,6 +247,16 @@ private:
                        const GInterval& expanded_interval, std::string& target,
                        size_t& i_min, size_t& i_max);
 
+    // Block scoring for the loops that score every anchor. score_block() gives
+    // the calc_like() and calc_like_rc() of up to kScoreBlock consecutive
+    // anchors, bit for bit; for_scored_anchors() walks a range through it.
+    static const size_t kScoreBlock = 256;
+    void init_block_tables();
+    void score_block(const std::string& target, size_t i0, size_t n, bool want_rc, float* fwd, float* rc);
+    template <class Fn>
+    void for_scored_anchors(const std::string& target, size_t lo, size_t hi, bool want_rc, bool descending,
+                            Fn&& fn);
+
     // Utilities
     inline float get_spatial_log_factor(size_t pos_index) const;
     inline size_t spat_pos(size_t i) const;
@@ -273,6 +283,12 @@ private:
     // Window skipping (see init_bound_scanner)
     pwm_fast_scan::BoundScanner m_bound;
     float m_spat_log_max = 0.0f;   // the largest spatial log factor, 0 without spatial weights
+
+    // Block scoring (see init_block_tables)
+    bool m_block_ok = false;
+    std::vector<float> m_block_wf;       // 5 weights per column: A, C, G, T, any other letter
+    std::vector<float> m_block_wr;       // the same for calc_like_rc(): column m-1-k, complemented
+    std::vector<uint8_t> m_block_codes;  // the letter codes of one block
 
     // Cache
     SlideCache m_slide;
