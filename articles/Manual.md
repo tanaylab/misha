@@ -87,13 +87,13 @@ gdataset.load(shared_annotations)
 
 # List all sources (working db + loaded datasets)
 gdataset.ls()
-#> [1] "/tmp/RtmpJ7IRP1/trackdb/test"       "/tmp/RtmpJ7IRP1/shared_annotations"
+#> [1] "/tmp/Rtmp1UISkG/trackdb/test"       "/tmp/Rtmp1UISkG/shared_annotations"
 
 # Get detailed information
 gdataset.ls(dataframe = TRUE)
 #>                                 path tracks_total tracks_visible
-#> 1       /tmp/RtmpJ7IRP1/trackdb/test            5              5
-#> 2 /tmp/RtmpJ7IRP1/shared_annotations            1              1
+#> 1       /tmp/Rtmp1UISkG/trackdb/test            5              5
+#> 2 /tmp/Rtmp1UISkG/shared_annotations            1              1
 #>   intervals_total intervals_visible has_metadata writable
 #> 1               1                 1        FALSE     TRUE
 #> 2               0                 0        FALSE    FALSE
@@ -119,8 +119,8 @@ gtrack.copy("dense_track", db = other_dataset)
 
 gdataset.load(other_dataset)
 #> Error:
-#> ! Cannot load dataset '/tmp/RtmpJ7IRP1/other_dataset':
-#>   - tracks 'dense_track' already exist in working database '/tmp/RtmpJ7IRP1/trackdb/test'
+#> ! Cannot load dataset '/tmp/Rtmp1UISkG/other_dataset':
+#>   - tracks 'dense_track' already exist in working database '/tmp/Rtmp1UISkG/trackdb/test'
 #> Use force=TRUE to override.
 ```
 
@@ -134,12 +134,12 @@ gdataset.load(other_dataset, force = TRUE)
 
 # Check which source provides a track
 gtrack.dataset("dense_track")
-#> [1] "/tmp/RtmpJ7IRP1/trackdb/test"
+#> [1] "/tmp/Rtmp1UISkG/trackdb/test"
 
 # See all sources where a track exists (for debugging)
 gtrack.dbs("dense_track")
 #>                     dense_track                     dense_track 
-#>  "/tmp/RtmpJ7IRP1/trackdb/test" "/tmp/RtmpJ7IRP1/other_dataset"
+#>  "/tmp/Rtmp1UISkG/trackdb/test" "/tmp/Rtmp1UISkG/other_dataset"
 
 gdataset.unload(other_dataset)
 ```
@@ -214,24 +214,24 @@ to find which source contains a track or interval set:
 
 # Single track - returns source path
 gtrack.dataset("annotation_track")
-#> [1] "/tmp/RtmpJ7IRP1/shared_annotations"
+#> [1] "/tmp/Rtmp1UISkG/shared_annotations"
 
 # All sources containing a track (useful for debugging shadowed tracks)
 gtrack.dbs("dense_track")
 #>                    dense_track 
-#> "/tmp/RtmpJ7IRP1/trackdb/test"
+#> "/tmp/Rtmp1UISkG/trackdb/test"
 
 # Multiple tracks (vectorized)
 gtrack.dataset(c("dense_track", "sparse_track", "annotation_track"))
-#> [1] "/tmp/RtmpJ7IRP1/trackdb/test"       "/tmp/RtmpJ7IRP1/trackdb/test"      
-#> [3] "/tmp/RtmpJ7IRP1/shared_annotations"
+#> [1] "/tmp/Rtmp1UISkG/trackdb/test"       "/tmp/Rtmp1UISkG/trackdb/test"      
+#> [3] "/tmp/Rtmp1UISkG/shared_annotations"
 
 # Intervals
 gintervals.dataset("annotations")
-#> [1] "/tmp/RtmpJ7IRP1/trackdb/test"
+#> [1] "/tmp/Rtmp1UISkG/trackdb/test"
 gintervals.dbs("annotations")
 #>                    annotations 
-#> "/tmp/RtmpJ7IRP1/trackdb/test"
+#> "/tmp/Rtmp1UISkG/trackdb/test"
 ```
 
 Filter track and interval listings by source:
@@ -284,10 +284,10 @@ gdataset.info(chipseq_dataset)
 #> [1] "runner"
 #> 
 #> $created
-#> [1] "2026-12-02T11:42:45Z"
+#> [1] "2026-12-02T11:52:04Z"
 #> 
 #> $original_db
-#> [1] "/tmp/RtmpJ7IRP1/trackdb/test"
+#> [1] "/tmp/Rtmp1UISkG/trackdb/test"
 #> 
 #> $misha_version
 #> [1] "5.22.1"
@@ -319,7 +319,7 @@ to create a lightweight database that links to a parent database’s
 my_db <- file.path(tempdir(), "my_db")
 unlink(my_db, recursive = TRUE)
 gdb.create_linked(my_db, parent = my_project)
-#> Created linked database at /tmp/RtmpJ7IRP1/my_db (linked to /tmp/RtmpJ7IRP1/trackdb/test)
+#> Created linked database at /tmp/Rtmp1UISkG/my_db (linked to /tmp/Rtmp1UISkG/trackdb/test)
 
 # Use as your working database
 gsetroot(my_db)
@@ -404,7 +404,7 @@ gsetroot(my_project)
 gdataset.load(shared_annotations)
 gtrack.copy("annotation_track", "my_local_copy") # Copy to working db
 gtrack.dataset("my_local_copy")
-#> [1] "/tmp/RtmpJ7IRP1/trackdb/test"
+#> [1] "/tmp/Rtmp1UISkG/trackdb/test"
 gtrack.rm("my_local_copy", force = TRUE)
 ```
 
@@ -452,7 +452,7 @@ Single-database usage works exactly as before:
 gsetroot(my_project) # Works unchanged
 gdb.init(my_project) # Equivalent, also works
 gdataset.ls()
-#> [1] "/tmp/RtmpJ7IRP1/trackdb/test"
+#> [1] "/tmp/Rtmp1UISkG/trackdb/test"
 ```
 
 An example of a Genomic Database file structure:
