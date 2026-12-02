@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">misha</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.22.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.22.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -40,14 +40,14 @@
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="development version" id="misha-development-version">misha (development version)<a class="anchor" aria-label="anchor" href="#misha-development-version"></a></h2>
+<h2 class="pkg-version" data-toc-text="5.22.1" id="misha-5221">misha 5.22.1<a class="anchor" aria-label="anchor" href="#misha-5221"></a></h2>
 <div class="section level4">
-<h4 id="behavior-fixes-development-version">Behavior fixes<a class="anchor" aria-label="anchor" href="#behavior-fixes-development-version"></a></h4>
+<h4 id="behavior-fixes-5-22-1">Behavior fixes<a class="anchor" aria-label="anchor" href="#behavior-fixes-5-22-1"></a></h4>
 <ul><li>
 <strong>Behavior fix:</strong> <code><a href="../reference/gtrack.modify.html">gtrack.modify()</a></code> on a chromosome where an indexed dense track holds no data now fails; it used to overwrite another chromosome’s values.</li>
 </ul></div>
 <div class="section level4">
-<h4 id="performance-development-version">Performance<a class="anchor" aria-label="anchor" href="#performance-development-version"></a></h4>
+<h4 id="performance-5-22-1">Performance<a class="anchor" aria-label="anchor" href="#performance-5-22-1"></a></h4>
 <ul><li><p>Faster <code>pwm</code>, <code>pwm.max</code>, <code>pwm.max.pos</code> and <code>pwm.count</code> virtual tracks: 2.5x on a mix of typical scans and up to 11x on genome-wide <code>pwm.max</code>, at any <code>gmax.processes</code>; results are unchanged.</p></li>
 <li><p>Faster <code>pwm</code> virtual tracks with <code>strand = -1</code> and <code>bidirect = FALSE</code> over bins wider than one base (up to 17x); results are unchanged.</p></li>
 </ul></div>

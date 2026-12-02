@@ -36,13 +36,13 @@ gdataset.info(dataset_path)
 #> [1] "runner"
 #> 
 #> $created
-#> [1] "2026-12-01T20:54:31Z"
+#> [1] "2026-12-02T11:41:58Z"
 #> 
 #> $original_db
-#> [1] "/tmp/Rtmp2BuJgv/trackdb/test"
+#> [1] "/tmp/RtmpISvGlR/trackdb/test"
 #> 
 #> $misha_version
-#> [1] "5.22.0"
+#> [1] "5.22.1"
 #> 
 #> $track_count
 #> [1] 1
