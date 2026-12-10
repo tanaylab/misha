@@ -85,6 +85,20 @@ usage details.
 
 ### Using misha with an LLM agent
 
+**Install as a skill (Claude Code, Codex).** The repository is a plugin
+marketplace. The plugin adds the skill `using-misha`, which has the
+agent read the guides before writing misha code, and the
+`importing-tracks` skill.
+
+``` bash
+# Claude Code
+claude plugin marketplace add tanaylab/misha
+claude plugin install misha@misha
+# Codex
+codex plugin marketplace add tanaylab/misha
+codex plugin add misha@misha
+```
+
 **Drop-in prompt (no clone needed).** Paste the block below into your
 agent at the start of a misha task. It points the agent at the raw files
 on GitHub, so it works without a local checkout:
