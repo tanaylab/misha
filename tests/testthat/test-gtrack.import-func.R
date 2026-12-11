@@ -79,6 +79,23 @@ for (format in c("per-chromosome", "indexed")) {
     })
 }
 
+test_that("gtrack.import(func) bins a bigWig file as gtrack.create_dense does", {
+    local_two_chrom_db("per-chromosome")
+    bg <- utils::read.table(test_path("fixtures", "bigwig", "bg.bedGraph"), col.names = c("chrom", "start", "end", "value"))
+    # what the importer keeps: the database's chromosomes, clipped to their ends
+    sizes <- c(chr1 = 1000, chr2 = 330)
+    bg <- bg[bg$chrom %in% names(sizes), ]
+    bg <- bg[bg$start < sizes[bg$chrom], ]
+    bg$end <- pmin(bg$end, sizes[bg$chrom])
+    for (func in c("weighted.sum", "max", "median", "count", "coverage")) {
+        gtrack.create_dense("ref", "", bg[, 1:3], bg$value, 50, 0, func = func)
+        suppressMessages(suppressWarnings(gtrack.import("from_bw", "", test_path("fixtures", "bigwig", "bg.bw"), 50, 0, func = func)))
+        expect_identical(track_files("from_bw"), track_files("ref"), info = func)
+        gtrack.rm("ref", force = TRUE)
+        gtrack.rm("from_bw", force = TRUE)
+    }
+})
+
 test_that("gtrack.import(func) is refused for a Parquet file", {
     local_two_chrom_db("per-chromosome")
     pq <- test_path("fixtures", "parquet", "single.parquet")
