@@ -78,6 +78,13 @@ test_that("sequence functions read the FASTA as the database it was written from
     expect_identical(gseq.extract(iv), want)
     expect_identical(gseq.onehot(windows), want_hot)
     expect_equal(sequence_vtrack_values(windows), want_v)
+    # read by several processes, each opening the FASTA after the fork
+    many <- random_test_intervals(chroms, 2000, 300)
+    want_many <- withr::with_options(list(gmultitasking = FALSE), gseq.extract(many))
+    withr::with_options(
+        list(gseq.extract.probe.usec = 0, gmax.processes = 4, gmultitasking = TRUE),
+        expect_identical(gseq.extract(many), want_many)
+    )
 })
 
 test_that("a FASTA genome equals the database gdb.create makes from it", {
