@@ -1,6 +1,6 @@
 ---
 name: using-misha
-description: Read BEFORE writing, reviewing, or debugging any misha (R) genomic analysis code. Triggers - 'misha', library(misha), gintervals, gextract, gscreen, gdist, gtrack.create, gtrack.import, gvtrack.create, 'Hi-C pile-up', 'import a track into misha', 'set up a misha genome', 'convert bigwig to misha', 'annotate intervals', 'what's the misha way to...'. Many misha calls look right and are silently wrong; load this skill first, even for short snippets.
+description: Read BEFORE writing, reviewing, or debugging any misha (R) genomic analysis code. Triggers - 'misha', library(misha), gintervals, gextract, gscreen, gdist, gtrack.create, gtrack.import, gvtrack.create, 'Hi-C pile-up', 'import a track into misha', 'set up a misha genome', 'convert bigwig to misha', 'annotate intervals', 'what's the misha way to...', 'install misha', 'set up misha', 'get hg38 / mm10 in misha'. Many misha calls look right and are silently wrong; load this skill first, even for short snippets.
 ---
 
 # using-misha
@@ -22,3 +22,28 @@ How to apply:
 - When a recipe has an "Avoid:" block, treat it as a hard rule.
 - If a call you are about to write is not covered by a recipe in core, check `misha-anti-patterns.md` before using the obvious form.
 - The guides follow the latest misha release (this plugin's copy is as of its last update). If the project uses an older misha (`packageVersion("misha")`), check the package `NEWS.md` before applying a recipe.
+
+## Installing misha and a genome
+
+When misha is missing (`Rscript -e 'library(misha)'` fails) or the user asks to set it up:
+
+```r
+install.packages("misha")                 # CRAN
+# or: conda install -c aviezerl r-misha   (in the project's conda env)
+# development version: remotes::install_github("tanaylab/misha")
+```
+
+Check it, and get a database to work in:
+
+```r
+library(misha)
+packageVersion("misha")
+
+gdb.init_examples()                          # small bundled database: nothing to download, good for a first try
+gdb.create_genome("hg38", path = "/data/genomes")  # download a prebuilt mm9, mm10, mm39, hg19 or hg38, and open it
+gsetroot("/data/genomes/hg38")               # later sessions: open it by path
+misha.ext::gset_genome("hg38")              # lab setups: open a genome by name from .misha.yaml
+```
+
+`gdb.create_genome` downloads a whole genome database: ask the user where to put it before running it. For other assemblies, `gdb.build_genome` builds a database from a recipe (`gdb.list_genomes()` lists them), and `gdb.create` from local FASTA files; see `../../misha-advanced.md`.
+
