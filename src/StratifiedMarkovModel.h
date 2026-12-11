@@ -63,6 +63,12 @@ public:
     void increment_count(int bin_idx, int context_kmer_idx, int next_base_idx);
 
     /**
+     * Add n to the count of a (k+1)-mer in the specified bin, as n calls of
+     * increment_count() would: the counts of a training done in parts.
+     */
+    void add_count(int bin_idx, int context_kmer_idx, int next_base_idx, uint64_t n);
+
+    /**
      * Apply bin mapping: merge sparse bins into target bins.
      * @param bin_map Maps source bin indices to target bin indices.
      *                bin_map[i] = j means bin i's counts go to bin j.

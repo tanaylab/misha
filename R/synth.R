@@ -60,6 +60,188 @@
     model$iterator
 }
 
+# The bases of each row of intervals, for cutting them into chunks: the bins of size binsize the row
+# spans times binsize, or the row's length when binsize is NULL
+.gsynth_row_bases <- function(intervals, binsize = NULL) {
+    s <- as.numeric(intervals$start)
+    e <- as.numeric(intervals$end)
+    if (is.null(binsize)) {
+        return(pmax(e - s, 0))
+    }
+    ifelse(e > s, ((e - 1) %/% binsize - s %/% binsize + 1) * binsize, 0)
+}
+
+# Consecutive whole rows, in order, in chunks of at most max_bases bases (row_bases: the bases of
+# each row); a row of more is a chunk of its own. A list of row indices, one element per chunk.
+.gsynth_chunk_rows <- function(row_bases, max_bases) {
+    n <- length(row_bases)
+    if (n == 0 || sum(row_bases) <= max_bases) {
+        return(list(seq_len(n)))
+    }
+    chunk <- integer(n)
+    id <- 1L
+    total <- 0
+    for (i in seq_len(n)) {
+        if (total > 0 && total + row_bases[i] > max_bases) {
+            id <- id + 1L
+            total <- 0
+        }
+        total <- total + row_bases[i]
+        chunk[i] <- id
+    }
+    unname(split(seq_len(n), chunk))
+}
+
+# The fixed bin size of an iterator, or NULL when it is not a bin size
+.gsynth_binsize <- function(iterator) {
+    if (is.numeric(iterator) && length(iterator) == 1 && !is.na(iterator) && iterator > 0) iterator else NULL
+}
+
+# The most bases a chunk of gsynth.train / gsynth.sample holds: max_chunk_size, by default
+# gmax.data.size times the bin size of the iterator, so that the bins of a chunk fit in one
+# gextract. Without a fixed bin size the default is one chunk.
+.gsynth_max_chunk_bases <- function(max_chunk_size, binsize) {
+    if (!is.null(max_chunk_size)) {
+        if (!is.numeric(max_chunk_size) || length(max_chunk_size) != 1 || is.na(max_chunk_size) || max_chunk_size < 1) {
+            stop("max_chunk_size must be a positive number of bases", call. = FALSE)
+        }
+        return(max_chunk_size)
+    }
+    if (is.null(binsize)) {
+        return(Inf)
+    }
+    .gmax_data_size() * binsize
+}
+
+# The number of processes that run n_chunks chunks
+.gsynth_num_workers <- function(allow_parallel, num_cores, n_chunks) {
+    if (!isTRUE(allow_parallel) || n_chunks <= 1) {
+        return(1L)
+    }
+    if (is.null(num_cores)) {
+        num_cores <- getOption("gmax.processes", 1L)
+    }
+    if (!is.numeric(num_cores) || length(num_cores) != 1 || is.na(num_cores) || num_cores < 1) {
+        stop("num_cores must be a positive integer", call. = FALSE)
+    }
+    as.integer(max(1, min(num_cores, n_chunks)))
+}
+
+# fn(item) for each of items, in order: one after the other in this process, or in at most
+# n_workers forked processes
+.gsynth_map_chunks <- function(items, fn, n_workers) {
+    if (n_workers <= 1) {
+        return(lapply(items, fn))
+    }
+    res <- parallel::mclapply(items, fn, mc.cores = n_workers, mc.preschedule = FALSE)
+    for (i in seq_along(res)) {
+        if (inherits(res[[i]], "try-error") || is.null(res[[i]])) {
+            why <- if (inherits(res[[i]], "try-error")) paste(":", conditionMessage(attr(res[[i]], "condition"))) else ""
+            stop(sprintf("Failed to process chunk %d%s", i, why), call. = FALSE)
+        }
+    }
+    res
+}
+
+# The flat bin of each iterator bin of the rows of intervals: gextract of exprs, in calls of at most
+# gmax.data.size bins when the iterator has a fixed bin size (a row of more bins is cut at
+# multiples of the bin size, which leaves its bins as they are). to_flat turns the values of a call
+# into flat bin indices (1-based, NA outside the bins). A list of flat, chromid (0-based, in
+# chrom_key), start, end and ivid (the row of intervals, 0-based) of the bins; NULL without bins.
+.gsynth_extract_bins <- function(exprs, intervals, iterator, binsize, to_flat, chrom_key = NULL) {
+    bins_of <- function(data, row) {
+        if (is.null(data) || !nrow(data)) {
+            return(NULL)
+        }
+        list(
+            flat = to_flat(data),
+            chromid = if (!is.null(chrom_key)) match(as.character(data$chrom), chrom_key) - 1L,
+            start = as.integer(data$start),
+            end = as.integer(data$end),
+            ivid = as.integer(row[data$intervalID]) - 1L
+        )
+    }
+
+    max_bins <- .gmax_data_size()
+    if (is.null(binsize) || !is.finite(max_bins) || !nrow(intervals) ||
+        sum(.gsynth_row_bases(intervals, binsize)) / binsize <= max_bins) {
+        data <- gextract(exprs, intervals = intervals, iterator = iterator)
+        return(bins_of(data, seq_len(nrow(intervals))))
+    }
+
+    # rows cut into parts of at most max_bins bins, at multiples of the bin size
+    step <- max(1, floor(max_bins)) * binsize
+    cuts <- lapply(seq_len(nrow(intervals)), function(i) {
+        s <- intervals$start[i]
+        e <- intervals$end[i]
+        inner <- if (e > s) seq((s %/% binsize) * binsize + step, e, by = step) else numeric(0)
+        inner <- inner[inner > s & inner < e]
+        data.frame(start = c(s, inner), end = c(inner, e))
+    })
+    parent <- rep(seq_len(nrow(intervals)), vapply(cuts, nrow, integer(1)))
+    rows <- data.frame(chrom = intervals$chrom[parent], do.call(rbind, cuts))
+    parts <- lapply(.gsynth_chunk_rows(.gsynth_row_bases(rows, binsize), step), function(idx) {
+        bins_of(gextract(exprs, intervals = rows[idx, , drop = FALSE], iterator = iterator), parent[idx])
+    })
+    parts <- parts[!vapply(parts, is.null, logical(1))]
+    if (!length(parts)) {
+        return(NULL)
+    }
+    fields <- c("flat", "chromid", "start", "end", "ivid")
+    stats::setNames(lapply(fields, function(f) unlist(lapply(parts, `[[`, f), use.names = FALSE)), fields)
+}
+
+# Writes the chunk files of a gsynth output to output_path one after the other, byte for byte (and
+# for FASTA its .fai index, when every chunk wrote one), and removes them. temp_files: the result of
+# each chunk, the path of its file or a try-error.
+.gsynth_combine_chunk_files <- function(temp_files, output_path, output_format) {
+    # Remove the chunk files, and the .fai index the FASTA writer puts next to each, however
+    # this ends
+    chunk_files <- unlist(temp_files[vapply(temp_files, function(f) is.character(f) && !inherits(f, "try-error"), logical(1))])
+    on.exit(unlink(c(chunk_files, paste0(chunk_files, ".fai"))), add = TRUE)
+
+    for (i in seq_along(temp_files)) {
+        temp_file <- temp_files[[i]]
+        if (inherits(temp_file, "try-error") || !is.character(temp_file) || length(temp_file) != 1 || !file.exists(temp_file)) {
+            why <- if (inherits(temp_file, "try-error")) paste(":", conditionMessage(attr(temp_file, "condition"))) else ""
+            stop(sprintf("Failed to generate chunk %d%s", i, why), call. = FALSE)
+        }
+    }
+
+    # Combine results in order, byte for byte
+    message("Combining results...")
+    if (!file.create(output_path)) {
+        stop(sprintf("Failed to create %s", output_path), call. = FALSE)
+    }
+    fai_lines <- character(0)
+    has_fai <- output_format == "fasta"
+    unlink(paste0(output_path, ".fai"))
+    offset <- 0
+    for (temp_file in chunk_files) {
+        if (has_fai) {
+            chunk_fai <- paste0(temp_file, ".fai")
+            if (file.exists(chunk_fai)) {
+                # the offset of each record moves by the bytes written before its chunk
+                fields <- strsplit(readLines(chunk_fai), "\t", fixed = TRUE)
+                fai_lines <- c(fai_lines, vapply(fields, function(f) {
+                    paste(c(f[1], f[2], sprintf("%.0f", as.numeric(f[3]) + offset), f[4:5]), collapse = "\t")
+                }, character(1)))
+            } else {
+                has_fai <- FALSE
+            }
+        }
+        if (!file.append(output_path, temp_file)) {
+            stop(sprintf("Failed to append chunk %s to %s", temp_file, output_path), call. = FALSE)
+        }
+        offset <- offset + file.size(temp_file)
+    }
+    if (has_fai) {
+        writeLines(fai_lines, paste0(output_path, ".fai"))
+    }
+
+    invisible(NULL)
+}
+
 #' Process large genomes in parallel chunks
 #'
 #' Internal helper function that extracts the common parallel processing pattern
@@ -161,51 +343,7 @@
         ))
     }, mc.cores = n_cores, mc.preschedule = FALSE)
 
-    # Remove the chunk files, and the .fai index the FASTA writer puts next to each, however
-    # this ends
-    chunk_files <- unlist(temp_files[vapply(temp_files, function(f) is.character(f) && !inherits(f, "try-error"), logical(1))])
-    on.exit(unlink(c(chunk_files, paste0(chunk_files, ".fai"))), add = TRUE)
-
-    for (i in seq_along(temp_files)) {
-        temp_file <- temp_files[[i]]
-        if (inherits(temp_file, "try-error") || !is.character(temp_file) || length(temp_file) != 1 || !file.exists(temp_file)) {
-            why <- if (inherits(temp_file, "try-error")) paste(":", conditionMessage(attr(temp_file, "condition"))) else ""
-            stop(sprintf("Failed to generate chunk %d%s", i, why), call. = FALSE)
-        }
-    }
-
-    # Combine results in order, byte for byte
-    message("Combining results...")
-    if (!file.create(output_path)) {
-        stop(sprintf("Failed to create %s", output_path), call. = FALSE)
-    }
-    fai_lines <- character(0)
-    has_fai <- output_format == "fasta"
-    unlink(paste0(output_path, ".fai"))
-    offset <- 0
-    for (temp_file in chunk_files) {
-        if (has_fai) {
-            chunk_fai <- paste0(temp_file, ".fai")
-            if (file.exists(chunk_fai)) {
-                # the offset of each record moves by the bytes written before its chunk
-                fields <- strsplit(readLines(chunk_fai), "\t", fixed = TRUE)
-                fai_lines <- c(fai_lines, vapply(fields, function(f) {
-                    paste(c(f[1], f[2], sprintf("%.0f", as.numeric(f[3]) + offset), f[4:5]), collapse = "\t")
-                }, character(1)))
-            } else {
-                has_fai <- FALSE
-            }
-        }
-        if (!file.append(output_path, temp_file)) {
-            stop(sprintf("Failed to append chunk %s to %s", temp_file, output_path), call. = FALSE)
-        }
-        offset <- offset + file.size(temp_file)
-    }
-    if (has_fai) {
-        writeLines(fai_lines, paste0(output_path, ".fai"))
-    }
-
-    invisible(NULL)
+    .gsynth_combine_chunk_files(temp_files, output_path, output_format)
 }
 
 #' Create a bin mapping from value-based merge specifications
@@ -873,6 +1011,21 @@ gsynth.forbid_kmer <- function(model, pattern, check = TRUE) {
 #'        Together with \code{pseudocount}, this defines the Dirichlet
 #'        posterior. To reproduce the pre-5.6.21 Laplace-add-one behavior,
 #'        pass \code{prior = NULL, pseudocount = 4}.
+#' @param allow_parallel Whether several chunks (see \code{max_chunk_size})
+#'        are trained in parallel processes. When \code{FALSE} they are trained
+#'        one after the other in this process. The model is the same either way.
+#' @param num_cores The most chunks trained at once. Defaults to
+#'        \code{getOption("gmax.processes")}.
+#' @param max_chunk_size The most bases a chunk holds. The intervals (after
+#'        overlapping ones are unified) are cut, in order, into chunks of
+#'        consecutive whole rows of at most \code{max_chunk_size} bases, a row
+#'        counting the iterator bins it spans times the bin size (its length
+#'        when the iterator is not a bin size); a row of more bases is a chunk
+#'        of its own. The counts of the chunks are summed before the model is
+#'        computed, so the model does not depend on the chunks. Defaults to
+#'        \code{gmax.data.size} times the bin size of the iterator, so that the
+#'        track values of a chunk fit in one extraction (a row of more bins is
+#'        extracted in parts); without a fixed bin size, one chunk.
 #'
 #' @details
 #' \strong{Strand symmetry:} The training process counts both the forward strand
@@ -948,7 +1101,10 @@ gsynth.train <- function(...,
                          pseudocount = 1,
                          min_obs = 0,
                          k = 5L,
-                         prior = "marginal") {
+                         prior = "marginal",
+                         allow_parallel = TRUE,
+                         num_cores = NULL,
+                         max_chunk_size = NULL) {
     .gcheckroot()
 
     # Validate k (Markov order)
@@ -1026,140 +1182,147 @@ gsynth.train <- function(...,
     # a (k+1)-mer that crosses from one into the next is not counted, as before.
     intervals <- gintervals.canonic(intervals, unify_touching_intervals = FALSE)
 
-    # Branch based on dimensionality
     if (zero_dim_model) {
-        # Zero-dimensional model: single bin, no stratification
+        # Zero-dimensional model: single bin, no stratification. The iterator positions come
+        # from a minimal extraction; all of them map to bin 1.
         n_dims <- 0L
         dim_sizes <- integer(0)
         total_bins <- 1L
-
-        # Get number of positions for creating flat indices
-        # Use a minimal gextract to get chromosome/position info
+        exprs <- "1"
+        to_flat <- function(data) rep(1L, nrow(data))
         message("Setting up iterator positions...")
-        iter_info <- gextract("1", intervals = intervals, iterator = .iterator)
-
-        if (is.null(iter_info) || nrow(iter_info) == 0) {
-            stop("No positions extracted. Check that intervals and iterator are valid.", call. = FALSE)
-        }
-
-        n_positions <- nrow(iter_info)
-
-        # All positions map to bin 1 in R (will be converted to 0-based for C++)
-        flat_indices <- rep(1L, n_positions)
-
-        # Get chromosome info for processing. Use levels() (full chromkey order
-        # from gintervals_chrom_sizes) rather than chrom_sizes$chrom (only chroms
-        # present in the input subset) so chromids match misha's internal chromkey
-        # even when the input is missing chroms that sort earlier in the chromkey.
-        chrom_sizes <- gintervals.chrom_sizes(intervals)
-        chrom_key <- levels(chrom_sizes$chrom)
-        chrom_ids <- match(as.character(intervals$chrom), chrom_key) - 1L
-        chrom_starts <- intervals$start
-        chrom_ends <- intervals$end
-
-        # Prepare iterator position data
-        iter_chroms <- match(as.character(iter_info$chrom), chrom_key) - 1L
-        iter_starts <- as.integer(iter_info$start)
-        iter_ends <- as.integer(iter_info$end)
     } else {
-        # Multi-dimensional model: existing logic
         n_dims <- length(dim_specs)
         dim_sizes <- sapply(dim_specs, function(d) d$num_bins)
         total_bins <- prod(dim_sizes)
-
-        # Extract track values for ALL dimensions
-        message("Extracting track values...")
         exprs <- sapply(dim_specs, function(d) d$expr)
+        to_flat <- function(track_data) {
+            # per-dimension bin indices (1-based), after the bin mapping of the dimension
+            per_dim_indices <- matrix(NA_integer_, nrow = nrow(track_data), ncol = n_dims)
+            for (d in seq_len(n_dims)) {
+                spec <- dim_specs[[d]]
+                track_values <- track_data[[spec$expr]]
+                bin_idx <- findInterval(track_values, spec$breaks, rightmost.closed = TRUE)
+                bin_idx[bin_idx == 0] <- NA # Values below first break
+                bin_idx[bin_idx > spec$num_bins] <- NA # Values above last break
 
-        # For multiple expressions, we need to extract each one
-        # gextract can handle multiple expressions
-        track_data <- gextract(exprs, intervals = intervals, iterator = .iterator)
-
-        if (is.null(track_data) || nrow(track_data) == 0) {
-            stop("No track data extracted. Check that intervals and iterator are valid.", call. = FALSE)
-        }
-
-        # Without an iterator the bins are those the expressions imply (the bin size of their
-        # dense tracks): the model keeps that bin size, which gsynth.sample and gsynth.score need
-        if (is.null(.iterator)) {
-            .iterator <- .gcall("C_gsynth_implicit_binsize", exprs, intervals, .misha_env())
-        }
-
-        n_positions <- nrow(track_data)
-
-        # Compute per-dimension bin indices (1-based)
-        per_dim_indices <- matrix(NA_integer_, nrow = n_positions, ncol = n_dims)
-
-        for (d in seq_len(n_dims)) {
-            spec <- dim_specs[[d]]
-            track_values <- track_data[[spec$expr]]
-            bin_idx <- findInterval(track_values, spec$breaks, rightmost.closed = TRUE)
-            bin_idx[bin_idx == 0] <- NA # Values below first break
-            bin_idx[bin_idx > spec$num_bins] <- NA # Values above last break
-
-            # Apply bin mapping for this dimension
-            valid_mask <- !is.na(bin_idx) & bin_idx >= 1 & bin_idx <= spec$num_bins
-            if (any(valid_mask)) {
-                bin_idx[valid_mask] <- spec$bin_map[bin_idx[valid_mask]]
+                valid_mask <- !is.na(bin_idx) & bin_idx >= 1 & bin_idx <= spec$num_bins
+                if (any(valid_mask)) {
+                    bin_idx[valid_mask] <- spec$bin_map[bin_idx[valid_mask]]
+                }
+                per_dim_indices[, d] <- bin_idx
             }
-
-            per_dim_indices[, d] <- bin_idx
+            .compute_flat_indices(per_dim_indices, dim_sizes)
         }
-
-        # Compute flat bin indices using vectorized helper
-        flat_indices <- .compute_flat_indices(per_dim_indices, dim_sizes)
-
-        # Get chromosome info for processing. See note above re: levels() vs
-        # chrom_sizes$chrom.
-        chrom_sizes <- gintervals.chrom_sizes(intervals)
-        chrom_key <- levels(chrom_sizes$chrom)
-        chrom_ids <- match(as.character(intervals$chrom), chrom_key) - 1L
-        chrom_starts <- intervals$start
-        chrom_ends <- intervals$end
-
-        # Prepare iterator position data
-        iter_chroms <- match(as.character(track_data$chrom), chrom_key) - 1L
-        iter_starts <- as.integer(track_data$start)
-        iter_ends <- as.integer(track_data$end)
+        message("Extracting track values...")
     }
 
-    # Handle NA flat indices (convert to -1 for C++)
-    flat_indices[is.na(flat_indices)] <- 0L
-    flat_indices <- as.integer(flat_indices) - 1L # 0-based for C++
-
-    # Prepare bin_map for C++ (0-based, for applying during training)
-    # We've already applied bin_map in R, so just pass identity mapping
-    bin_map_vec <- seq_len(total_bins) - 1L # 0-based identity
+    # Without an iterator the bins are those the expressions imply (the bin size of their
+    # dense tracks): the model keeps that bin size, which gsynth.sample and gsynth.score need
+    model_iterator <- .iterator
+    if (is.null(.iterator) && !zero_dim_model) {
+        model_iterator <- .gcall("C_gsynth_implicit_binsize", exprs, intervals, .misha_env())
+    }
+    binsize <- .gsynth_binsize(model_iterator)
 
     # Resolve prior into (mode, matrix) for the C kernel
     prior_resolved <- .gsynth_resolve_prior_arg(prior, total_bins)
 
-    message("Training Markov model...")
-
-    # Call C++ training function
-    # We pass flat indices directly and create dummy breaks that give total_bins bins
-    # The C++ code computes num_bins = length(breaks) - 1
-    # So we need breaks with total_bins + 1 elements
+    # The C++ code computes num_bins = length(breaks) - 1: breaks that give total_bins bins
     dummy_breaks <- seq(0, total_bins, length.out = total_bins + 1)
+    # The bin mapping is applied in R (to_flat): an identity mapping, 0-based, for C++
+    bin_map_vec <- seq_len(total_bins) - 1L
 
-    result <- .gcall(
-        "C_gsynth_train",
-        as.integer(chrom_ids),
-        as.integer(chrom_starts),
-        as.integer(chrom_ends),
-        flat_indices,
-        iter_starts,
-        iter_ends,
-        iter_chroms,
-        as.numeric(dummy_breaks),
-        bin_map_vec,
-        mask,
-        as.numeric(pseudocount),
-        as.integer(k),
-        as.character(prior_resolved$mode),
-        prior_resolved$matrix,
-        .misha_env()
+    # Use levels() (full chromkey order from gintervals.chrom_sizes) rather than the chroms of the
+    # input, so chromids match misha's internal chromkey even when the input is missing chroms
+    # that sort earlier in the chromkey
+    chrom_key <- levels(gintervals.chrom_sizes(intervals)$chrom)
+
+    # The counts of the rows of chunk_intervals, and their model with the given prior
+    train_chunk <- function(chunk_intervals, prior_mode, prior_matrix) {
+        bins <- .gsynth_extract_bins(exprs, chunk_intervals, .iterator, binsize, to_flat, chrom_key)
+        if (is.null(bins)) {
+            stop(if (zero_dim_model) {
+                "No positions extracted. Check that intervals and iterator are valid."
+            } else {
+                "No track data extracted. Check that intervals and iterator are valid."
+            }, call. = FALSE)
+        }
+        flat_indices <- bins$flat
+        # Handle NA flat indices (convert to -1 for C++)
+        flat_indices[is.na(flat_indices)] <- 0L
+        flat_indices <- as.integer(flat_indices) - 1L
+
+        .gcall(
+            "C_gsynth_train",
+            as.integer(match(as.character(chunk_intervals$chrom), chrom_key) - 1L),
+            as.integer(chunk_intervals$start),
+            as.integer(chunk_intervals$end),
+            flat_indices,
+            bins$start,
+            bins$end,
+            bins$chromid,
+            as.numeric(dummy_breaks),
+            bin_map_vec,
+            mask,
+            as.numeric(pseudocount),
+            as.integer(k),
+            as.character(prior_mode),
+            prior_matrix,
+            .misha_env()
+        )
+    }
+
+    # Chunks of whole rows: a (k+1)-mer never crosses from one interval into the next, so the
+    # summed counts of the chunks are those of all the intervals at once
+    chunks <- .gsynth_chunk_rows(
+        .gsynth_row_bases(intervals, binsize),
+        .gsynth_max_chunk_bases(max_chunk_size, binsize)
     )
+    n_workers <- .gsynth_num_workers(allow_parallel, num_cores, length(chunks))
+
+    if (length(chunks) == 1) {
+        message("Training Markov model...")
+        result <- train_chunk(intervals, prior_resolved$mode, prior_resolved$matrix)
+    } else {
+        message(sprintf(
+            "Training Markov model on %s bases in %d chunks, %d at a time...",
+            format(sum(intervals$end - intervals$start), big.mark = ",", scientific = FALSE), length(chunks), n_workers
+        ))
+        # each process sums the counts of its chunks as it goes
+        groups <- unname(split(seq_along(chunks), (seq_along(chunks) - 1L) %% n_workers))
+        sums <- .gsynth_map_chunks(groups, function(group) {
+            total <- NULL
+            for (ci in group) {
+                res <- train_chunk(intervals[chunks[[ci]], , drop = FALSE], "uniform", NULL)
+                part <- list(counts = res$model_data$counts, total_masked = res$total_masked, total_n = res$total_n)
+                total <- if (is.null(total)) {
+                    part
+                } else {
+                    list(
+                        counts = Map(`+`, total$counts, part$counts),
+                        total_masked = total$total_masked + part$total_masked,
+                        total_n = total$total_n + part$total_n
+                    )
+                }
+            }
+            total
+        }, n_workers)
+        counts <- Reduce(function(x, y) Map(`+`, x, y), lapply(sums, `[[`, "counts"))
+        result <- .gcall(
+            "C_gsynth_train_from_counts",
+            counts,
+            sum(vapply(sums, `[[`, numeric(1), "total_masked")),
+            sum(vapply(sums, `[[`, numeric(1), "total_n")),
+            as.numeric(dummy_breaks),
+            as.numeric(pseudocount),
+            as.integer(k),
+            as.character(prior_resolved$mode),
+            prior_resolved$matrix,
+            .misha_env()
+        )
+    }
+    .iterator <- model_iterator
 
     # Override C++ result with our multi-dimensional metadata
     result$k <- k
@@ -1800,6 +1963,26 @@ gsynth.convert <- function(input_file, output_file, compress = FALSE) {
 #'        CDF is replaced with the target cell's CDF (a pointer-level copy
 #'        inside \code{cdf_list} --- no matrix duplication and no change to
 #'        the C++ hot path).
+#' @param allow_parallel Whether several chunks (see \code{max_chunk_size})
+#'        are sampled in parallel processes. When \code{FALSE} they are sampled
+#'        one after the other in this process. The sequences are the same
+#'        either way.
+#' @param num_cores The most chunks sampled at once. Defaults to
+#'        \code{getOption("gmax.processes")}. It does not change the sequences.
+#' @param max_chunk_size The most bases a chunk holds. The intervals, in
+#'        genome order, are cut into chunks of consecutive whole rows of at most
+#'        \code{max_chunk_size} bases, a row counting the iterator bins it spans
+#'        times the bin size (its length for an unstratified model or an
+#'        iterator that is not a bin size); a row of more bases is a chunk of
+#'        its own. Defaults to \code{gmax.data.size} times the bin size of the
+#'        model's iterator, so that the track values of a chunk fit in one
+#'        extraction (a row of more bins is extracted in parts); for an
+#'        unstratified model or an iterator that is not a bin size, one chunk.
+#'        A call of one chunk draws from \code{seed} as is. With several chunks
+#'        each chunk draws from a seed of its own, drawn from \code{seed} (or
+#'        from the current random state when \code{seed} is \code{NULL}): the
+#'        sequences do not depend on \code{allow_parallel} and
+#'        \code{num_cores}, but differ from those of one chunk.
 #'
 #' @details
 #' \strong{FASTA index (.fai):} When \code{output_format = "fasta"}, the
@@ -1875,7 +2058,10 @@ gsynth.sample <- function(model,
                           intervals = NULL,
                           n_samples = 1,
                           bin_merge = NULL,
-                          cell_merge = NULL) {
+                          cell_merge = NULL,
+                          allow_parallel = TRUE,
+                          num_cores = NULL,
+                          max_chunk_size = NULL) {
     .gcheckroot()
 
     if (!is.logical(preserve_n) || length(preserve_n) != 1L || is.na(preserve_n)) {
@@ -1903,11 +2089,6 @@ gsynth.sample <- function(model,
         stop("n_samples must be a positive integer", call. = FALSE)
     }
 
-    # Set random seed if provided
-    if (!is.null(seed)) {
-        set.seed(seed)
-    }
-
     # Get intervals (default to all chromosomes)
     if (is.null(intervals)) {
         intervals <- gintervals.all()
@@ -1917,28 +2098,10 @@ gsynth.sample <- function(model,
     n_dims <- model$n_dims
     dim_sizes <- model$dim_sizes
 
-    message("Extracting track values for sampling...")
-
     if (n_dims == 0) {
-        # Zero-dimensional model: every position is in the single bin, whatever the
-        # iterator, so each interval is one bin (index 1 in R, 0-based for C++)
-        flat_indices <- rep(1L, nrow(intervals))
-        iter_starts <- as.integer(intervals$start)
-        iter_ends <- as.integer(intervals$end)
-        iter_ivids <- seq_len(nrow(intervals)) - 1L
+        .iterator <- NULL
     } else {
-        # Multi-dimensional model: extract track values and compute bins
         .iterator <- .gsynth_model_iterator(model)
-
-        # Extract track values for all dimensions
-        exprs <- sapply(model$dim_specs, function(d) d$expr)
-        track_data <- gextract(exprs, intervals = intervals, iterator = .iterator)
-
-        if (is.null(track_data) || nrow(track_data) == 0) {
-            stop("No track data extracted. Check that intervals are valid.", call. = FALSE)
-        }
-
-        n_positions <- nrow(track_data)
 
         # Process sampling-time bin_merge if provided
         sample_bin_maps <- vector("list", n_dims)
@@ -1979,39 +2142,50 @@ gsynth.sample <- function(model,
                 sample_bin_maps[[d]] <- model$dim_specs[[d]]$bin_map
             }
         }
-
-        # Compute per-dimension bin indices (1-based)
-        per_dim_indices <- matrix(NA_integer_, nrow = n_positions, ncol = n_dims)
-
-        for (d in seq_len(n_dims)) {
-            spec <- model$dim_specs[[d]]
-            track_values <- track_data[[spec$expr]]
-            bin_idx <- findInterval(track_values, spec$breaks, rightmost.closed = TRUE)
-            bin_idx[bin_idx == 0] <- NA
-            bin_idx[bin_idx > spec$num_bins] <- NA
-
-            # Apply bin mapping for this dimension (use sample-time bin_map)
-            valid_mask <- !is.na(bin_idx) & bin_idx >= 1 & bin_idx <= spec$num_bins
-            if (any(valid_mask)) {
-                bin_idx[valid_mask] <- sample_bin_maps[[d]][bin_idx[valid_mask]]
-            }
-
-            per_dim_indices[, d] <- bin_idx
-        }
-
-        # Compute flat bin indices using vectorized helper
-        flat_indices <- .compute_flat_indices(per_dim_indices, dim_sizes)
-
-        # Each iterator interval with the row of `intervals` it belongs to: a position
-        # takes its bin from its own interval's iterator intervals only
-        iter_starts <- as.integer(track_data$start)
-        iter_ends <- as.integer(track_data$end)
-        iter_ivids <- as.integer(track_data$intervalID) - 1L
     }
 
-    # Handle NA flat indices (convert to -1 for C++)
-    flat_indices[is.na(flat_indices)] <- 0L
-    flat_indices <- as.integer(flat_indices) - 1L # 0-based
+    # The flat bins (0-based, -1 outside the bins) and the iterator intervals of the rows of
+    # chunk_intervals, each with the row it belongs to (0-based): a position takes its bin from
+    # its own interval's iterator intervals only
+    chunk_bins <- function(chunk_intervals) {
+        if (n_dims == 0) {
+            # Zero-dimensional model: every position is in the single bin, whatever the
+            # iterator, so each interval is one bin (index 1 in R, 0-based for C++)
+            return(list(
+                flat = rep(0L, nrow(chunk_intervals)),
+                start = as.integer(chunk_intervals$start),
+                end = as.integer(chunk_intervals$end),
+                ivid = seq_len(nrow(chunk_intervals)) - 1L
+            ))
+        }
+        exprs <- sapply(model$dim_specs, function(d) d$expr)
+        bins <- .gsynth_extract_bins(exprs, chunk_intervals, .iterator, .gsynth_binsize(.iterator), function(track_data) {
+            per_dim_indices <- matrix(NA_integer_, nrow = nrow(track_data), ncol = n_dims)
+            for (d in seq_len(n_dims)) {
+                spec <- model$dim_specs[[d]]
+                track_values <- track_data[[spec$expr]]
+                bin_idx <- findInterval(track_values, spec$breaks, rightmost.closed = TRUE)
+                bin_idx[bin_idx == 0] <- NA
+                bin_idx[bin_idx > spec$num_bins] <- NA
+
+                # Apply bin mapping for this dimension (use sample-time bin_map)
+                valid_mask <- !is.na(bin_idx) & bin_idx >= 1 & bin_idx <= spec$num_bins
+                if (any(valid_mask)) {
+                    bin_idx[valid_mask] <- sample_bin_maps[[d]][bin_idx[valid_mask]]
+                }
+                per_dim_indices[, d] <- bin_idx
+            }
+            .compute_flat_indices(per_dim_indices, dim_sizes)
+        })
+        if (is.null(bins)) {
+            stop("No track data extracted. Check that intervals are valid.", call. = FALSE)
+        }
+        # Handle NA flat indices (convert to -1 for C++)
+        flat_indices <- bins$flat
+        flat_indices[is.na(flat_indices)] <- 0L
+        bins$flat <- as.integer(flat_indices) - 1L
+        bins
+    }
 
     # Get CDF data from model (make a copy to avoid modifying the original)
     cdf_list <- model$model_data$cdf
@@ -2023,19 +2197,6 @@ gsynth.sample <- function(model,
     sparse_bins <- model$sparse_bins
     sparse_bins <- sparse_bins[vapply(cdf_list[sparse_bins], function(cdf) all(is.na(cdf)), logical(1))]
     if (length(sparse_bins) > 0) {
-        # Find which sparse bins will be hit
-        unique_flat <- unique(flat_indices[flat_indices >= 0]) + 1L # 1-based
-        sparse_used <- intersect(unique_flat, sparse_bins)
-
-        if (length(sparse_used) > 0) {
-            warning(sprintf(
-                "%d sparse bins (with < %d observations) will be used during sampling.\n%s",
-                length(sparse_used),
-                model$min_obs,
-                "These bins will use uniform base distribution. Consider using bin_merge to merge them."
-            ), call. = FALSE)
-        }
-
         # Uniform CDF: [0.25, 0.5, 0.75, 1.0]
         uniform_cdf <- matrix(
             rep(c(0.25, 0.5, 0.75, 1.0), each = num_kmers),
@@ -2045,7 +2206,18 @@ gsynth.sample <- function(model,
             cdf_list[[bin_idx]] <- uniform_cdf
         }
     }
-
+    warn_sparse_used <- function(flat_indices) {
+        unique_flat <- unique(flat_indices[flat_indices >= 0]) + 1L # 1-based
+        sparse_used <- intersect(unique_flat, sparse_bins)
+        if (length(sparse_used) > 0) {
+            warning(sprintf(
+                "%d sparse bins (with < %d observations) will be used during sampling.\n%s",
+                length(sparse_used),
+                model$min_obs,
+                "These bins will use uniform base distribution. Consider using bin_merge to merge them."
+            ), call. = FALSE)
+        }
+    }
     # Apply cell_merge: per-joint-cell CDF redirects. Runs AFTER bin_merge and
     # the sparse-bin uniform fallback, so callers can layer the mechanisms
     # (cell_merge wins). Each redirect is a pointer-level list-element copy;
@@ -2104,37 +2276,92 @@ gsynth.sample <- function(model,
         vector = 2L
     )
 
+    # Create dummy breaks that give total_bins bins (length = total_bins + 1)
+    dummy_breaks <- seq(0, model$total_bins, length.out = model$total_bins + 1)
+
+    sample_chunk <- function(chunk_intervals, bins, path, format_int) {
+        .gcall(
+            "C_gsynth_sample",
+            cdf_list,
+            as.numeric(dummy_breaks),
+            bins$flat,
+            bins$start,
+            bins$end,
+            bins$ivid,
+            chunk_intervals,
+            mask_copy,
+            path,
+            format_int,
+            n_samples,
+            as.integer(k),
+            as.logical(preserve_n),
+            NULL, # bases without a valid context or bin are drawn uniformly
+            .misha_env()
+        )
+    }
+
+    # Chunks of whole rows, in genome order, as the C++ sampler outputs them: the chunks then
+    # join in its order. A call of one chunk draws from seed as is.
+    binsize <- if (n_dims == 0) NULL else .gsynth_binsize(.iterator)
+    max_bases <- .gsynth_max_chunk_bases(max_chunk_size, binsize)
+    chunks <- list(seq_len(nrow(intervals)))
+    if (sum(.gsynth_row_bases(intervals, binsize)) > max_bases) {
+        chrom_order <- match(as.character(.gnormalize_chrom_names(intervals)$chrom), as.character(gintervals.all()$chrom))
+        intervals <- intervals[order(chrom_order, intervals$start, method = "radix"), , drop = FALSE]
+        chunks <- .gsynth_chunk_rows(.gsynth_row_bases(intervals, binsize), max_bases)
+    }
+
     if (n_samples > 1 || output_format == "vector") {
         message(sprintf("Sampling synthetic genome (%d samples per interval)...", n_samples))
     } else {
         message("Sampling synthetic genome...")
     }
 
-    # Call C++ sampling function
-    # Create dummy breaks that give total_bins bins (length = total_bins + 1)
-    dummy_breaks <- seq(0, model$total_bins, length.out = model$total_bins + 1)
+    if (length(chunks) == 1) {
+        # Set random seed if provided
+        if (!is.null(seed)) {
+            set.seed(seed)
+        }
+        message("Extracting track values for sampling...")
+        bins <- chunk_bins(intervals)
+        warn_sparse_used(bins$flat)
 
-    # Use empty string for output_path if vector mode
-    output_path_str <- if (is.null(output_path)) "" else as.character(output_path)
+        # Use empty string for output_path if vector mode
+        output_path_str <- if (is.null(output_path)) "" else as.character(output_path)
+        result <- sample_chunk(intervals, bins, output_path_str, output_format_int)
+    } else {
+        # Each chunk draws from a seed of its own, drawn from seed: the sequences do not depend on
+        # allow_parallel and num_cores
+        n_workers <- .gsynth_num_workers(allow_parallel, num_cores, length(chunks))
+        message(sprintf(
+            "Sampling %s bases in %d chunks, %d at a time...",
+            format(sum(intervals$end - intervals$start), big.mark = ",", scientific = FALSE), length(chunks), n_workers
+        ))
+        if (!is.null(seed)) {
+            set.seed(seed)
+        }
+        chunk_seeds <- sample.int(.Machine$integer.max, length(chunks))
+        chunk_results <- .gsynth_map_chunks(seq_along(chunks), function(ci) {
+            chunk_intervals <- intervals[chunks[[ci]], , drop = FALSE]
+            set.seed(chunk_seeds[ci])
+            bins <- chunk_bins(chunk_intervals)
+            out <- if (output_format == "vector") {
+                sample_chunk(chunk_intervals, bins, "", output_format_int)
+            } else {
+                path <- tempfile(sprintf("gsynth_chunk%d_", ci), fileext = if (output_format == "fasta") ".fa" else ".seq")
+                sample_chunk(chunk_intervals, bins, path, output_format_int)
+                path
+            }
+            list(out = out, used = unique(bins$flat))
+        }, n_workers)
+        warn_sparse_used(unique(unlist(lapply(chunk_results, `[[`, "used"))))
 
-    result <- .gcall(
-        "C_gsynth_sample",
-        cdf_list,
-        as.numeric(dummy_breaks),
-        flat_indices,
-        iter_starts,
-        iter_ends,
-        iter_ivids,
-        intervals,
-        mask_copy,
-        output_path_str,
-        output_format_int,
-        n_samples,
-        as.integer(k),
-        as.logical(preserve_n),
-        NULL, # bases without a valid context or bin are drawn uniformly
-        .misha_env()
-    )
+        if (output_format == "vector") {
+            result <- unlist(lapply(chunk_results, `[[`, "out"))
+        } else {
+            .gsynth_combine_chunk_files(lapply(chunk_results, `[[`, "out"), output_path, output_format)
+        }
+    }
 
     if (output_format == "vector") {
         message(sprintf("Generated %d sequence(s)", length(result)))

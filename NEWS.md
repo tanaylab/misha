@@ -4,6 +4,8 @@
 
 * **Behavior fix:** `gextract()` errors when `colnames` repeats a name, or names a column it adds itself (`chrom`, `start`, `end`, `chrom1` ... `end2`, `intervalID`); `colnames = "intervalID"` used to return two columns named `intervalID`.
 
+* `gsynth.train()` and `gsynth.sample()` work on scopes with more iterator bins than `gmax.data.size`: they process the intervals in chunks of whole rows, one after the other or in parallel, set by the new arguments `max_chunk_size`, `allow_parallel` and `num_cores`. A trained model does not depend on the chunks. A sample of several chunks draws each chunk from a seed of its own, drawn from `seed`, so it does not depend on the number of processes; calls that fit in one chunk, which includes every call that worked before, return the same sequences as before.
+
 * **Behavior fix:** `gsynth.sample()` keeps the CDF that `gsynth.forbid_kmer()` rebuilt for a sparse bin (fewer than `min_obs` k-mers) instead of sampling it uniformly, so the forbidden k-mer no longer appears there. A sparse bin used only as a `cell_merge` target is now sampled uniformly too.
 
 * `gvtrack.create()` accepts `func = "mean"` for `"avg"` and `func = "std"` for `"stddev"`.

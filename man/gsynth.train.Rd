@@ -12,7 +12,10 @@ gsynth.train(
   pseudocount = 1,
   min_obs = 0,
   k = 5L,
-  prior = "marginal"
+  prior = "marginal",
+  allow_parallel = TRUE,
+  num_cores = NULL,
+  max_chunk_size = NULL
 )
 }
 \arguments{
@@ -74,6 +77,24 @@ exponentially more memory (\eqn{4^k} context states).}
 Together with \code{pseudocount}, this defines the Dirichlet
 posterior. To reproduce the pre-5.6.21 Laplace-add-one behavior,
 pass \code{prior = NULL, pseudocount = 4}.}
+
+\item{allow_parallel}{Whether several chunks (see \code{max_chunk_size})
+are trained in parallel processes. When \code{FALSE} they are trained
+one after the other in this process. The model is the same either way.}
+
+\item{num_cores}{The most chunks trained at once. Defaults to
+\code{getOption("gmax.processes")}.}
+
+\item{max_chunk_size}{The most bases a chunk holds. The intervals (after
+overlapping ones are unified) are cut, in order, into chunks of
+consecutive whole rows of at most \code{max_chunk_size} bases, a row
+counting the iterator bins it spans times the bin size (its length
+when the iterator is not a bin size); a row of more bases is a chunk
+of its own. The counts of the chunks are summed before the model is
+computed, so the model does not depend on the chunks. Defaults to
+\code{gmax.data.size} times the bin size of the iterator, so that the
+track values of a chunk fit in one extraction (a row of more bins is
+extracted in parts); without a fixed bin size, one chunk.}
 }
 \value{
 A \code{gsynth.model} object containing:
