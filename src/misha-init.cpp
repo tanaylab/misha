@@ -10,6 +10,7 @@
 extern "C" {
     extern SEXP garrayextract(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP garrays_import(SEXP, SEXP, SEXP, SEXP);
+    extern SEXP garrays_create(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gbins_quantiles(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gbins_summary(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gbintransform(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -159,6 +160,7 @@ extern "C" {
 static const R_CallMethodDef CallEntries[] = {
     {"garrayextract", (DL_FUNC)&garrayextract, 7},
     {"garrays_import", (DL_FUNC)&garrays_import, 4},
+    {"garrays_create", (DL_FUNC)&garrays_create, 4},
     {"gbins_quantiles", (DL_FUNC)&gbins_quantiles, 8},
     {"gbins_summary", (DL_FUNC)&gbins_summary, 7},
     {"gbintransform", (DL_FUNC)&gbintransform, 10},
