@@ -39,3 +39,4 @@
 ^\.worktrees$
 ^\.superpowers$
 ^tests/testthat/fixtures/figwig/make_fixtures\.py$
+^\.claude-plugin$
