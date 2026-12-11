@@ -663,7 +663,7 @@ gdb.subset <- function(path, tracks = NULL, intervals = NULL, chroms = NULL, lin
         for (name in names) {
             i <- match(sub("^chr", "", name), sub("^chr", "", allgenome))
             writeBin(charToRaw(sprintf(">%s\n", name)), con)
-            for (start in seq(0, sizes[i] - 1, by = 2^24)) {
+            for (start in if (sizes[i] > 0) seq(0, sizes[i] - 1, by = 2^24)) {
                 end <- min(start + 2^24, sizes[i])
                 writeBin(charToRaw(gseq.extract(gintervals(allgenome[i], start, end))), con)
             }

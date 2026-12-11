@@ -1922,7 +1922,7 @@ gdb.install_gc_track <- function(groot, track = "seq.G_or_C", overwrite = FALSE)
                         # a Sparse track file: the signature -1, then a record (int64 start, int64
                         # end, float value) per interval
                         writeBin(-1L, con, size = 4L, endian = "little")
-                        for (start in seq(0, size - 1, by = step)) {
+                        for (start in if (size > 0) seq(0, size - 1, by = step)) {
                             end <- min(start + step, size)
                             bases <- as.integer(charToRaw(gseq.extract(gintervals(chrom, start, end))))
                             # G, C, g, c
