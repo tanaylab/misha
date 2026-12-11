@@ -174,7 +174,8 @@
     cuts <- lapply(seq_len(nrow(intervals)), function(i) {
         s <- intervals$start[i]
         e <- intervals$end[i]
-        inner <- if (e > s) seq((s %/% binsize) * binsize + step, e, by = step) else numeric(0)
+        first <- (s %/% binsize) * binsize + step
+        inner <- if (first < e) seq(first, e, by = step) else numeric(0)
         inner <- inner[inner > s & inner < e]
         data.frame(start = c(s, inner), end = c(inner, e))
     })

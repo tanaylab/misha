@@ -210,3 +210,14 @@ test_that("an unstratified model is sampled in one chunk unless max_chunk_size i
     expect_equal(nchar(chunked), nchar(one))
     expect_false(identical(chunked, one))
 })
+
+test_that("a chunk of many short rows with more bins than gmax.data.size is extracted in parts", {
+    gdb.init_examples()
+    spec <- list(expr = "dense_track", breaks = c(0, 0.1, 0.2, 1))
+    starts <- seq(0, 399000, by = 1000)
+    short <- gintervals(1, starts, starts + 600)
+    ref <- quiet(gsynth.train(spec, intervals = short, iterator = 200))
+    withr::local_options(list(gmax.data.size = 500))
+    # one chunk (max_chunk_size above gmax.data.size bins) of rows shorter than a part
+    expect_identical(quiet(gsynth.train(spec, intervals = short, iterator = 200, max_chunk_size = 1e9)), ref)
+})
