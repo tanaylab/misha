@@ -9,7 +9,8 @@ gtrack.export_bedgraph(
   file,
   intervals = NULL,
   iterator = NULL,
-  name = NULL
+  name = NULL,
+  header = TRUE
 )
 }
 \arguments{
@@ -26,6 +27,10 @@ is determined automatically from the track expression.}
 
 \item{name}{track name for the bedGraph header line. If \code{NULL}
 (default), uses the \code{track} parameter value.}
+
+\item{header}{if \code{TRUE} (default), the first line is the
+\code{track type=bedGraph} header. Set to \code{FALSE} for consumers that
+reject it (e.g. \code{bedGraphToBigWig}).}
 }
 \value{
 \code{NULL} (invisible). Called for its side effect of writing a

@@ -10,6 +10,7 @@
 extern "C" {
     extern SEXP garrayextract(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP garrays_import(SEXP, SEXP, SEXP, SEXP);
+    extern SEXP garrays_create(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gbins_quantiles(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gbins_summary(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gbintransform(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -66,6 +67,7 @@ extern "C" {
     extern SEXP gtrack_create_meta(SEXP, SEXP);
     extern SEXP gtrackcreate_multitask(SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrack_create_dense(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP gtrack_create_dense_chroms(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrack_create_sparse(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrack_create_track2d(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrackcreate(SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -89,7 +91,7 @@ extern "C" {
     extern SEXP gtrackdist_multitask(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrack_import_contacts(SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrackimport_mappedseq(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
-    extern SEXP gtrackimportwig(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP gtrackimportwig(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gimport_check_chroms(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gintervals_import_bigwig(SEXP, SEXP, SEXP);
     extern SEXP gintervals_import_bigbed(SEXP, SEXP);
@@ -159,6 +161,7 @@ extern "C" {
 static const R_CallMethodDef CallEntries[] = {
     {"garrayextract", (DL_FUNC)&garrayextract, 7},
     {"garrays_import", (DL_FUNC)&garrays_import, 4},
+    {"garrays_create", (DL_FUNC)&garrays_create, 4},
     {"gbins_quantiles", (DL_FUNC)&gbins_quantiles, 8},
     {"gbins_summary", (DL_FUNC)&gbins_summary, 7},
     {"gbintransform", (DL_FUNC)&gbintransform, 10},
@@ -215,6 +218,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"gtrack_create_meta", (DL_FUNC)&gtrack_create_meta, 2},
     {"gtrackcreate_multitask", (DL_FUNC)&gtrackcreate_multitask, 5},
     {"gtrack_create_dense", (DL_FUNC)&gtrack_create_dense, 6},
+    {"gtrack_create_dense_chroms", (DL_FUNC)&gtrack_create_dense_chroms, 8},
     {"gtrack_create_sparse", (DL_FUNC)&gtrack_create_sparse, 4},
     {"gtrack_create_track2d", (DL_FUNC)&gtrack_create_track2d, 4},
     {"gtrackcreate", (DL_FUNC)&gtrackcreate, 5},
@@ -238,7 +242,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"gtrackdist_multitask", (DL_FUNC)&gtrackdist_multitask, 7},
     {"gtrack_import_contacts", (DL_FUNC)&gtrack_import_contacts, 5},
     {"gtrackimport_mappedseq", (DL_FUNC)&gtrackimport_mappedseq, 11},
-    {"gtrackimportwig", (DL_FUNC)&gtrackimportwig, 6},
+    {"gtrackimportwig", (DL_FUNC)&gtrackimportwig, 7},
     {"gimport_check_chroms", (DL_FUNC)&gimport_check_chroms, 4},
     {"gintervals_import_bigwig", (DL_FUNC)&gintervals_import_bigwig, 3},
     {"gintervals_import_bigbed", (DL_FUNC)&gintervals_import_bigbed, 2},

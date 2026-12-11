@@ -1,0 +1,432 @@
+#' Creates 'Dense' tracks one chromosome at a time
+#'
+#' Returns a writer that creates one or more 'Dense' tracks from values given
+#' one chromosome at a time, such as the predictions of a model with one column
+#' per output. Only the chromosome being written is held in memory.
+#'
+#' The writer has three functions:
+#' \describe{
+#'   \item{\code{write(chrom, starts, ends, values)}}{writes one chromosome of
+#'     every track. 'starts' and 'ends' are the intervals the values cover; they
+#'     need not follow the bins of the tracks: each bin gets what
+#'     \code{\link{gtrack.create_dense}} gives it for these intervals and values
+#'     (the mean of the values weighted by their overlap with the bin, \code{NaN}
+#'     where no value covers it). 'values' has a row per interval and a column per
+#'     track, in the order of 'tracks'; a writer of one track also takes a vector.
+#'     \code{NaN} and \code{NA} are missing values; infinite values are written as
+#'     missing values. An interval that runs past the end of the chromosome is
+#'     clipped to it, and an empty one is dropped. Chromosome aliases are resolved
+#'     (\code{1} for \code{chr1}); a chromosome the database does not have is
+#'     skipped with a warning. Writing a chromosome twice is an error.}
+#'   \item{\code{close(attrs = NULL)}}{creates the tracks. A chromosome that was
+#'     never written is all \code{NaN}. 'attrs' are added to (and override) the
+#'     attributes given to \code{gtrack.writer}, for values computed while
+#'     writing. All the tracks appear together, or none of them if
+#'     \code{close} fails.}
+#'   \item{\code{abort()}}{discards what was written; no track is created and
+#'     the tracks that were to be overwritten are left as they were. It does
+#'     nothing once the writer is closed or aborted, so it can be registered
+#'     with \code{on.exit} as soon as the writer is made (see the examples), to
+#'     leave nothing behind when the code that writes fails.}
+#' }
+#'
+#' The tracks are written into hidden directories next to the tracks they will
+#' become, and renamed into place by \code{close}. A writer that is neither
+#' closed nor aborted leaves them behind until it is garbage collected or the
+#' session ends; \code{\link{gdb.init}} also removes the leftovers of writers
+#' that are gone.
+#'
+#' With \code{overwrite = TRUE} a track that is replaced is kept under a hidden
+#' name until the new one is in place; if the process is killed at that moment,
+#' the next writer of that track puts the old one back.
+#'
+#' On an indexed database the tracks are written in the indexed format.
+#'
+#' @param tracks names of the tracks to create
+#' @param binsize bin size of the tracks
+#' @param description a character string description, set on every track
+#' @param overwrite if \code{TRUE}, existing tracks are replaced when the writer
+#' is closed; otherwise an existing track is an error
+#' @param attrs attributes to set on the tracks: a named list (or named vector)
+#' of attribute values. A value that is a named vector or list is looked up by
+#' track name, so each track can get its own value. \code{NULL} and \code{NA}
+#' values are skipped.
+#' @return A writer: an environment of class \code{gtrack.writer} with the
+#' functions \code{write}, \code{close} and \code{abort}.
+#' @seealso \code{\link{gtrack.create_dense}}, \code{\link{gtrack.import_parquet}}
+#' @keywords ~create ~dense ~track
+#' @examples
+#' \dontshow{
+#' options(gmax.processes = 2)
+#' }
+#'
+#' gdb.init_examples()
+#'
+#' write_predictions <- function() {
+#'     w <- gtrack.writer(c("pred_a", "pred_b"), binsize = 1000)
+#'     # nothing is left behind if anything below fails
+#'     on.exit(w$abort())
+#'     for (chrom in c("chr1", "chr2")) {
+#'         starts <- seq(0, 499000, by = 1000)
+#'         preds <- matrix(runif(2 * length(starts)), ncol = 2)
+#'         w$write(chrom, starts, starts + 1000, preds)
+#'     }
+#'     w$close(attrs = list(model = "example"))
+#' }
+#' write_predictions()
+#' gextract(c("pred_a", "pred_b"), gintervals(1, 0, 5000))
+#' gtrack.rm("pred_a", force = TRUE)
+#' gtrack.rm("pred_b", force = TRUE)
+#'
+#' @export gtrack.writer
+gtrack.writer <- function(tracks = NULL, binsize = NULL, description = "", overwrite = FALSE, attrs = NULL) {
+    if (is.null(tracks) || is.null(binsize)) {
+        stop("Usage: gtrack.writer(tracks, binsize, description = \"\", overwrite = FALSE, attrs = NULL)", call. = FALSE)
+    }
+    .gcheckroot()
+
+    if (!is.character(tracks) || anyNA(tracks)) {
+        stop("tracks must be a character vector of track names", call. = FALSE)
+    }
+    if (!length(tracks)) {
+        stop("No tracks to write", call. = FALSE)
+    }
+    twice <- unique(tracks[duplicated(tracks)])
+    if (length(twice)) {
+        stop(sprintf("Track named more than once: %s", paste(twice, collapse = ", ")), call. = FALSE)
+    }
+    bad <- !grepl("^[A-Za-z][A-Za-z0-9_.]*$", tracks, perl = TRUE)
+    if (any(bad)) {
+        stop(sprintf(
+            "Invalid track name(s): %s (a letter, then letters, digits, _ or .)",
+            paste0("\"", tracks[bad], "\"", collapse = ", ")
+        ), call. = FALSE)
+    }
+    if (!is.numeric(binsize) || length(binsize) != 1 || is.na(binsize) || binsize <= 0 || binsize != round(binsize)) {
+        stop("binsize must be a positive integer", call. = FALSE)
+    }
+    if (!is.character(description) || length(description) != 1) {
+        stop("description must be a character string", call. = FALSE)
+    }
+    .gtrack.writer.check_attrs(attrs)
+
+    # Old tracks that a writer killed during its swap left under their hidden names: put back if the track
+    # is missing, removed when this writer closes otherwise
+    stale <- character(0)
+    for (track in tracks) {
+        final <- .gtrack.writer.target(track)
+        for (aside in .gtrack.writer.asides(final)) {
+            if (.gtrack.writer.exists(final)) {
+                stale <- c(stale, aside)
+            } else if (file.rename(aside, final)) {
+                .gdb.invalidate_dir_cache(final)
+                .gdb.add_track(track)
+            }
+        }
+    }
+
+    # A track of the working database is replaced; a track of another database (a dataset) is shadowed by
+    # the new one, as the other creating functions do
+    finals <- vapply(tracks, .gtrack.writer.target, character(1), USE.NAMES = FALSE)
+    replaced <- overwrite & vapply(finals, .gtrack.writer.exists, logical(1), USE.NAMES = FALSE)
+    for (i in which(!replaced)) {
+        .gtrack.writer.target(tracks[i], confirm = TRUE)
+    }
+
+    staging <- character(0)
+    tryCatch(
+        {
+            for (parent in unique(dirname(finals))) {
+                try(.gdb.trash_sweep_old(parent), silent = TRUE)
+            }
+            for (final in finals) {
+                stage_dir <- file.path(dirname(final), .gdb.staging_name(basename(final)))
+                if (!.gwith_umask(dir.create(stage_dir, mode = "0777"))) {
+                    stop(sprintf("Failed to create a directory %s", stage_dir), call. = FALSE)
+                }
+                staging <- c(staging, stage_dir)
+            }
+        },
+        error = function(e) {
+            for (stage_dir in staging) {
+                .gdb.trash(stage_dir)
+            }
+            stop(conditionMessage(e), call. = FALSE)
+        }
+    )
+
+    sizes <- gintervals.all()
+    w <- new.env(parent = emptyenv())
+    state <- new.env(parent = emptyenv())
+    state$tracks <- tracks
+    state$finals <- finals
+    state$staging <- staging
+    state$replaced <- replaced
+    state$stale <- stale
+    state$binsize <- binsize
+    state$description <- description
+    state$attrs <- attrs
+    state$chrom_sizes <- stats::setNames(as.numeric(sizes$end), as.character(sizes$chrom))
+    state$written <- character(0)
+    state$closed <- FALSE
+
+    w$write <- function(chrom, starts, ends, values) {
+        .gtrack.writer.write(state, chrom, starts, ends, values)
+    }
+    w$close <- function(attrs = NULL) {
+        .gtrack.writer.close(state, attrs)
+    }
+    w$abort <- function() {
+        .gtrack.writer.abort(state)
+    }
+    reg.finalizer(state, .gtrack.writer.abort, onexit = TRUE)
+    class(w) <- "gtrack.writer"
+    w
+}
+
+#' @export
+print.gtrack.writer <- function(x, ...) {
+    state <- environment(x$write)$state
+    status <- if (state$closed) "closed" else sprintf("%d chromosome(s) written", length(state$written))
+    cat(sprintf(
+        "gtrack.writer of %s (binsize %s): %s\n",
+        paste(state$tracks, collapse = ", "), format(state$binsize), status
+    ))
+    invisible(x)
+}
+
+# The hidden names that a writer gives the old copy of a track it replaces
+.gtrack.writer.aside <- function(final) {
+    file.path(dirname(final), sprintf(".%s.replaced.%d", basename(final), Sys.getpid()))
+}
+
+.gtrack.writer.asides <- function(final) {
+    prefix <- sprintf(".%s.replaced.", basename(final))
+    files <- list.files(dirname(final), all.files = TRUE, no.. = TRUE)
+    files <- files[startsWith(files, prefix) & grepl("^[0-9]+$", substring(files, nchar(prefix) + 1))]
+    file.path(dirname(final), files)
+}
+
+# Whether a path exists, a symbolic link to nothing included
+.gtrack.writer.exists <- function(path) {
+    file.exists(path) || .gtrack.writer.is_link(path)
+}
+
+.gtrack.writer.is_link <- function(path) {
+    link <- Sys.readlink(path)
+    !is.na(link) && nzchar(link)
+}
+
+# Where a new track is created (the working database, not a dataset that holds a track of that name).
+# With confirm, also checks that the track can be created (.gconfirmtrackcreate).
+.gtrack.writer.target <- function(track, confirm = FALSE) {
+    if (confirm) {
+        .gconfirmtrackcreate(track)
+    } else {
+        track_db <- get("GTRACK_DATASET", envir = .misha)
+        if (!is.null(track_db) && track %in% names(track_db)) {
+            assign("GTRACK_DATASET", track_db[names(track_db) != track], envir = .misha)
+            on.exit(assign("GTRACK_DATASET", track_db, envir = .misha), add = TRUE)
+        }
+    }
+    .track_dir(track)
+}
+
+.gtrack.writer.check_attrs <- function(attrs) {
+    if (is.null(attrs)) {
+        return(invisible())
+    }
+    if (!(is.list(attrs) || is.atomic(attrs)) || is.null(names(attrs)) || any(names(attrs) == "") || anyNA(names(attrs))) {
+        stop("attrs must be a named list or vector of attribute values", call. = FALSE)
+    }
+    invisible()
+}
+
+# The attributes of one track: a value that has names is looked up by the track's name
+.gtrack.writer.track_attrs <- function(attrs, track) {
+    res <- list()
+    for (name in names(attrs)) {
+        v <- attrs[[name]]
+        if (!is.null(names(v))) {
+            v <- if (track %in% names(v)) v[[track]] else NULL
+        }
+        if (is.null(v) || length(v) != 1 || is.na(v)) {
+            if (length(v) > 1) {
+                stop(sprintf("Attribute %s: a value per track must be named by track", name), call. = FALSE)
+            }
+            next
+        }
+        res[[name]] <- as.character(v)
+    }
+    if (length(res)) res else NULL
+}
+
+.gtrack.writer.write <- function(state, chrom, starts, ends, values) {
+    if (state$closed) {
+        stop("The writer is closed", call. = FALSE)
+    }
+    if (length(chrom) != 1 || is.na(chrom)) {
+        stop("chrom must be one chromosome name", call. = FALSE)
+    }
+    name <- tryCatch(as.character(.gchroms(as.character(chrom))), error = function(e) NA_character_)
+    if (is.na(name) || !(name %in% names(state$chrom_sizes))) {
+        warning(sprintf("chromosome %s is not in the database and is not written", chrom), call. = FALSE)
+        return(invisible(FALSE))
+    }
+    if (name %in% state$written) {
+        stop(sprintf("chromosome %s was already written", name), call. = FALSE)
+    }
+
+    if (!is.numeric(starts) || !is.numeric(ends) || length(starts) != length(ends) || !is.null(dim(starts)) || !is.null(dim(ends))) {
+        stop("starts and ends must be numeric vectors of one length", call. = FALSE)
+    }
+    if (is.data.frame(values)) {
+        values <- as.matrix(values)
+    }
+    if (is.null(dim(values))) {
+        values <- matrix(values, ncol = 1)
+    }
+    if (!(is.numeric(values) || is.logical(values)) || length(dim(values)) != 2 ||
+        nrow(values) != length(starts) || ncol(values) != length(state$tracks)) {
+        stop(sprintf(
+            "values must have a row per interval and a column per track (%d intervals, %d tracks); got %s",
+            length(starts), length(state$tracks),
+            if (is.null(dim(values))) sprintf("length %d", length(values)) else paste(dim(values), collapse = " x ")
+        ), call. = FALSE)
+    }
+    if (anyNA(starts) || anyNA(ends)) {
+        stop("starts and ends must not be NA", call. = FALSE)
+    }
+    if (length(starts) && min(starts) < 0) {
+        stop("starts must not be negative", call. = FALSE)
+    }
+
+    size <- state$chrom_sizes[[name]]
+    ends <- pmin(ends, size)
+    keep <- ends > starts
+    storage.mode(values) <- "double"
+    if (!all(keep)) {
+        starts <- starts[keep]
+        ends <- ends[keep]
+        values <- values[keep, , drop = FALSE]
+    }
+    # an infinite value is a missing value, which gtrack.create_dense would spread over its bins
+    values[is.infinite(values)] <- NaN
+    values[is.na(values)] <- NaN
+
+    intervals <- data.frame(chrom = rep(name, length(starts)), start = as.numeric(starts), end = as.numeric(ends))
+    .gcall(
+        "gtrack_create_dense_chroms", state$staging, intervals, values, name, state$binsize, NaN,
+        "weighted.mean", .misha_env()
+    )
+    state$written <- c(state$written, name)
+    invisible(TRUE)
+}
+
+.gtrack.writer.abort <- function(state) {
+    if (state$closed) {
+        return(invisible(FALSE))
+    }
+    state$closed <- TRUE
+    for (stage_dir in state$staging[dir.exists(state$staging)]) {
+        .gdb.trash(stage_dir)
+    }
+    invisible(TRUE)
+}
+
+.gtrack.writer.close <- function(state, attrs = NULL) {
+    if (state$closed) {
+        stop("The writer is closed", call. = FALSE)
+    }
+    .gtrack.writer.check_attrs(attrs)
+    all_attrs <- as.list(state$attrs)
+    for (name in names(attrs)) {
+        all_attrs[[name]] <- attrs[[name]]
+    }
+    tracks <- state$tracks
+    finals <- state$finals
+    staging <- state$staging
+    asides <- vapply(finals, .gtrack.writer.aside, character(1), USE.NAMES = FALSE)
+    track_attrs <- lapply(tracks, function(track) .gtrack.writer.track_attrs(all_attrs, track))
+
+    state$closed <- TRUE
+    swapped <- rep(FALSE, length(tracks))
+    added <- rep(FALSE, length(tracks))
+    success <- FALSE
+    tryCatch(
+        {
+            # a track created meanwhile, by another writer or session, is not replaced
+            for (i in which(!state$replaced)) {
+                .gconfirmtrackcreate(tracks[i])
+            }
+            unwritten <- setdiff(names(state$chrom_sizes), state$written)
+            if (length(unwritten)) {
+                .gcall(
+                    "gtrack_create_dense_chroms", staging, data.frame(chrom = character(0), start = numeric(0), end = numeric(0)),
+                    matrix(numeric(0), 0, length(tracks)), unwritten, state$binsize, NaN, "weighted.mean", .misha_env()
+                )
+            }
+            for (i in seq_along(tracks)) {
+                .gdb.fsync(staging[i], recursive = TRUE)
+            }
+            for (i in seq_along(tracks)) {
+                if (.gtrack.writer.exists(finals[i])) {
+                    if (!state$replaced[i]) {
+                        stop(sprintf("Refusing to overwrite existing %s", finals[i]), call. = FALSE)
+                    }
+                    if (!file.rename(finals[i], asides[i])) {
+                        stop(sprintf("Failed to rename %s -> %s", finals[i], asides[i]), call. = FALSE)
+                    }
+                }
+                swapped[i] <- TRUE
+                if (!file.rename(staging[i], finals[i])) {
+                    stop(sprintf("Failed to rename %s -> %s", staging[i], finals[i]), call. = FALSE)
+                }
+                .gdb.fsync(dirname(finals[i]))
+                .gdb.invalidate_dir_cache(finals[i])
+            }
+            for (i in seq_along(tracks)) {
+                .gdb.add_track(tracks[i])
+                added[i] <- TRUE
+                .gtrack_set_created_attrs(
+                    tracks[i], state$description,
+                    sprintf("gtrack.writer(\"%s\", binsize = %s)", tracks[i], format(state$binsize, scientific = FALSE)),
+                    track_attrs[[i]]
+                )
+                if (.gdb.is_indexed()) {
+                    gtrack.convert_to_indexed(tracks[i])
+                }
+            }
+            success <- TRUE
+        },
+        finally = {
+            if (!success) {
+                for (stage_dir in staging[dir.exists(staging)]) {
+                    .gdb.trash(stage_dir)
+                }
+                for (i in which(swapped)) {
+                    if (file.exists(finals[i])) {
+                        .gdb.trash(finals[i])
+                    }
+                    if (file.exists(asides[i])) {
+                        file.rename(asides[i], finals[i])
+                    }
+                    .gdb.invalidate_dir_cache(finals[i])
+                    if (!file.exists(finals[i])) {
+                        try(.gdb.rm_track(tracks[i]), silent = TRUE)
+                    } else {
+                        try(.gdb.add_track(tracks[i]), silent = TRUE)
+                    }
+                }
+            }
+        }
+    )
+    for (old in c(asides[vapply(asides, .gtrack.writer.exists, logical(1))], state$stale)) {
+        if (.gtrack.writer.is_link(old)) {
+            unlink(old)
+        } else {
+            .gdb.trash(old)
+        }
+    }
+    invisible(tracks)
+}

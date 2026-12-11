@@ -19,6 +19,9 @@ reference:
       - gtrack.2d.create
       - gtrack.2d.import
       - gtrack.2d.import_contacts
+      - gtrack.2d.get_insu_doms
+      - gtrack.2d.get_insu_borders
+      - gtrack.array.create
       - gtrack.array.extract
       - gtrack.array.get_colnames
       - gtrack.array.import
@@ -32,6 +35,7 @@ reference:
       - gtrack.create_pwm_energy
       - gtrack.create_sparse
       - gtrack.create_dense
+      - gtrack.writer
       - gtrack.create_dirs
       - gtrack.dbs
       - gtrack.dataset
@@ -108,6 +112,7 @@ reference:
       - gintervals.import_vcf
       - gintervals.intersect
       - gintervals.is.bigset
+      - gintervals.is_indexed
       - gintervals.liftover
       - gintervals.load
       - gintervals.load_chain

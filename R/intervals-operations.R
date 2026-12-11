@@ -1265,6 +1265,43 @@ gintervals.is.bigset <- function(intervals.set = NULL) {
 }
 
 
+#' Tests whether an intervals set is in indexed format
+#'
+#' Tests whether an intervals set is a big intervals set stored in the indexed
+#' format: one \code{intervals.idx}/\code{intervals.dat} pair (1D) or
+#' \code{intervals2d.idx}/\code{intervals2d.dat} pair (2D) instead of a file
+#' per chromosome.
+#'
+#' @param intervals.set name of an intervals set
+#' @return 'TRUE' if the intervals set is stored in indexed format, otherwise
+#' 'FALSE' (also for a set that is not a big intervals set, or does not exist).
+#' @seealso \code{\link{gintervals.convert_to_indexed}},
+#' \code{\link{gintervals.2d.convert_to_indexed}},
+#' \code{\link{gintervals.is.bigset}}, \code{\link{gintervals.exists}}
+#' @keywords ~intervals
+#' @examples
+#' \dontshow{
+#' options(gmax.processes = 2)
+#' }
+#'
+#' gdb.init_examples()
+#' gintervals.is_indexed("annotations")
+#'
+#' @export gintervals.is_indexed
+gintervals.is_indexed <- function(intervals.set = NULL) {
+    if (is.null(intervals.set)) {
+        stop("Usage: gintervals.is_indexed(intervals.set)", call. = FALSE)
+    }
+    if (!is.character(intervals.set) || length(intervals.set) != 1 || is.na(intervals.set)) {
+        stop("'intervals.set' must be the name of an intervals set", call. = FALSE)
+    }
+    .gcheckroot()
+
+    .gintervals.is_bigset(intervals.set, err_if_non_exist = FALSE) &&
+        .gcall("gbigintervs_is_indexed", intervals.set, .misha_env())
+}
+
+
 #' Calculates a union of two sets of intervals
 #'
 #' Calculates a union of two sets of intervals.

@@ -127,6 +127,21 @@ test_that("bedGraph export uses custom name in header", {
     expect_match(lines[1], 'name="my_custom_name"')
 })
 
+test_that("bedGraph export with header = FALSE writes the data lines only", {
+    with_header <- tempfile(fileext = ".bedgraph")
+    without_header <- tempfile(fileext = ".bedgraph.gz")
+    withr::defer(unlink(c(with_header, without_header)))
+
+    intervs <- gintervals(1, 0, 2000)
+    gtrack.export_bedgraph("dense_track", with_header, intervals = intervs)
+    gtrack.export_bedgraph("dense_track", without_header, intervals = intervs, header = FALSE)
+
+    lines <- readLines(without_header)
+    expect_equal(lines, readLines(with_header)[-1])
+    expect_false(any(grepl("^track", lines)))
+    expect_error(gtrack.export_bedgraph("dense_track", with_header, header = NA), "header")
+})
+
 test_that("bedGraph export errors on 2D track", {
     expect_error(
         gtrack.export_bedgraph("rects_track", tempfile()),
