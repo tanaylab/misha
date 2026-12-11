@@ -24,7 +24,9 @@ tracks, provide a data frame with columns \code{chrom}, \code{start}, \code{end}
 and one numeric value column. The data frame functions as an in-memory sparse
 track and supports all track-based summarizer functions. Intervals must not overlap.}
 
-\item{func}{function name (see above)}
+\item{func}{function name (see above). \code{"mean"} is accepted for
+\code{"avg"} and \code{"std"} for \code{"stddev"}; the virtual track
+stores the canonical name.}
 
 \item{params}{function parameters (see above)}
 

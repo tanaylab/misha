@@ -4,6 +4,8 @@
 
 * **Behavior fix:** `gextract()` errors when `colnames` repeats a name, or names a column it adds itself (`chrom`, `start`, `end`, `chrom1` ... `end2`, `intervalID`); `colnames = "intervalID"` used to return two columns named `intervalID`.
 
+* `gvtrack.create()` accepts `func = "mean"` for `"avg"` and `func = "std"` for `"stddev"`.
+
 # misha 5.22.1
 
 ### Behavior fixes
