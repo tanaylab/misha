@@ -4,6 +4,8 @@
 
 * **Behavior fix:** `gextract()` errors when `colnames` repeats a name, or names a column it adds itself (`chrom`, `start`, `end`, `chrom1` ... `end2`, `intervalID`); `colnames = "intervalID"` used to return two columns named `intervalID`.
 
+* **Behavior fix:** `gsynth.sample()` keeps the CDF that `gsynth.forbid_kmer()` rebuilt for a sparse bin (fewer than `min_obs` k-mers) instead of sampling it uniformly, so the forbidden k-mer no longer appears there. A sparse bin used only as a `cell_merge` target is now sampled uniformly too.
+
 * `gvtrack.create()` accepts `func = "mean"` for `"avg"` and `func = "std"` for `"stddev"`.
 
 # misha 5.22.1

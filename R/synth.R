@@ -2016,9 +2016,13 @@ gsynth.sample <- function(model,
     # Get CDF data from model (make a copy to avoid modifying the original)
     cdf_list <- model$model_data$cdf
 
-    # Check for sparse bins that will be used during sampling
+    # Sparse bins (fewer than min_obs k-mers) have an NA CDF, and are sampled uniformly. A sparse
+    # bin whose CDF was rebuilt since (gsynth.forbid_kmer) keeps it, so the forbidden k-mer stays
+    # out. All of them are made uniform, not only those the scope hits, so that a sparse
+    # cell_merge target is uniform too.
     sparse_bins <- model$sparse_bins
-    if (!is.null(sparse_bins) && length(sparse_bins) > 0) {
+    sparse_bins <- sparse_bins[vapply(cdf_list[sparse_bins], function(cdf) all(is.na(cdf)), logical(1))]
+    if (length(sparse_bins) > 0) {
         # Find which sparse bins will be hit
         unique_flat <- unique(flat_indices[flat_indices >= 0]) + 1L # 1-based
         sparse_used <- intersect(unique_flat, sparse_bins)
@@ -2030,16 +2034,15 @@ gsynth.sample <- function(model,
                 model$min_obs,
                 "These bins will use uniform base distribution. Consider using bin_merge to merge them."
             ), call. = FALSE)
+        }
 
-            # Replace NA CDFs with uniform distribution for sampling
-            # Uniform CDF: [0.25, 0.5, 0.75, 1.0]
-            uniform_cdf <- matrix(
-                rep(c(0.25, 0.5, 0.75, 1.0), each = num_kmers),
-                nrow = num_kmers, ncol = 4
-            )
-            for (bin_idx in sparse_used) {
-                cdf_list[[bin_idx]] <- uniform_cdf
-            }
+        # Uniform CDF: [0.25, 0.5, 0.75, 1.0]
+        uniform_cdf <- matrix(
+            rep(c(0.25, 0.5, 0.75, 1.0), each = num_kmers),
+            nrow = num_kmers, ncol = 4
+        )
+        for (bin_idx in sparse_bins) {
+            cdf_list[[bin_idx]] <- uniform_cdf
         }
     }
 
