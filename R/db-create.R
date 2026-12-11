@@ -368,8 +368,22 @@ gdb.get_readonly_attrs <- function() {
 #' whatever the session's locale. A name with a character outside ASCII sorts
 #' after the ASCII ones, byte by byte, which may differ from that order.
 #'
+#' 'groot' may also be the path of an uncompressed FASTA file with its '.fai'
+#' index ('samtools faidx'), next to the path given or, for a link, next to the
+#' file it points to. Such a FASTA is a genome without tracks: its chromosomes
+#' are the sequences of the index, in its order, and every sequence function
+#' (\code{\link{gseq.extract}}, \code{\link{gseq.onehot}}, the sequence
+#' virtual tracks such as "kmer.count", "pwm" and "masked.count", ...) reads it
+#' through the index. A private root in \code{tempdir()} holds its
+#' 'chrom_sizes.txt' and a link to the FASTA, and is removed when the R session
+#' ends. Nothing can be written to such a genome: creating tracks, interval
+#' sets or directories, or converting it, stops with an error and leaves the
+#' FASTA and its index untouched. \code{\link{gdb.create}} makes a database
+#' from the FASTA for that.
+#'
 #' @aliases gdb.init gsetroot
-#' @param groot the root directory of the Genomic Database
+#' @param groot the root directory of the Genomic Database, or a FASTA file with
+#' its '.fai' index (see Details)
 #' @param dir the current working directory inside the Genomic Database
 #' @param rescan indicates whether the file structure should be rescanned
 #' @return None.

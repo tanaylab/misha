@@ -377,6 +377,14 @@ gdb.export_fasta <- function(file = NULL,
         stop(sprintf("Output file already exists: %s. Use overwrite = TRUE to replace it.", file), call. = FALSE)
     }
 
+    if (is.null(groot)) {
+        .gcheckroot()
+    }
+    fasta_root <- if (is.null(groot)) get("GROOT", envir = .misha) else groot
+    if (dir.exists(fasta_root) && .gdb.is_fasta_root(fasta_root)) {
+        stop(sprintf("The genome is a FASTA file already: %s", normalizePath(file.path(fasta_root, "seq", "genome.fa"))), call. = FALSE)
+    }
+
     old_groot <- NULL
     if (exists("GROOT", envir = .misha, inherits = FALSE)) {
         old_groot <- get("GROOT", envir = .misha)

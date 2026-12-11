@@ -1,0 +1,222 @@
+# gsetroot() on a FASTA file: the genome is read from the FASTA through its .fai, with no tracks.
+
+# Writes `records` (a named list of sequences) as a FASTA of `width` bases a line, with line
+# ends `eol` and `desc` after each name, and its .fai
+write_fasta_with_index <- function(path, records, width = 60, eol = "\n", desc = "") {
+    con <- file(path, "wb")
+    off <- 0
+    fai <- character()
+    for (nm in names(records)) {
+        s <- records[[nm]]
+        len <- nchar(s)
+        head <- paste0(">", nm, desc, eol)
+        st <- seq(1, max(len, 1), by = width)
+        body <- paste0(substring(s, st, pmin(st + width - 1, len)), eol, collapse = "")
+        writeChar(head, con, eos = NULL)
+        writeChar(body, con, eos = NULL)
+        fai <- c(fai, sprintf("%s\t%d\t%.0f\t%d\t%d", nm, len, off + nchar(head), width, width + nchar(eol)))
+        off <- off + nchar(head) + nchar(body)
+    }
+    close(con)
+    writeLines(fai, paste0(path, ".fai"))
+    invisible(path)
+}
+
+# The example genome written as a FASTA (60 bases a line, as the case is stored) and its .fai
+example_genome_fasta <- function(dir) {
+    gdb.init_examples()
+    chroms <- gintervals.all()
+    seqs <- gseq.extract(chroms)
+    write_fasta_with_index(file.path(dir, "g.fa"), stats::setNames(as.list(seqs), as.character(chroms$chrom)), desc = " a description")
+}
+
+random_test_intervals <- function(chroms, n, width) {
+    set.seed(60427)
+    k <- sample(nrow(chroms), n, replace = TRUE)
+    size <- chroms$end[k]
+    w <- pmin(sample(width, n, replace = TRUE), size)
+    s <- floor(stats::runif(n) * (size - w + 1))
+    data.frame(chrom = as.character(chroms$chrom[k]), start = s, end = s + w, strand = sample(c(1, -1), n, replace = TRUE))
+}
+
+test_pssm <- function() {
+    m <- matrix(c(
+        0.7, 0.1, 0.1, 0.1,
+        0.1, 0.1, 0.7, 0.1,
+        0.1, 0.7, 0.1, 0.1
+    ), ncol = 4, byrow = TRUE)
+    colnames(m) <- c("A", "C", "G", "T")
+    m
+}
+
+# Values of the sequence virtual tracks over `windows` in the current genome
+sequence_vtrack_values <- function(windows) {
+    gvtrack.create("fa_k", NULL, "kmer.count", kmer = "ACG", extend = TRUE, strand = 0)
+    gvtrack.create("fa_p", NULL, "pwm", pssm = test_pssm(), bidirect = TRUE, extend = TRUE, prior = 0.01)
+    gvtrack.create("fa_pm", NULL, "pwm.max", pssm = test_pssm(), bidirect = TRUE, extend = TRUE, prior = 0.01)
+    gvtrack.create("fa_m", NULL, "masked.count")
+    on.exit(for (v in c("fa_k", "fa_p", "fa_pm", "fa_m")) gvtrack.rm(v), add = TRUE)
+    gextract(c("fa_k", "fa_p", "fa_pm", "fa_m"), windows, iterator = 50)
+}
+
+test_that("sequence functions read the FASTA as the database it was written from", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- example_genome_fasta(dir)
+    chroms <- gintervals.all()
+    iv <- random_test_intervals(chroms, 300, 500)
+    iv[1, 1:3] <- list("chr1", 0, 61) # line edges
+    iv[2, 1:3] <- list("chr1", chroms$end[1] - 7, chroms$end[1]) # chromosome end
+    want <- gseq.extract(iv)
+    windows <- gintervals(c("chr1", "chr2"), c(100, 2000), c(300, 2200))
+    want_hot <- gseq.onehot(windows)
+    want_v <- sequence_vtrack_values(windows)
+
+    gsetroot(fa)
+    expect_equal(gintervals.all()[, 1:3], chroms[, 1:3])
+    expect_equal(gtrack.ls(), NULL)
+    expect_identical(gseq.extract(iv), want)
+    expect_identical(gseq.onehot(windows), want_hot)
+    expect_equal(sequence_vtrack_values(windows), want_v)
+})
+
+test_that("a FASTA genome equals the database gdb.create makes from it", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    set.seed(60427)
+    alphabet <- c("A", "C", "G", "T", "a", "c", "g", "t", "N", "n", "R", "Y", "K", "M")
+    rs <- function(n) paste(sample(alphabet, n, TRUE, prob = c(rep(0.2, 4), rep(0.03, 4), 0.04, 0.02, rep(0.01, 4))), collapse = "")
+    configs <- list(
+        list(width = 60, eol = "\n", prefix = "chr", desc = ""),
+        list(width = 7, eol = "\r\n", prefix = "", desc = " with a description"),
+        list(width = 1, eol = "\n", prefix = "", desc = ""),
+        list(width = 80, eol = "\r\n", prefix = "chr", desc = "\tdescribed")
+    )
+    for (i in seq_along(configs)) {
+        cfg <- configs[[i]]
+        recs <- list(rs(5000), rs(3001), rs(17))
+        names(recs) <- paste0(cfg$prefix, c("1", "2", "M"))
+        fa <- write_fasta_with_index(file.path(dir, sprintf("g%d.fa", i)), recs, cfg$width, cfg$eol, cfg$desc)
+        db <- file.path(dir, sprintf("db%d", i))
+        suppressMessages(gdb.create(groot = db, fasta = fa))
+        gdb.init(db)
+        all <- gintervals.all()
+        iv <- rbind(random_test_intervals(all, 200, 300), data.frame(chrom = as.character(all$chrom), start = 0, end = all$end, strand = 1))
+        windows <- gintervals(c("1", "2"), c(100, 2000), c(300, 2200))
+        want <- gseq.extract(iv)
+        want_hot <- gseq.onehot(windows)
+        want_v <- sequence_vtrack_values(windows)
+
+        gsetroot(fa)
+        expect_equal(gintervals.all()[, 1:3], all[, 1:3])
+        expect_identical(gseq.extract(iv), want)
+        expect_identical(gseq.extract(iv[nrow(iv) - 2:0, ]), unname(unlist(recs)))
+        expect_identical(gseq.onehot(windows), want_hot)
+        expect_equal(sequence_vtrack_values(windows), want_v)
+        # with and without the chr prefix
+        other <- ifelse(startsWith(names(recs)[1], "chr"), "1", "chr1")
+        expect_identical(gseq.extract(gintervals(other, 10, 30)), substr(recs[[1]], 11, 30))
+    }
+})
+
+test_that("nothing can be written to a FASTA genome", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- example_genome_fasta(dir)
+    iv <- gintervals("chr1", 0, 5000)
+    md5 <- tools::md5sum(c(fa, paste0(fa, ".fai")))
+    gsetroot(fa)
+    expect_equal(.misha$FASTA, normalizePath(fa))
+    expect_length(gtrack.ls(), 0)
+    expect_length(gintervals.ls(), 0)
+    expect_error(gtrack.create("t", "", "1", iterator = 100), "no tracks directory")
+    expect_error(gtrack.create_sparse("t", "", iv, 1), "no tracks directory")
+    expect_error(gintervals.save("s", iv), "no tracks directory")
+    expect_error(gscreen("1 > 0", iv, iterator = 100, intervals.set.out = "s"), "no tracks directory")
+    expect_error(gdir.create("d"), "no tracks directory")
+    expect_error(gdb.convert_to_indexed(force = TRUE), "no tracks directory")
+    expect_error(gdb.set_readonly_attrs("a"), "no tracks directory")
+    expect_error(gdb.export_fasta(file.path(dir, "out.fa")), "a FASTA file already")
+    expect_error(gdb.create_linked(file.path(dir, "linked"), .misha$GROOT), "FASTA genome")
+    expect_false(dir.exists(file.path(dir, "linked")))
+    expect_equal(tools::md5sum(c(fa, paste0(fa, ".fai"))), md5)
+    expect_equal(list.files(file.path(.misha$GROOT, "tracks"), all.files = TRUE, no.. = TRUE), character(0))
+
+    gdb.init_examples()
+    expect_null(.misha$FASTA)
+})
+
+test_that("gsetroot refuses a FASTA without an index, a compressed one and a dir", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- example_genome_fasta(dir)
+    groot <- .misha$GROOT
+    writeLines(c(">a", "ACGT"), file.path(dir, "x.fa"))
+    expect_error(gsetroot(file.path(dir, "x.fa")), "samtools faidx")
+    file.create(file.path(dir, "x.fa.gz"))
+    expect_error(gsetroot(file.path(dir, "x.fa.gz")), "compressed")
+    expect_error(gsetroot(fa, dir = "a"), "no dir")
+    writeLines("a\t4", file.path(dir, "y.fa.fai"))
+    file.create(file.path(dir, "y.fa"))
+    expect_error(gsetroot(file.path(dir, "y.fa")), "not a FASTA index")
+    # a failed call leaves the database loaded
+    expect_equal(.misha$GROOT, groot)
+})
+
+test_that("a FASTA of one base a line is read", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- write_fasta_with_index(file.path(dir, "w1.fa"), list(chr1 = "ACGTTGCA", chr2 = "GGCA"), width = 1)
+    gsetroot(fa)
+    expect_equal(gseq.extract(gintervals(c("chr1", "chr2"), 0, 4)), c("ACGT", "GGCA"))
+    expect_equal(gseq.extract(gintervals("chr1", 2, 8, -1)), "TGCAAC")
+})
+
+test_that("chromosome names are accepted as in a database", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    set.seed(60427)
+    s <- paste(sample(c("A", "C", "G", "T"), 100, TRUE), collapse = "")
+    fa <- write_fasta_with_index(file.path(dir, "m.fa"), list(chr1 = s, chrM = paste(rev(strsplit(s, "")[[1]]), collapse = "")))
+    gsetroot(fa)
+    want <- gseq.extract(gintervals("chrM", 0, 20))
+    for (name in c("M", "chrM")) {
+        expect_equal(gseq.extract(data.frame(chrom = name, start = 0, end = 20)), want)
+    }
+    expect_equal(gseq.extract(data.frame(chrom = "1", start = 0, end = 20)), substr(s, 1, 20))
+    expect_error(gseq.extract(gintervals("chr1", 90, 101)))
+})
+
+test_that("the index is found next to a link and next to its target", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    dir.create(file.path(dir, "d"))
+    real <- write_fasta_with_index(file.path(dir, "d", "real.fa"), list(chr1 = "ACGTACGT"))
+    link <- file.path(dir, "link.fa")
+    file.symlink(real, link)
+    gsetroot(link) # the index next to the target
+    expect_equal(gseq.extract(gintervals("chr1", 0, 4)), "ACGT")
+    file.copy(paste0(real, ".fai"), paste0(link, ".fai"))
+    unlink(paste0(real, ".fai"))
+    gsetroot(link) # the index next to the link
+    expect_equal(gseq.extract(gintervals("chr1", 2, 6)), "GTAC")
+    unlink(paste0(link, ".fai"))
+    expect_error(gsetroot(link), "samtools faidx")
+})
+
+test_that("the private root of a FASTA genome is read-only and removed by its finalizer", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- write_fasta_with_index(file.path(dir, "g.fa"), list(chr1 = "ACGTACGT"))
+    gsetroot(fa)
+    root <- .misha$GROOT
+    expect_true(startsWith(root, normalizePath(tempdir())))
+    expect_equal(unname(file.access(c(root, file.path(root, "tracks")), 2)), c(-1L, -1L))
+    gdb.init_examples()
+    # the finalizer runs when the session ends (reg.finalizer(onexit = TRUE)) or, as here, when
+    # its holder is collected
+    rm(list = root, envir = misha:::.gfasta_roots)
+    invisible(gc())
+    expect_false(dir.exists(root))
+    expect_true(file.exists(fa))
+})

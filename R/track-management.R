@@ -511,6 +511,9 @@ gtrack.copy <- function(src = NULL, dest = NULL, db = NULL, overwrite = FALSE) {
     }
 
     dest_db <- .gtrack.copy.resolve_dest_db(db)
+    if (identical(dest_db, get("GROOT", envir = .misha))) {
+        .gcheck_writable("create tracks")
+    }
     .gcheck_write_permission(file.path(dest_db, "tracks"), "copy track to")
 
     # The destination, once for all tracks: its format, and its chrom order, read when a track first

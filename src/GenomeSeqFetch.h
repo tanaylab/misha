@@ -9,6 +9,7 @@
 #define GENOMESEQFETCH_H_
 
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "BufferedFile.h"
@@ -39,8 +40,8 @@ struct SeqSubstitution {
 // children seeking and reading concurrently hand each other's bytes back -- silently, with the
 // right length and the wrong bases. Multitasking code must construct its GenomeSeqFetch (and
 // anything owning one, such as TrackExprScanner) AFTER distribute_task() returns in the child.
-// set_seqdir() opens genome.seq immediately on an indexed database, and the per-chromosome mode
-// keeps its file open across reads, so both formats are affected.
+// set_seqdir() opens genome.seq immediately on an indexed database (and genome.fa on a FASTA
+// genome), and the per-chromosome mode keeps its file open across reads, so every format is affected.
 
 class GenomeSeqFetch {
 public:
@@ -82,6 +83,12 @@ private:
 	// Indexed genome support
 	bool               m_indexed_mode;
 	GenomeIndex*       m_index;
+
+	// FASTA genome (seq/genome.fa with its .fai, gsetroot() on a FASTA file): name -> .fai line
+	struct FaiEntry { int64_t size, offset, line_bases, line_bytes; };
+	bool                                      m_fasta_mode;
+	std::unordered_map<std::string, FaiEntry> m_fai;
+	void read_fasta(const GInterval &interval, const GenomeChromKey &chromkey, std::vector<char> &result);
 };
 
 #endif /* GENOMESEQFETCH_H_ */

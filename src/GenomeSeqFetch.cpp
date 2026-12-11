@@ -19,7 +19,7 @@ static const unsigned SEQ_BUFFER_SIZE = 4096;
 static const int64_t  SEQ_READAHEAD_SIZE = 131072;
 
 GenomeSeqFetch::GenomeSeqFetch()
-    : m_cur_chromid(-1), m_bfile(SEQ_BUFFER_SIZE), m_cache_valid(false), m_indexed_mode(false), m_index(nullptr)
+    : m_cur_chromid(-1), m_bfile(SEQ_BUFFER_SIZE), m_cache_valid(false), m_indexed_mode(false), m_index(nullptr), m_fasta_mode(false)
 {
     reset_readahead();
 }
@@ -74,10 +74,35 @@ void GenomeSeqFetch::set_seqdir(const std::string &dir) {
     std::string genome_seq_path = m_seqdir + "/genome.seq";
     struct stat st;
 
+    m_cache_valid = false;
+    m_cur_chromid = -1;
+    if (m_bfile.opened())
+        m_bfile.close();
+
     // Drop any index from a previous set_seqdir() call so repeated calls on
     // the same object don't leak the earlier GenomeIndex.
     delete m_index;
     m_index = nullptr;
+
+    // FASTA genome: seq/genome.fa and its .fai, read through the index
+    m_fasta_mode = false;
+    m_fai.clear();
+    std::string fa_path = m_seqdir + "/genome.fa";
+    if (stat(fa_path.c_str(), &st) == 0 && stat((fa_path + ".fai").c_str(), &st) == 0) {
+        m_indexed_mode = false;
+        m_fasta_mode = true;
+        FILE *f = fopen((fa_path + ".fai").c_str(), "r");
+        if (!f)
+            TGLError<GenomeSeqFetch>(FILE_READ_FAILED, "Failed to open %s.fai: %s", fa_path.c_str(), strerror(errno));
+        char name[4096];
+        long long size, offset, lb, lby;
+        while (fscanf(f, "%4095s %lld %lld %lld %lld%*[^\n]", name, &size, &offset, &lb, &lby) == 5)
+            m_fai[name] = FaiEntry{size, offset, lb, lby};
+        fclose(f);
+        if (m_bfile.open(fa_path.c_str(), "rb") < 0 || m_bfile.error())
+            TGLError<GenomeSeqFetch>(FILE_READ_FAILED, "Failed to open %s: %s", fa_path.c_str(), strerror(errno));
+        return;
+    }
 
     if (stat(idx_path.c_str(), &st) == 0 && stat(genome_seq_path.c_str(), &st) == 0) {
         // Indexed mode: load index and open main genome.seq file
@@ -122,7 +147,9 @@ void GenomeSeqFetch::read_interval(const GInterval &interval, const GenomeChromK
 
 	result.clear();
 
-	if (m_indexed_mode) {
+	if (m_fasta_mode) {
+		read_fasta(interval, chromkey, result);
+	} else if (m_indexed_mode) {
 		// INDEXED MODE: Read from consolidated genome.seq using index
 		const ContigIndexEntry *entry = m_index->get_entry(interval.chromid);
 		if (!entry) {
@@ -239,5 +266,41 @@ void GenomeSeqFetch::read_interval(const GInterval &interval, const GenomeChromK
 		m_cache_valid = true;
 	} else {
 		m_cache_valid = false;
+	}
+}
+
+void GenomeSeqFetch::read_fasta(const GInterval &interval, const GenomeChromKey &chromkey, vector<char> &result)
+{
+	const std::string &name = chromkey.id2chrom(interval.chromid);
+	auto it = m_fai.find(name);
+	if (it == m_fai.end())
+		TGLError<GenomeSeqFetch>(FILE_READ_FAILED, "Chromosome %s is not in the FASTA index", name.c_str());
+	const FaiEntry &e = it->second;
+	if (interval.start < 0 || interval.end > e.size)
+		TGLError<GenomeSeqFetch>(INVALID_INTERVAL, "Interval %s:%ld-%ld is outside the chromosome (size %ld)",
+			name.c_str(), (long)interval.start, (long)interval.end, (long)e.size);
+	int64_t start = interval.start, end = interval.end;
+	if (end < start)
+		return;
+	if (end == start) {     // as the other formats: an empty interval reads one base
+		if (start >= e.size)
+			return;
+		end = start + 1;
+	}
+	// file offsets of the first base and one past the last; the bytes between hold the bases
+	// and the line ends, which are dropped
+	auto at = [&e](int64_t pos) { return e.offset + pos / e.line_bases * e.line_bytes + pos % e.line_bases; };
+	const int64_t from = at(start), to = at(end - 1) + 1;
+	std::vector<char> raw(to - from);
+	if (read_file(from, raw.data(), raw.size()) != raw.size())
+		TGLError<GenomeSeqFetch>(FILE_READ_FAILED, "Reading %s failed: %s", m_bfile.file_name().c_str(),
+			m_bfile.error() ? strerror(errno) : "short read");
+	result.resize(end - start);
+	char *out = result.data();
+	for (int64_t pos = start; pos < end;) {          // a line at a time
+		const int64_t n = std::min(e.line_bases - pos % e.line_bases, end - pos);
+		memcpy(out, raw.data() + (at(pos) - from), n);
+		out += n;
+		pos += n;
 	}
 }

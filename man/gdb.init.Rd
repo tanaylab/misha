@@ -10,7 +10,8 @@ gdb.init(groot = NULL, dir = NULL, rescan = FALSE)
 gsetroot(groot = NULL, dir = NULL, rescan = FALSE)
 }
 \arguments{
-\item{groot}{the root directory of the Genomic Database}
+\item{groot}{the root directory of the Genomic Database, or a FASTA file with
+its '.fai' index (see Details)}
 
 \item{dir}{the current working directory inside the Genomic Database}
 
@@ -62,6 +63,19 @@ prefix of its '.seq' files, the chromosomes get that prefix, and their order
 \code{order()} gives in an en_US.UTF-8 session of an R built with ICU,
 whatever the session's locale. A name with a character outside ASCII sorts
 after the ASCII ones, byte by byte, which may differ from that order.
+
+'groot' may also be the path of an uncompressed FASTA file with its '.fai'
+index ('samtools faidx'), next to the path given or, for a link, next to the
+file it points to. Such a FASTA is a genome without tracks: its chromosomes
+are the sequences of the index, in its order, and every sequence function
+(\code{\link{gseq.extract}}, \code{\link{gseq.onehot}}, the sequence
+virtual tracks such as "kmer.count", "pwm" and "masked.count", ...) reads it
+through the index. A private root in \code{tempdir()} holds its
+'chrom_sizes.txt' and a link to the FASTA, and is removed when the R session
+ends. Nothing can be written to such a genome: creating tracks, interval
+sets or directories, or converting it, stops with an error and leaves the
+FASTA and its index untouched. \code{\link{gdb.create}} makes a database
+from the FASTA for that.
 }
 \seealso{
 \code{\link{gdb.reload}}, \code{\link{gdb.create}},

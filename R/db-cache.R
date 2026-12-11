@@ -358,6 +358,7 @@ gdb.reload <- function(rescan = TRUE) {
 
 
 .gconfirmtrackcreate <- function(track) {
+    .gcheck_writable("create tracks")
     tracks <- get("GTRACKS", envir = .misha)
     if (!is.null(tracks) && track %in% tracks) {
         gwd <- get("GWD", envir = .misha)

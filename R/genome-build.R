@@ -1326,6 +1326,7 @@ gdb.install_intervals <- function(groot,
         stop("No active groot and no `groot` argument supplied.", call. = FALSE)
     }
     groot <- get("GROOT", envir = .misha)
+    .gcheck_writable("install interval sets")
 
     # Resolve source: list -> use as recipe; string -> registry/pattern.
     recipe <- if (is.list(source)) {

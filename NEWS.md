@@ -1,3 +1,9 @@
+# misha 5.23.0
+
+### Features
+
+* `gsetroot()` and `gdb.init()` open a FASTA file with its `.fai` index as a read-only genome without tracks: sequence functions and sequence virtual tracks read it through the index, and creating tracks, interval sets or directories stops with an error.
+
 # misha 5.22.1
 
 ### Behavior fixes

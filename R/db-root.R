@@ -49,6 +49,68 @@
     )
 }
 
+# The roots of the FASTA genomes this session opened (gsetroot() on a FASTA file), removed when
+# the session ends
+.gfasta_roots <- new.env(parent = emptyenv())
+
+# Opens the FASTA file `path` as the genome: a private root in tempdir() holds chrom_sizes.txt
+# (from the .fai), an empty read-only tracks/ and seq/genome.fa linked to the FASTA, which the
+# sequence readers read through its index. The .fai is the one next to the path as given (a
+# link), else the one next to the file it points to.
+.gsetroot_fasta <- function(path) {
+    given <- if (startsWith(path.expand(path), "/")) path.expand(path) else file.path(getwd(), path)
+    fasta <- normalizePath(path, mustWork = TRUE)
+    if (grepl("\\.(gz|bgz|bz2|xz|zst)$", fasta)) {
+        stop(sprintf("%s is compressed: gsetroot reads an uncompressed FASTA with a .fai index", fasta), call. = FALSE)
+    }
+    fai <- c(paste0(given, ".fai"), paste0(fasta, ".fai"))
+    fai <- fai[file.exists(fai)][1]
+    if (is.na(fai)) {
+        stop(sprintf("%s has no index %s.fai; make one with 'samtools faidx %s'", given, basename(given), given), call. = FALSE)
+    }
+    lines <- readLines(fai, warn = FALSE)
+    rows <- strsplit(lines[nzchar(trimws(lines))], "\t", fixed = TRUE)
+    if (!length(rows) || any(lengths(rows) < 5)) {
+        stop(sprintf("%s is not a FASTA index (name, length, offset, line bases, line bytes)", fai), call. = FALSE)
+    }
+
+    root <- tempfile("misha-fasta-")
+    dir.create(file.path(root, "seq"), recursive = TRUE)
+    dir.create(file.path(root, "tracks"))
+    holder <- new.env(parent = emptyenv())
+    reg.finalizer(holder, function(e) {
+        Sys.chmod(c(root, file.path(root, "tracks")), "0700", use_umask = FALSE)
+        unlink(root, recursive = TRUE, force = TRUE)
+    }, onexit = TRUE)
+    assign(root, holder, envir = .gfasta_roots)
+    writeLines(sprintf("%s\t%s", vapply(rows, `[`, "", 1), vapply(rows, `[`, "", 2)), file.path(root, "chrom_sizes.txt"))
+    file.symlink(fasta, file.path(root, "seq", "genome.fa"))
+    file.symlink(normalizePath(fai), file.path(root, "seq", "genome.fa.fai"))
+    # nothing is written here: refused with a message first (.gcheck_writable())
+    Sys.chmod(c(file.path(root, "tracks"), root), "0500", use_umask = FALSE)
+
+    gsetroot(root)
+    assign("FASTA", fasta, envir = .misha)
+    invisible()
+}
+
+# Stops when the genome is a FASTA file (gsetroot() on a FASTA): it has no tracks directory, so
+# nothing that writes into the database can run. `what` completes "misha cannot ...".
+.gcheck_writable <- function(what = "create tracks") {
+    fasta <- if (exists("FASTA", envir = .misha, inherits = FALSE)) get("FASTA", envir = .misha) else NULL
+    if (!is.null(fasta)) {
+        stop(sprintf(
+            "The genome is the FASTA %s, which has no tracks directory, so misha cannot %s; open a database for that (gdb.create() makes one from this FASTA)",
+            fasta, what
+        ), call. = FALSE)
+    }
+}
+
+# Whether the database at groot is a FASTA genome (gsetroot() on a FASTA file)
+.gdb.is_fasta_root <- function(groot) {
+    file.exists(file.path(groot, "seq", "genome.fa"))
+}
+
 #' @rdname gdb.init
 #' @export
 gsetroot <- function(groot = NULL, dir = NULL, rescan = FALSE) {
@@ -59,6 +121,18 @@ gsetroot <- function(groot = NULL, dir = NULL, rescan = FALSE) {
     # Dataset API: only accept single database path
     if (length(groot) > 1) {
         stop("gsetroot() accepts a single database path. Use gdataset.load() to load additional datasets.", call. = FALSE)
+    }
+
+    # A FASTA file with its .fai index is a genome without tracks
+    if (is.character(groot) && length(groot) == 1 && !is.na(groot) && file.exists(groot) && !dir.exists(groot)) {
+        if (!is.null(dir)) {
+            stop("A FASTA genome has no tracks directory, so no dir", call. = FALSE)
+        }
+        .gsetroot_fasta(groot)
+        if (rescan) {
+            gdb.reload(rescan = TRUE)
+        }
+        return(invisible())
     }
 
     # Validate path exists before calling normalizePath
@@ -123,6 +197,7 @@ gsetroot <- function(groot = NULL, dir = NULL, rescan = FALSE) {
     assign("ALLGENOME", NULL, envir = .misha)
     assign("ALLGENOME_2D_BUILT", NULL, envir = .misha)
     assign("GROOT", NULL, envir = .misha)
+    assign("FASTA", NULL, envir = .misha)
     assign("CHROM_ALIAS", NULL, envir = .misha)
     .refresh_chrom_alias_env()
     assign("GTRACKS_SRC", NULL, envir = .misha)
@@ -263,6 +338,7 @@ gsetroot <- function(groot = NULL, dir = NULL, rescan = FALSE) {
                 assign("ALLGENOME", NULL, envir = .misha)
                 assign("ALLGENOME_2D_BUILT", NULL, envir = .misha)
                 assign("GROOT", NULL, envir = .misha)
+                assign("FASTA", NULL, envir = .misha)
                 assign("GWD", NULL, envir = .misha)
                 assign("CHROM_ALIAS", NULL, envir = .misha)
                 .refresh_chrom_alias_env()
@@ -322,7 +398,7 @@ gdb.unload <- function() {
     session_vars <- c(
         "GROOT", "GWD", "ALLGENOME", "ALLGENOME_2D_BUILT", "GINTERVID", "GITERATOR.INTERVALS",
         "GVTRACKS", "GDATASETS", "GDATASET_CHROMS", "GTRACK_DATASET", "GINTERVALS_DATASET", "GTRACKS_SRC",
-        "CHROM_ALIAS", "DB_IS_PER_CHROMOSOME"
+        "CHROM_ALIAS", "DB_IS_PER_CHROMOSOME", "FASTA"
     )
     for (v in session_vars) {
         if (exists(v, envir = .misha, inherits = FALSE)) {
@@ -385,6 +461,9 @@ gdb.create_linked <- function(path, parent) {
 
     parent <- normalizePath(parent, mustWork = TRUE)
     path <- path.expand(path)
+    if (.gdb.is_fasta_root(parent)) {
+        stop("The parent is a FASTA genome (gsetroot() of a FASTA file), not a database", call. = FALSE)
+    }
 
     # Validate parent database
     parent_chrom_sizes <- file.path(parent, "chrom_sizes.txt")

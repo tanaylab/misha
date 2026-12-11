@@ -652,6 +652,7 @@ gtrack.import_mappedseq <- function(track = NULL, description = NULL, file = NUL
 #' @export gtrack.import_set
 gtrack.import_set <- function(description = NULL, path = NULL, binsize = NULL, track.prefix = NULL, defval = NaN) {
     .gcheckroot()
+    .gcheck_writable("create tracks")
 
     if (is.null(description) || is.null(path) || is.null(binsize)) {
         stop("Usage: gtrack.import_set(description, path, binsize, track.prefix = NULL, defval = NaN)", call. = FALSE)
