@@ -518,8 +518,9 @@ gsummary <- function(expr = NULL, intervals = NULL, iterator = NULL, band = NULL
 #' @param expr2 second track expression
 #' @param ... additional track expressions, supplied as pairs (expr3, expr4, ...)
 #' @param intervals genomic scope for which the function is applied
-#' @param iterator track expression iterator. If 'NULL' iterator is determined
-#' implicitly based on track expression.
+#' @param iterator track expression iterator. If 'NULL' the iterator of each
+#' pair is determined implicitly from the pair's two track expressions, so
+#' different pairs may use tracks of different bin sizes or formats.
 #' @param band track expression band. If 'NULL' no band is used.
 #' @param method correlation method to use. One of 'pearson' (default),
 #' 'spearman' (approximate, memory-efficient), or 'spearman.exact' (exact,
