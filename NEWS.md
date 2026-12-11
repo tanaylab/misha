@@ -1,3 +1,7 @@
+# misha 5.23.0
+
+* `gcor()` without an iterator gives each pair of expressions the iterator its own two expressions imply, so pairs of tracks with different bin sizes or formats can be correlated in one call. Calls that worked before return the same values.
+
 # misha 5.22.1
 
 ### Behavior fixes
