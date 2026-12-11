@@ -393,3 +393,64 @@ gtrack.2d.import_contacts <- function(track = NULL, description = NULL, contacts
     )
     invisible(0)
 }
+
+#' Domains of an insulation track
+#'
+#' Returns the intervals where a 1D insulation track is missing or above a
+#' threshold: the inside of domains.
+#'
+#' Lower insulation values mark stronger boundaries between domains, so the
+#' bins above 'thresh', together with the bins that have no value, are the
+#' domains. The intervals are those \code{\link{gscreen}} returns for
+#' \code{is.na(insu_track) | insu_track > thresh}.
+#'
+#' @param insu_track name of a 1D track of insulation values
+#' @param thresh insulation threshold: bins above it (or with no value) are kept
+#' @param iterator iterator of \code{\link{gscreen}}
+#' @return A set of intervals (\code{chrom}, \code{start}, \code{end}).
+#' @seealso \code{\link{gtrack.2d.get_insu_borders}}, \code{\link{gscreen}}
+#' @keywords ~insulation ~domains
+#' @examples
+#' \dontrun{
+#' domains <- gtrack.2d.get_insu_doms("insulation_track", thresh = -2)
+#' }
+#'
+#' @export gtrack.2d.get_insu_doms
+gtrack.2d.get_insu_doms <- function(insu_track, thresh, iterator = 500) {
+    .gtrack.2d.insu_screen(insu_track, thresh, "is.na(%1$s) | %1$s > %2$s", iterator)
+}
+
+#' Borders of an insulation track
+#'
+#' Returns the intervals where a 1D insulation track has a value below a
+#' threshold: the borders between domains.
+#'
+#' The intervals are those \code{\link{gscreen}} returns for
+#' \code{!is.na(insu_track) & insu_track < thresh}. Bins with no value are
+#' not borders.
+#'
+#' @inheritParams gtrack.2d.get_insu_doms
+#' @param thresh insulation threshold: bins below it are kept
+#' @return A set of intervals (\code{chrom}, \code{start}, \code{end}).
+#' @seealso \code{\link{gtrack.2d.get_insu_doms}}, \code{\link{gscreen}}
+#' @keywords ~insulation ~domains
+#' @examples
+#' \dontrun{
+#' borders <- gtrack.2d.get_insu_borders("insulation_track", thresh = -2)
+#' }
+#'
+#' @export gtrack.2d.get_insu_borders
+gtrack.2d.get_insu_borders <- function(insu_track, thresh, iterator = 500) {
+    .gtrack.2d.insu_screen(insu_track, thresh, "!is.na(%1$s) & %1$s < %2$s", iterator)
+}
+
+.gtrack.2d.insu_screen <- function(insu_track, thresh, fmt, iterator) {
+    if (!is.character(insu_track) || length(insu_track) != 1 || is.na(insu_track)) {
+        stop("'insu_track' must be the name of a track", call. = FALSE)
+    }
+    if (!is.numeric(thresh) || length(thresh) != 1 || is.na(thresh)) {
+        stop("'thresh' must be a number", call. = FALSE)
+    }
+    # all the digits of thresh, so that the expression compares with the number given
+    gscreen(sprintf(fmt, insu_track, sprintf("%.17g", thresh)), iterator = iterator)
+}
