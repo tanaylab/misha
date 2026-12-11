@@ -1,0 +1,188 @@
+# gdb.install_intervals(naming = "tgdb") and the "blacklist" set
+
+restore_groot_on_exit()
+
+make_tiny_groot_for_naming <- function(env = parent.frame()) {
+    groot <- withr::local_tempdir(.local_envir = env)
+    dir.create(file.path(groot, "tracks"))
+    dir.create(file.path(groot, "seq"))
+    dir.create(file.path(groot, "downloads"))
+    writeLines(c("chr1\t1000", "chr2\t1000"), file.path(groot, "chrom_sizes.txt"))
+    file.create(file.path(groot, "seq", "chr1.seq"))
+    file.create(file.path(groot, "seq", "chr2.seq"))
+    groot
+}
+
+blacklist_bed <- c(
+    "chr1\t100\t200\tHigh Signal Region",
+    "chr2\t10\t50\tLow Mappability",
+    "chrUn_x\t0\t5\tLow Mappability"
+)
+
+# assets as .ucsc_fetch_assets() returns them, for every set but the blacklist
+fake_ucsc_assets <- function(sets, workdir) {
+    out <- list(chrom_alias = NULL)
+    if ("genes" %in% sets) {
+        gp <- file.path(workdir, "genes.genePred")
+        writeLines("tx1\tchr1\t+\t100\t500\t150\t450\t1\t100,\t500,\t0\tgene1", gp)
+        out$genes <- list(file = gp, format = "genepred", gtf_source = "ncbiRefSeq")
+    }
+    if ("rmsk" %in% sets) {
+        f <- file.path(workdir, "rmsk.txt")
+        writeLines(c(
+            "0\t100\t1\t0\t0\tchr1\t10\t20\t-980\t+\tL1\tLINE\tL1\t1\t10\t0\t1",
+            "0\t100\t1\t0\t0\tchr2\t4\t9\t-991\t-\tAT_rich\tLow_complexity\tLow_complexity\t1\t5\t0\t2",
+            "0\t100\t1\t0\t0\tchr2\t30\t60\t-940\t+\tAluY\tSINE\tAlu\t1\t30\t0\t3"
+        ), f)
+        out$rmsk <- list(file = f, format = "rmsk-ucsc-17col")
+    }
+    if ("cgi" %in% sets) {
+        f <- file.path(workdir, "cgi.txt")
+        writeLines("0\tchr1\t300\t400\tCpG: 10\t100\t10\t60\t20\t60\t0.9", f)
+        out$cgi <- list(file = f, format = "ucsc-cpg-11col")
+    }
+    if ("cytoband" %in% sets) {
+        f <- file.path(workdir, "cytoband.txt")
+        writeLines(c("chr1\t0\t1000\tp1\tgneg", "chr2\t0\t1000\tp1\tgneg"), f)
+        out$cytoband <- list(file = f, format = "ucsc-cytoband-5col")
+    }
+    out
+}
+
+local_fake_ucsc <- function(env = parent.frame(), downloads = NULL) {
+    testthat::local_mocked_bindings(
+        .ucsc_fetch_assets = function(recipe, sets, workdir, verbose = TRUE) fake_ucsc_assets(sets, workdir),
+        .download_to = function(url, dest, verbose = TRUE) {
+            if (is.null(downloads)) stop("no download expected: ", url)
+            downloads$urls <- c(downloads$urls, url)
+            con <- gzfile(dest, "w")
+            writeLines(blacklist_bed, con)
+            close(con)
+            invisible(dest)
+        },
+        .package = "misha",
+        .env = env
+    )
+}
+
+test_that("naming = \"tgdb\" stores the sets under the lab names", {
+    groot <- make_tiny_groot_for_naming()
+    local_fake_ucsc()
+    bed <- withr::local_tempfile(fileext = ".bed")
+    writeLines(blacklist_bed, bed)
+    gdb.init(groot, rescan = TRUE)
+    gdir.create("ENCODE", showWarnings = FALSE)
+    gintervals.save("ENCODE.blacklist", gintervals("chr1", 0, 10))
+    gdir.create("intervs", showWarnings = FALSE)
+    gdir.create("intervs/global", showWarnings = FALSE)
+    gintervals.save("intervs.global.rmsk_line", gintervals("chr2", 0, 10))
+
+    suppressMessages(gdb.install_intervals(
+        groot,
+        source = list(source = "ucsc", assembly = "hg38"),
+        sets = c("genes", "rmsk", "cgi", "cytoband", "blacklist"),
+        naming = "tgdb", blacklist = bed, overwrite = TRUE, verbose = FALSE
+    ))
+
+    g <- "intervs.global."
+    expect_setequal(gintervals.ls(), c(
+        paste0(g, c(
+            "tss", "exon", "utr3", "utr5", "rmsk", "rmsk_line", "rmsk_sine",
+            "rmsk_low_complexity", "cgi", "cytoband"
+        )),
+        "ENCODE.blacklist"
+    ))
+    # the sets that were there are replaced
+    expect_equal(gintervals.load("intervs.global.rmsk_line")$start, 10)
+    bl <- gintervals.load("ENCODE.blacklist")
+    expect_equal(as.character(bl$chrom), c("chr1", "chr2"))
+    expect_equal(bl$start, c(100, 10))
+    expect_equal(bl$end, c(200, 50))
+    expect_equal(bl$type, c("High Signal Region", "Low Mappability"))
+})
+
+test_that("naming = \"tgdb\" refuses prefix, gene_sets and other namings", {
+    groot <- make_tiny_groot_for_naming()
+    src <- list(source = "ucsc", assembly = "hg38")
+    expect_error(gdb.install_intervals(groot, src, naming = "tgdb", prefix = "x."), "naming")
+    expect_error(gdb.install_intervals(groot, src, naming = "tgdb", gene_sets = c(tss = "t", exons = "e", utr3 = "u3", utr5 = "u5")), "naming")
+    expect_error(gdb.install_intervals(groot, src, naming = "lab"), "naming")
+    expect_length(list.files(file.path(groot, "tracks")), 0)
+})
+
+test_that("the blacklist set is read from a local gzipped BED", {
+    groot <- make_tiny_groot_for_naming()
+    local_fake_ucsc()
+    bed <- withr::local_tempfile(fileext = ".bed.gz")
+    con <- gzfile(bed, "w")
+    writeLines(blacklist_bed, con)
+    close(con)
+    suppressMessages(gdb.install_intervals(
+        groot,
+        source = list(source = "ucsc", assembly = "hg38"),
+        sets = "blacklist", prefix = "v2.", blacklist = bed, verbose = FALSE
+    ))
+    expect_equal(gintervals.ls(), "v2.blacklist")
+    bl <- gintervals.load("v2.blacklist")
+    # chrUn_x is not in the database
+    expect_equal(as.character(bl$chrom), c("chr1", "chr2"))
+    expect_equal(bl$type, c("High Signal Region", "Low Mappability"))
+})
+
+test_that("the blacklist is not installed by default", {
+    groot <- make_tiny_groot_for_naming()
+    local_fake_ucsc()
+    suppressMessages(gdb.install_intervals(groot, list(source = "ucsc", assembly = "hg38"), verbose = FALSE))
+    expect_false(any(grepl("blacklist", gintervals.ls())))
+    expect_true("rmsk" %in% gintervals.ls())
+})
+
+test_that("the blacklist is downloaded for known assemblies and missing for others", {
+    groot <- make_tiny_groot_for_naming()
+    downloads <- new.env()
+    local_fake_ucsc(downloads = downloads)
+    suppressMessages(gdb.install_intervals(groot, list(source = "ucsc", assembly = "mm10"), sets = "blacklist", verbose = FALSE))
+    expect_equal(nrow(gintervals.load("blacklist")), 2)
+    expect_equal(downloads$urls, "https://raw.githubusercontent.com/Boyle-Lab/Blacklist/master/lists/mm10-blacklist.v2.bed.gz")
+
+    # mm39 has no ENCODE blacklist: an error, or skipped with force
+    expect_error(
+        suppressMessages(gdb.install_intervals(groot, list(source = "ucsc", assembly = "mm39"), sets = "blacklist", verbose = FALSE)),
+        "blacklist"
+    )
+    expect_warning(
+        suppressMessages(gdb.install_intervals(groot, list(source = "ucsc", assembly = "mm39"),
+            sets = "blacklist", force = TRUE, verbose = FALSE
+        )),
+        "blacklist"
+    )
+    expect_equal(downloads$urls, "https://raw.githubusercontent.com/Boyle-Lab/Blacklist/master/lists/mm10-blacklist.v2.bed.gz")
+})
+
+test_that("gdb.build_genome forwards naming and blacklist", {
+    dir <- withr::local_tempdir()
+    fasta <- file.path(dir, "g.fa")
+    writeLines(c(">chr1", strrep("ACGT", 250), ">chr2", strrep("ACGT", 250)), fasta)
+    bed <- file.path(dir, "bl.bed")
+    writeLines(blacklist_bed, bed)
+    root <- file.path(dir, "built")
+    testthat::local_mocked_bindings(
+        .resolve_genome = function(name, registry = NULL) {
+            list(recipe = list(source = "ucsc", assembly = "hg38"), resolved_from = "test-fixture")
+        },
+        .build_seq = function(recipe, path, ...) {
+            gdb.create(groot = path, fasta = fasta, format = "indexed")
+            list(files_record = list(), chrom_alias_df = NULL)
+        },
+        .ucsc_fetch_assets = function(recipe, sets, workdir, verbose = TRUE) fake_ucsc_assets(sets, workdir),
+        .package = "misha"
+    )
+    suppressMessages(gdb.build_genome("fixture",
+        path = root, sets = c("rmsk", "blacklist"),
+        naming = "tgdb", blacklist = bed, verbose = FALSE
+    ))
+    expect_setequal(gintervals.ls(), c(
+        "intervs.global.rmsk", "intervs.global.rmsk_line", "intervs.global.rmsk_sine",
+        "intervs.global.rmsk_low_complexity", "ENCODE.blacklist"
+    ))
+})

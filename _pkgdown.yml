@@ -218,6 +218,7 @@ reference:
       - gdb.init_examples
       - gdb.install_gff3_converter
       - gdb.install_gtf_converter
+      - gdb.install_gc_track
       - gdb.install_intervals
       - gdb.list_genomes
       - gdb.mark_cache_dirty
