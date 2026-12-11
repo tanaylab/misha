@@ -1116,4 +1116,41 @@ SEXP gtrackcor_spearman_multitask(SEXP _track_exprs, SEXP _intervals, SEXP _iter
     rreturn(R_NilValue);
 }
 
+// gcor_implicit_iterator: the iterator that track expressions imply when no iterator is given,
+// as an iterator gcor could pass: the bin size of a fixed-bin iterator, or else the name of the
+// track the iterator runs over. Raises the scanner's error when the expressions cannot share an
+// implicit iterator. gcor groups its pairs by it.
+SEXP gcor_implicit_iterator(SEXP _track_exprs, SEXP _intervals, SEXP _envir)
+{
+    try {
+        RdbInitializer rdb_init;
+
+        IntervUtils iu(_envir);
+        TrackExprScanner scanner(iu);
+        GIntervalsFetcher1D *intervals1d = NULL;
+        GIntervalsFetcher2D *intervals2d = NULL;
+        iu.convert_rintervs(_intervals, &intervals1d, &intervals2d);
+        unique_ptr<GIntervalsFetcher1D> intervals1d_guard(intervals1d);
+        unique_ptr<GIntervalsFetcher2D> intervals2d_guard(intervals2d);
+
+        scanner.create_expr_iterator(_track_exprs, intervals1d, intervals2d, R_NilValue, R_NilValue, false);
+
+        SEXP answer;
+        if (scanner.implicit_binsize() > 0) {
+            answer = rprotect_ptr(RSaneAllocVector(REALSXP, 1));
+            REAL(answer)[0] = (double)scanner.implicit_binsize();
+        } else {
+            answer = rprotect_ptr(RSaneAllocVector(STRSXP, 1));
+            SET_STRING_ELT(answer, 0, RSaneMkChar(scanner.implicit_track().c_str()));
+        }
+        return answer;
+    } catch (TGLException &e) {
+        rerror("%s", e.msg());
+    } catch (const bad_alloc &e) {
+        rerror("Out of memory");
+    }
+
+    return R_NilValue;
+}
+
 }

@@ -76,6 +76,16 @@ void StratifiedMarkovModel::increment_count(int bin_idx, int context_kmer_idx, i
     m_total_kmers++;
 }
 
+void StratifiedMarkovModel::add_count(int bin_idx, int context_kmer_idx, int next_base_idx, uint64_t n) {
+    if (bin_idx < 0 || bin_idx >= m_num_bins) return;
+    if (context_kmer_idx < 0 || context_kmer_idx >= m_num_kmers) return;
+    if (next_base_idx < 0 || next_base_idx >= NUM_BASES) return;
+
+    m_counts[bin_idx][context_kmer_idx * NUM_BASES + next_base_idx] += n;
+    m_per_bin_kmers[bin_idx] += n;
+    m_total_kmers += n;
+}
+
 void StratifiedMarkovModel::apply_bin_mapping(const std::vector<int>& bin_map) {
     if (bin_map.empty()) return;
     if (bin_map.size() != static_cast<size_t>(m_num_bins)) {

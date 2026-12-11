@@ -1006,3 +1006,33 @@ test_that("vtrack.multipleCreation_v1Removal_gvtracklsBeforeAfter", {
     withr::defer(remove_all_vtracks())
     expect_equal(list(r1, r2), list(c("v1", "v2"), "v2"))
 })
+
+test_that("gvtrack.create accepts mean for avg and std for stddev", {
+    withr::defer(gvtrack.rm("alias_v"))
+    withr::defer(gvtrack.rm("canon_v"))
+    iv <- gintervals(c(1, 2), 0, 500000)
+    df_src <- gintervals(1, c(100, 5000, 20000), c(600, 9000, 20100))
+    df_src$score <- c(1, 4, 9)
+    mask <- gintervals(1, 4000, 6000)
+    for (src in list("test.fixedbin", "test.sparse", "test.array", df_src)) {
+        for (alias in list(c("mean", "avg"), c("std", "stddev"))) {
+            for (filtered in c(FALSE, TRUE)) {
+                gvtrack.create("alias_v", src, func = alias[1])
+                gvtrack.create("canon_v", src, func = alias[2])
+                if (filtered) {
+                    gvtrack.filter("alias_v", mask)
+                    gvtrack.filter("canon_v", mask)
+                }
+                expect_identical(gvtrack.info("alias_v")$func, alias[2])
+                res <- gextract("alias_v", "canon_v", intervals = iv, iterator = 50000)
+                expect_identical(res$alias_v, res$canon_v)
+                expect_true(any(!is.na(res$canon_v)))
+            }
+        }
+    }
+    gvtrack.create("alias_v", "test.rects", func = "mean")
+    gvtrack.create("canon_v", "test.rects", func = "avg")
+    res <- gextract("alias_v", "canon_v", intervals = gintervals.2d(1, 0, 1e7, 1, 0, 1e7), iterator = "test.rects")
+    expect_identical(res$alias_v, res$canon_v)
+    expect_true(any(!is.na(res$canon_v)))
+})

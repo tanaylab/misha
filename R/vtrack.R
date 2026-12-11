@@ -1073,7 +1073,9 @@
 #' tracks, provide a data frame with columns \code{chrom}, \code{start}, \code{end},
 #' and one numeric value column. The data frame functions as an in-memory sparse
 #' track and supports all track-based summarizer functions. Intervals must not overlap.
-#' @param func function name (see above)
+#' @param func function name (see above). \code{"mean"} is accepted for
+#' \code{"avg"} and \code{"std"} for \code{"stddev"}; the virtual track
+#' stores the canonical name.
 #' @param params function parameters (see above)
 #' @param ... additional named parameters for functions that accept them this
 #' way instead of \code{params} - currently the PWM, k-mer and edit-distance
@@ -1377,6 +1379,10 @@
 gvtrack.create <- function(vtrack = NULL, src = NULL, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ...) {
     if (is.null(substitute(vtrack))) {
         stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ...)", call. = FALSE)
+    }
+    # aliases: "mean" for "avg", "std" for "stddev"
+    if (is.character(func) && length(func) == 1 && func %in% c("mean", "std")) {
+        func <- c(mean = "avg", std = "stddev")[[func]]
     }
     if (is.null(substitute(src)) && !(func %in% .VTRACK_SOURCELESS_FUNCS)) {
         stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ...)", call. = FALSE)

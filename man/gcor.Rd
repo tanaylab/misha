@@ -25,8 +25,9 @@ gcor(
 
 \item{intervals}{genomic scope for which the function is applied}
 
-\item{iterator}{track expression iterator. If 'NULL' iterator is determined
-implicitly based on track expression.}
+\item{iterator}{track expression iterator. If 'NULL' the iterator of each
+pair is determined implicitly from the pair's two track expressions, so
+different pairs may use tracks of different bin sizes or formats.}
 
 \item{band}{track expression band. If 'NULL' no band is used.}
 

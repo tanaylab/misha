@@ -82,6 +82,7 @@ extern "C" {
     extern SEXP gdb_clear_all_dir_caches(SEXP);
     extern SEXP gdb_fsync(SEXP, SEXP, SEXP);
     extern SEXP gtrackcor(SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP gcor_implicit_iterator(SEXP, SEXP, SEXP);
     extern SEXP gtrackcor_multitask(SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrackcor_spearman(SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrackcor_spearman_multitask(SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -139,6 +140,7 @@ extern "C" {
     extern SEXP C_gseq_kmer(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_gseq_shuffle(SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_gsynth_train(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP C_gsynth_train_from_counts(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_gsynth_sample(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_gsynth_implicit_binsize(SEXP, SEXP, SEXP);
     extern SEXP C_gsynth_replace_kmer(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -233,6 +235,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"gdb_clear_all_dir_caches", (DL_FUNC)&gdb_clear_all_dir_caches, 1},
     {"gdb_fsync", (DL_FUNC)&gdb_fsync, 3},
     {"gtrackcor", (DL_FUNC)&gtrackcor, 5},
+    {"gcor_implicit_iterator", (DL_FUNC)&gcor_implicit_iterator, 3},
     {"gtrackcor_multitask", (DL_FUNC)&gtrackcor_multitask, 5},
     {"gtrackcor_spearman", (DL_FUNC)&gtrackcor_spearman, 5},
     {"gtrackcor_spearman_multitask", (DL_FUNC)&gtrackcor_spearman_multitask, 5},
@@ -290,6 +293,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_gseq_kmer", (DL_FUNC)&C_gseq_kmer, 9},
     {"C_gseq_shuffle", (DL_FUNC)&C_gseq_shuffle, 4},
     {"C_gsynth_train", (DL_FUNC)&C_gsynth_train, 15},
+    {"C_gsynth_train_from_counts", (DL_FUNC)&C_gsynth_train_from_counts, 9},
     {"C_gsynth_sample", (DL_FUNC)&C_gsynth_sample, 15},
     {"C_gsynth_implicit_binsize", (DL_FUNC)&C_gsynth_implicit_binsize, 3},
     {"C_gsynth_replace_kmer", (DL_FUNC)&C_gsynth_replace_kmer, 7},
