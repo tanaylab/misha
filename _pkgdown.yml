@@ -35,6 +35,7 @@ reference:
       - gtrack.create_pwm_energy
       - gtrack.create_sparse
       - gtrack.create_dense
+      - gtrack.writer
       - gtrack.create_dirs
       - gtrack.dbs
       - gtrack.dataset
