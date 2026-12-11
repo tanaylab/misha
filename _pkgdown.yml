@@ -109,6 +109,7 @@ reference:
       - gintervals.import_vcf
       - gintervals.intersect
       - gintervals.is.bigset
+      - gintervals.is_indexed
       - gintervals.liftover
       - gintervals.load
       - gintervals.load_chain
