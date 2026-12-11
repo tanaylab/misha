@@ -1,3 +1,9 @@
+# misha 5.23.0
+
+### Features
+
+* `gwith.vtracks()` evaluates code and then undoes the virtual tracks it created, changed or removed; `gwith.db()` evaluates code with another database as the current one and then restores the session. Both restore also when the code fails.
+
 # misha 5.22.1
 
 ### Behavior fixes

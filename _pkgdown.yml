@@ -69,6 +69,7 @@ reference:
       - gvtrack.rm
       - gvtrack.clear
       - gvtrack.filter
+      - gwith.vtracks
   - title: Intervals functions
     desc:  Functions to manipulate and create intervals
     contents:
@@ -223,6 +224,7 @@ reference:
       - gdb.reload
       - gdb.set_readonly_attrs
       - gdb.unload
+      - gwith.db
       - gdb.convert_to_indexed
       - gdb.export_fasta
       - gdir.cd
