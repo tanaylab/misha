@@ -6,6 +6,8 @@
 
 * `gseq.extract()` and `gseq.onehot()` gain `mask`: bases inside the given genome intervals come back as N (one-hot: all-zero columns), at the same genome positions on strand -1 rows.
 
+* New `gseq.pwm_sample()` draws sequences from a position weight matrix, each position independently.
+
 # misha 5.22.1
 
 ### Behavior fixes

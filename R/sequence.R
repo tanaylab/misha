@@ -1082,3 +1082,68 @@ gseq.kmer.dist <- function(intervals, k = 6L, mask = NULL) {
 
     result
 }
+
+#' Draw sequences from a position weight matrix
+#'
+#' Draws \code{n} sequences from a position weight matrix: each base is drawn
+#' independently from its position's row of the matrix.
+#'
+#' Each row is normalized to sum to 1, so it may hold probabilities or
+#' non-negative weights such as counts. The draws use R's random number
+#' generator: \code{set.seed()} before the call makes it reproducible, and with
+#' \code{seed} the call sets the seed itself and leaves the generator's state
+#' as it was. The first \code{m} sequences of a call with \code{n > m} equal
+#' those of the same call with \code{n = m}. The draws differ from those of
+#' pymisha's \code{gseq_pwm_sample} for the same seed.
+#'
+#' @param pssm numeric matrix or data frame with columns named A, C, G, T (other
+#' columns are ignored), one row per motif position: probabilities or
+#' non-negative weights
+#' @param n number of sequences
+#' @param seed optional whole number: the seed of the draws
+#' @return A character vector of \code{n} sequences, each of \code{nrow(pssm)}
+#' bases.
+#' @seealso \code{\link{gseq.pwm}}, \code{\link{gseq.shuffle}}
+#' @keywords ~pwm ~sequence
+#' @examples
+#' pssm <- matrix(c(
+#'     0.97, 0.01, 0.01, 0.01,
+#'     0.01, 0.97, 0.01, 0.01,
+#'     0.25, 0.25, 0.25, 0.25
+#' ), ncol = 4, byrow = TRUE, dimnames = list(NULL, c("A", "C", "G", "T")))
+#' gseq.pwm_sample(pssm, 3, seed = 60427)
+#'
+#' @export
+gseq.pwm_sample <- function(pssm, n = 1, seed = NULL) {
+    pssm <- .coerce_pssm_matrix(
+        pssm,
+        numeric_msg = "pssm must be a numeric matrix or data frame with numeric columns",
+        ncol_msg = "pssm must have columns named A, C, G, T",
+        colnames_msg = "pssm must have columns named A, C, G, T"
+    )
+    if (!is.numeric(n) || length(n) != 1 || is.na(n) || !is.finite(n) || n != round(n) || n < 0) {
+        stop("n must be a whole number of at least 0", call. = FALSE)
+    }
+    if (!is.null(seed)) {
+        if (!is.numeric(seed) || length(seed) != 1 || is.na(seed) || !is.finite(seed) || seed != round(seed)) {
+            stop("seed must be NULL or a whole number", call. = FALSE)
+        }
+        if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
+            old <- get(".Random.seed", envir = globalenv(), inherits = FALSE)
+            on.exit(assign(".Random.seed", old, envir = globalenv()), add = TRUE)
+        } else {
+            on.exit(rm(".Random.seed", envir = globalenv()), add = TRUE)
+        }
+        set.seed(seed)
+    }
+    w <- nrow(pssm)
+    if (n == 0 || w == 0) {
+        return(rep("", n))
+    }
+    cdf <- t(apply(pssm / rowSums(pssm), 1, cumsum))
+    # one column per sequence, its positions in order
+    u <- matrix(stats::runif(w * n), nrow = w)
+    codes <- 1L + (u > cdf[, 1]) + (u > cdf[, 2]) + (u > cdf[, 3])
+    bases <- matrix(c("A", "C", "G", "T")[codes], nrow = w)
+    do.call(paste0, lapply(seq_len(w), function(i) bases[i, ]))
+}

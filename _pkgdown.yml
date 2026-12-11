@@ -161,6 +161,7 @@ reference:
       - gseq.pwm
       - gseq.pwm_edits
       - gseq.pwm_hits
+      - gseq.pwm_sample
       - gseq.potts
       - gseq.kmer
       - gseq.kmer.dist
