@@ -2055,3 +2055,49 @@ gvtrack.filter <- function(vtrack = NULL, filter = NULL) {
     .gcall("C_register_filter", filter_df, key, .misha_env())
     invisible(NULL)
 }
+
+
+#' Evaluates code and undoes the virtual track changes it made
+#'
+#' Evaluates \code{code}, then puts the virtual tracks back as they were before
+#' it: those created in it are removed, and those it removed, replaced or
+#' changed (e.g. with \code{\link{gvtrack.iterator}} or
+#' \code{\link{gvtrack.filter}}) are restored. This happens also when
+#' \code{code} fails.
+#'
+#' The virtual tracks of every working directory are restored, not only those
+#' of the current one.
+#'
+#' @param code the code to evaluate
+#' @return The value of \code{code}.
+#' @seealso \code{\link{gvtrack.create}}, \code{\link{gvtrack.clear}},
+#' \code{\link{gwith.db}}
+#' @keywords ~virtual
+#' @examples
+#' \dontshow{
+#' options(gmax.processes = 2)
+#' }
+#'
+#' gdb.init_examples()
+#' gvtrack.clear()
+#' gwith.vtracks({
+#'     gvtrack.create("vt", "dense_track", "avg")
+#'     gvtrack.ls()
+#' })
+#' gvtrack.ls()
+#'
+#' @export gwith.vtracks
+gwith.vtracks <- function(code) {
+    saved <- get0("GVTRACKS", envir = .misha, inherits = FALSE)
+    on.exit(
+        if (is.null(saved)) {
+            if (exists("GVTRACKS", envir = .misha, inherits = FALSE)) {
+                remove(list = "GVTRACKS", envir = .misha)
+            }
+        } else {
+            assign("GVTRACKS", saved, envir = .misha)
+        },
+        add = TRUE
+    )
+    code
+}

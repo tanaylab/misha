@@ -13,6 +13,13 @@
 .MISHA_GENOME_SOURCES <- c("ucsc", "ucsc-hub", "ncbi", "s3", "manual", "local")
 
 .UCSC_GOLDENPATH <- "https://hgdownload.soe.ucsc.edu/goldenPath"
+
+# The ENCODE blacklists (Amemiya et al. 2019) of the assemblies they exist for
+.BLACKLIST_URL <- "https://raw.githubusercontent.com/Boyle-Lab/Blacklist/master/lists/%s-blacklist.v2.bed.gz"
+.BLACKLIST_ASSEMBLIES <- c("hg19", "hg38", "mm10", "dm3", "dm6", "ce10", "ce11")
+
+# The default gene_sets of gdb.install_intervals() and gdb.build_genome()
+.DEFAULT_GENE_SETS <- c(tss = "tss", exons = "exons", utr3 = "utr3", utr5 = "utr5")
 .NCBI_DATASETS_API <- "https://api.ncbi.nlm.nih.gov/datasets/v2"
 
 # NCBI backend chromosome naming options. See ?gdb.build_genome.
@@ -772,8 +779,10 @@
 #' @param name Genome name (registry key, alias, or \code{GC[FA]_*} accession).
 #' @param path Output directory; must not exist.
 #' @param registry Optional path to an explicit registry YAML.
-#' @param sets Subset of \code{c("genes", "rmsk", "cgi", "cytoband")}.
-#'   Empty vector \code{character(0)} = sequence-only build.
+#' @param sets Subset of \code{c("genes", "rmsk", "cgi", "cytoband",
+#'   "blacklist")}. Empty vector \code{character(0)} = sequence-only build.
+#'   \code{"blacklist"} is not installed by default; see
+#'   \code{\link{gdb.install_intervals}}.
 #' @param prefix Character scalar prepended to set names (see
 #'   \code{\link{gdb.install_intervals}}).
 #' @param gene_sets Named character vector mapping the four
@@ -825,6 +834,9 @@
 #' @param format \code{"indexed"} or \code{"per-chromosome"}; \code{NULL} =>
 #'   \code{getOption("gmulticontig.indexed_format", TRUE)}.
 #' @param verbose If \code{TRUE}, prints progress.
+#' @param gc_track If \code{TRUE}, also creates the \code{seq.G_or_C} track
+#'   with \code{\link{gdb.install_gc_track}}.
+#' @param naming,blacklist Forwarded to \code{\link{gdb.install_intervals}}.
 #' @return None (invisible \code{NULL}). The installed gene-derived sets
 #'   (\code{tss}, \code{exons}, \code{utr3}, \code{utr5}) carry a \code{name}
 #'   column (transcript/RNA accession) and a \code{geneName} column (gene symbol
@@ -868,7 +880,10 @@ gdb.build_genome <- function(name,
                              min_coverage = 1.0,
                              match_by_length = TRUE,
                              format = NULL,
-                             verbose = TRUE) {
+                             verbose = TRUE,
+                             gc_track = FALSE,
+                             naming = NULL,
+                             blacklist = NULL) {
     if (!is.numeric(min_coverage) || length(min_coverage) != 1L ||
         min_coverage <= 0 || min_coverage > 1) {
         stop("`min_coverage` must be a single number in (0, 1].", call. = FALSE)
@@ -909,9 +924,12 @@ gdb.build_genome <- function(name,
     }
     if (length(sets)) {
         sets <- match.arg(sets,
-            choices = c("genes", "rmsk", "cgi", "cytoband"),
+            choices = c("genes", "rmsk", "cgi", "cytoband", "blacklist"),
             several.ok = TRUE
         )
+    }
+    if (!is.logical(gc_track) || length(gc_track) != 1L || is.na(gc_track)) {
+        stop("`gc_track` must be TRUE or FALSE.", call. = FALSE)
     }
 
     res <- .resolve_genome(name, registry = registry)
@@ -1000,8 +1018,13 @@ gdb.build_genome <- function(name,
             match_by_length    = match_by_length,
             prefetched_alias   = prefetched_alias,
             verbose            = verbose,
+            naming             = naming,
+            blacklist          = blacklist,
             .from_build_genome = TRUE
         )
+    }
+    if (gc_track) {
+        gdb.install_gc_track(path)
     }
 
     .write_genome_info(path, name, recipe, sets, files = seq_info$files_record)
@@ -1155,7 +1178,7 @@ gdb.install_gtf_converter <- function(force = FALSE) {
 #'
 #' Given an existing groot and a source recipe (or registry name, or accession),
 #' fetches the relevant annotation files and installs interval sets - one or
-#' more of \code{genes / rmsk / cgi / cytoband}.
+#' more of \code{genes / rmsk / cgi / cytoband / blacklist}.
 #'
 #' Decoupled from \code{\link{gdb.build_genome}} so that:
 #' \itemize{
@@ -1168,7 +1191,9 @@ gdb.install_gtf_converter <- function(force = FALSE) {
 #' @param groot Path to a misha groot. \code{NULL} uses the active groot.
 #' @param source Either a registry name, a recipe \code{list}, or a bare
 #'   \code{GC[FA]_<digits>.<digits>} accession.
-#' @param sets Subset of \code{c("genes", "rmsk", "cgi", "cytoband")}.
+#' @param sets Subset of \code{c("genes", "rmsk", "cgi", "cytoband",
+#'   "blacklist")}. \code{"blacklist"}, the ENCODE blacklist, is not installed
+#'   by default; see \code{blacklist}.
 #' @param prefix Character scalar prepended verbatim to each set name. Include
 #'   the trailing dot if you want one (e.g. \code{"intervs.global."}).
 #' @param gene_sets Named character vector mapping
@@ -1218,6 +1243,21 @@ gdb.install_gtf_converter <- function(force = FALSE) {
 #'   groot. If \code{TRUE}, missing sets are demoted to a single summary
 #'   warning and the available sets are installed.
 #' @param verbose If \code{TRUE}, prints progress.
+#' @param naming \code{NULL} (default) or \code{"tgdb"}. \code{"tgdb"} stores
+#'   the sets under the names of the Tanay lab databases:
+#'   \code{intervs.global.tss}, \code{intervs.global.exon},
+#'   \code{intervs.global.utr3}, \code{intervs.global.utr5},
+#'   \code{intervs.global.rmsk}, \code{intervs.global.rmsk_<class>} (e.g.
+#'   \code{intervs.global.rmsk_line}), \code{intervs.global.cgi},
+#'   \code{intervs.global.cytoband} and \code{ENCODE.blacklist}. Only the
+#'   names change, not the columns. Cannot be combined with \code{prefix} or
+#'   \code{gene_sets}.
+#' @param blacklist Path or URL of a BED file (gzip allowed) for the
+#'   \code{"blacklist"} set, stored as \code{<prefix>blacklist} with the fourth
+#'   BED column, if there is one, as \code{type}. When \code{NULL}, the list is
+#'   downloaded from \url{https://github.com/Boyle-Lab/Blacklist} for a
+#'   \code{ucsc} recipe of hg19, hg38, mm10, dm3, dm6, ce10 or ce11; other
+#'   recipes do not provide it.
 #' @param prefetched_alias Optional pre-fetched chromAlias bundle (the
 #'   return value of \code{.hub_preflight_coverage}). When supplied the
 #'   ucsc-hub fetcher reuses it instead of re-downloading. Internal; users
@@ -1234,7 +1274,8 @@ gdb.install_gtf_converter <- function(force = FALSE) {
 #'   column (gene symbol from the source annotation; blank when the source has
 #'   no symbol).
 #'
-#' @seealso \code{\link{gdb.build_genome}}, \code{\link{gdb.install_gtf_converter}}.
+#' @seealso \code{\link{gdb.build_genome}}, \code{\link{gdb.install_gtf_converter}},
+#'   \code{\link{gdb.install_gc_track}}.
 #'
 #' @examples
 #' \dontrun{
@@ -1273,12 +1314,28 @@ gdb.install_intervals <- function(groot,
                                   match_by_length = TRUE,
                                   force = FALSE,
                                   verbose = TRUE,
+                                  naming = NULL,
+                                  blacklist = NULL,
                                   prefetched_alias = NULL,
                                   .from_build_genome = FALSE) {
     sets <- match.arg(sets,
-        choices = c("genes", "rmsk", "cgi", "cytoband"),
+        choices = c("genes", "rmsk", "cgi", "cytoband", "blacklist"),
         several.ok = TRUE
     )
+    if (!is.null(naming) && !identical(naming, "tgdb")) {
+        stop("`naming` must be NULL or \"tgdb\".", call. = FALSE)
+    }
+    tgdb <- identical(naming, "tgdb")
+    if (tgdb) {
+        if (nzchar(prefix) || !identical(gene_sets, .DEFAULT_GENE_SETS)) {
+            stop("naming = \"tgdb\" fixes the set names; do not pass `prefix` or `gene_sets`.", call. = FALSE)
+        }
+        prefix <- "intervs.global."
+        gene_sets <- c(tss = "tss", exons = "exon", utr3 = "utr3", utr5 = "utr5")
+    }
+    if (!is.null(blacklist) && (!is.character(blacklist) || length(blacklist) != 1L || is.na(blacklist))) {
+        stop("`blacklist` must be NULL or a single file path or URL.", call. = FALSE)
+    }
     if (!is.null(target_chroms) &&
         (!is.character(target_chroms) || !length(target_chroms) || anyNA(target_chroms))) {
         stop("`target_chroms` must be a non-empty character vector with no NAs.",
@@ -1367,7 +1424,10 @@ gdb.install_intervals <- function(groot,
         manual = .manual_fetch_assets,
         stop(sprintf("No fetcher for source '%s'", recipe$source), call. = FALSE)
     )
-    assets <- fetcher(recipe, sets, workdir, verbose)
+    assets <- fetcher(recipe, setdiff(sets, "blacklist"), workdir, verbose)
+    if ("blacklist" %in% sets) {
+        assets$blacklist <- .fetch_blacklist(recipe, blacklist, workdir, verbose)
+    }
 
     # Detect requested sets the source couldn't provide. Fetchers warn-and-skip
     # individually, which historically meant gdb.install_intervals returned
@@ -1650,6 +1710,13 @@ gdb.install_intervals <- function(groot,
         cytoband = list(
             parser = function(a) .parse_ucsc_cytoband(a$file),
             installer = .install_cytoband_set
+        ),
+        blacklist = list(
+            parser = function(a) .parse_blacklist_bed(a$file),
+            installer = function(df, prefix, overwrite, verbose) {
+                name <- if (tgdb) "ENCODE.blacklist" else paste0(prefix, "blacklist")
+                .save_intervals(name, df, overwrite = overwrite, verbose = verbose)
+            }
         )
     )
     for (key in names(simple_set_specs)) {
@@ -1737,6 +1804,39 @@ gdb.install_intervals <- function(groot,
     message(sprintf("  sets:    %s", paste(sets, collapse = ", ")))
 }
 
+# The blacklist BED of gdb.install_intervals(): the file or URL `blacklist`, else the ENCODE
+# blacklist of a ucsc recipe's assembly, else NULL (the source does not provide it)
+.fetch_blacklist <- function(recipe, blacklist, workdir, verbose = TRUE) {
+    if (!is.null(blacklist)) {
+        if (grepl("://", blacklist, fixed = TRUE)) {
+            local <- file.path(workdir, basename(sub("[?#].*$", "", blacklist)))
+            .download_to(blacklist, local, verbose = verbose)
+            return(list(file = local, format = "bed"))
+        }
+        if (!file.exists(blacklist)) {
+            stop(sprintf("Blacklist file %s does not exist.", blacklist), call. = FALSE)
+        }
+        return(list(file = path.expand(blacklist), format = "bed"))
+    }
+    if (identical(recipe$source, "ucsc") && isTRUE(recipe$assembly %in% .BLACKLIST_ASSEMBLIES)) {
+        local <- file.path(workdir, sprintf("%s-blacklist.v2.bed.gz", recipe$assembly))
+        .download_to(sprintf(.BLACKLIST_URL, recipe$assembly), local, verbose = verbose)
+        return(list(file = local, format = "bed"))
+    }
+    NULL
+}
+
+# A BED file (gzip allowed) as chrom, start, end and, with a fourth column, type
+.parse_blacklist_bed <- function(file) {
+    df <- utils::read.table(file,
+        sep = "\t", header = FALSE, comment.char = "#", quote = "",
+        stringsAsFactors = FALSE, colClasses = c(V1 = "character"), fill = TRUE
+    )
+    df <- df[, seq_len(min(4L, ncol(df))), drop = FALSE]
+    names(df) <- c("chrom", "start", "end", "type")[seq_len(ncol(df))]
+    df
+}
+
 .append_tracks_to_genome_info <- function(groot, recipe, sets, prefix) {
     info_path <- file.path(groot, "genome_info.yaml")
     info <- if (file.exists(info_path)) yaml::read_yaml(info_path) else list()
@@ -1751,4 +1851,115 @@ gdb.install_intervals <- function(groot,
     }
     .gwith_umask(yaml::write_yaml(info, info_path))
     invisible(NULL)
+}
+
+
+# Bases gdb.install_gc_track() reads at a time
+.gc_track_step <- function() 2^24
+
+#' Create the G or C track of a database from its sequence
+#'
+#' Creates a Sparse track with one 1 bp interval of value 1 at every G or C
+#' base (either case) and nothing elsewhere, as the \code{seq.G_or_C} track of
+#' the Tanay lab databases: the \code{sum} of a window is its number of G and C
+#' bases. Nothing is downloaded. The track takes 20 bytes per G or C base,
+#' about 25 GB for hg38.
+#'
+#' @param groot Path to an existing misha database; it becomes the current
+#'   database.
+#' @param track Name of the track to create.
+#' @param overwrite If \code{TRUE}, an existing track of this name is replaced;
+#'   otherwise it is an error.
+#' @return The number of G and C bases, which is the number of intervals
+#'   written (invisibly).
+#'
+#' @seealso \code{\link{gdb.build_genome}}, \code{\link{gdb.install_intervals}},
+#'   \code{\link{gtrack.create_sparse}}
+#'
+#' @examples
+#' \dontrun{
+#' gdb.install_gc_track("/data/mm39")
+#' gvtrack.create("gc", "seq.G_or_C", "sum")
+#' }
+#'
+#' @export
+gdb.install_gc_track <- function(groot, track = "seq.G_or_C", overwrite = FALSE) {
+    if (missing(groot) || is.null(groot)) {
+        stop("Usage: gdb.install_gc_track(groot, track = \"seq.G_or_C\", overwrite = FALSE)", call. = FALSE)
+    }
+    if (!is.character(track) || length(track) != 1L || !nzchar(track)) {
+        stop("`track` must be a single track name.", call. = FALSE)
+    }
+    gdb.init(groot)
+    if (overwrite && gtrack.exists(track)) {
+        gtrack.rm(track, force = TRUE)
+    }
+    if (gtrack.exists(track)) {
+        stop(sprintf("Track %s already exists", track), call. = FALSE)
+    }
+    parent <- dirname(.track_dir(track))
+    if (!dir.exists(parent)) {
+        .gwith_umask(dir.create(parent, recursive = TRUE))
+        gdb.reload()
+    }
+    .gconfirmtrackcreate(track)
+
+    chroms <- gintervals.all()
+    step <- .gc_track_step()
+    one <- 1065353216L # the bits of the float 1.0
+    total <- 0
+    .gtrack.create_atomic(track, function() {
+        # the staging directory of the creation (.gtrack.create_atomic), which the C++ writers read
+        stage_dir <- get(".create_dir_override", envir = .misha)
+        assign(".create_dir_override", NULL, envir = .misha)
+        .gwith_umask({
+            dir.create(stage_dir)
+            for (i in seq_len(nrow(chroms))) {
+                chrom <- as.character(chroms$chrom[i])
+                size <- chroms$end[i]
+                con <- file(file.path(stage_dir, chrom), "wb")
+                tryCatch(
+                    {
+                        # a Sparse track file: the signature -1, then a record (int64 start, int64
+                        # end, float value) per interval
+                        writeBin(-1L, con, size = 4L, endian = "little")
+                        for (start in if (size > 0) seq(0, size - 1, by = step)) {
+                            end <- min(start + step, size)
+                            bases <- as.integer(charToRaw(gseq.extract(gintervals(chrom, start, end))))
+                            # G, C, g, c
+                            pos <- as.integer(start + which(bases == 71L | bases == 67L | bases == 103L | bases == 99L) - 1)
+                            if (length(pos)) {
+                                writeBin(as.vector(rbind(pos, 0L, pos + 1L, 0L, one)), con, size = 4L, endian = "little")
+                                total <<- total + length(pos)
+                            }
+                        }
+                    },
+                    finally = close(con)
+                )
+            }
+        })
+    })
+
+    final_dir <- .track_dir(track)
+    success <- FALSE
+    tryCatch(
+        {
+            .gdb.add_track(track)
+            .gtrack.attr.set(track, "created.by", sprintf("gdb.install_gc_track(groot, \"%s\")", track), TRUE)
+            .gtrack.attr.set(track, "created.date", date(), TRUE)
+            .gtrack.attr.set(track, "created.user", Sys.getenv("USER"), TRUE)
+            .gtrack.attr.set(track, "description", "contains 1 for when sequence (on strand 1) starts with [GC]", TRUE)
+            if (.gdb.is_indexed()) {
+                gtrack.convert_to_indexed(track)
+            }
+            success <- TRUE
+        },
+        finally = {
+            if (!success) {
+                .gdb.trash(final_dir)
+                try(.gdb.rm_track(track), silent = TRUE)
+            }
+        }
+    )
+    invisible(total)
 }

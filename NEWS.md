@@ -7,6 +7,14 @@
 * `gseq.extract()` and `gseq.onehot()` gain `mask`: bases inside the given genome intervals come back as N (one-hot: all-zero columns), at the same genome positions on strand -1 rows.
 
 * New `gseq.pwm_sample()` draws sequences from a position weight matrix, each position independently.
+* `gdb.subset()` writes a self-contained database with chosen tracks (names or shell patterns), interval sets and chromosomes, with their sequence, to copy to a machine that cannot see the source. With `chroms`, Dense, Sparse and Array tracks are cut to the kept chromosomes.
+
+* `gwith.vtracks()` evaluates code and then undoes the virtual tracks it created, changed or removed; `gwith.db()` evaluates code with another database as the current one and then restores the session. Both restore also when the code fails.
+
+* `gdb.install_gc_track()` creates the `seq.G_or_C` track (1 at every G or C base) from a database's sequence; `gdb.build_genome(gc_track = TRUE)` creates it after the build.
+
+* `gdb.install_intervals()` and `gdb.build_genome()` gain `naming = "tgdb"`, which stores the sets under the Tanay lab names (`intervs.global.tss`, `intervs.global.exon`, `intervs.global.rmsk_line`, `ENCODE.blacklist`, ...), and a `"blacklist"` set, the ENCODE blacklist from `blacklist =` (a file or URL) or downloaded for hg19, hg38, mm10, dm3, dm6, ce10 and ce11. It is not installed by default.
+
 
 # misha 5.22.1
 

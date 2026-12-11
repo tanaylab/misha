@@ -409,6 +409,51 @@ gdb.unload <- function() {
     invisible(NULL)
 }
 
+#' Evaluates code with another database as the current one
+#'
+#' Makes \code{groot} the current database (as \code{\link{gdb.init}}),
+#' evaluates \code{code}, and puts the session back as it was: its database,
+#' working directory, loaded datasets and virtual tracks. This happens also
+#' when \code{code} fails. If \code{groot} is already the current database,
+#' \code{code} is evaluated and nothing changes.
+#'
+#' @param groot the root directory of the database to use while \code{code}
+#' runs
+#' @param code the code to evaluate
+#' @return The value of \code{code}.
+#' @seealso \code{\link{gdb.init}}, \code{\link{gwith.vtracks}},
+#' \code{\link{gdataset.load}}
+#' @keywords ~db
+#' @examples
+#' \dontshow{
+#' options(gmax.processes = 2)
+#' }
+#'
+#' gdb.init_examples()
+#' other <- tempfile()
+#' gdb.create_linked(other, parent = .misha$GROOT)
+#' gwith.db(other, gtrack.ls())
+#' gtrack.ls()
+#'
+#' @export gwith.db
+gwith.db <- function(groot, code) {
+    if (missing(groot) || is.null(groot)) {
+        stop("Usage: gwith.db(groot, code)", call. = FALSE)
+    }
+    if (!dir.exists(groot)) {
+        stop(sprintf("Database directory %s does not exist", groot), call. = FALSE)
+    }
+    old_groot <- get0("GROOT", envir = .misha, inherits = FALSE)
+    loaded <- !is.null(old_groot) && !identical(old_groot, "")
+    if (loaded && normalizePath(old_groot, mustWork = FALSE) == normalizePath(groot)) {
+        return(code)
+    }
+    restore <- if (loaded) .gdb.session_restorer() else gdb.unload
+    on.exit(restore(), add = TRUE)
+    gdb.init(groot)
+    code
+}
+
 # The session as it is now (its database, datasets, working directory, virtual tracks), for a
 # function that loads another database to read from it. The returned function puts it back, once;
 # later calls do nothing.
