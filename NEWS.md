@@ -2,6 +2,8 @@
 
 * `gcor()` without an iterator gives each pair of expressions the iterator its own two expressions imply, so pairs of tracks with different bin sizes or formats can be correlated in one call. Calls that worked before return the same values.
 
+* **Behavior fix:** `gextract()` errors when `colnames` repeats a name, or names a column it adds itself (`chrom`, `start`, `end`, `chrom1` ... `end2`, `intervalID`); `colnames = "intervalID"` used to return two columns named `intervalID`.
+
 # misha 5.22.1
 
 ### Behavior fixes

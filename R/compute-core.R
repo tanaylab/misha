@@ -1,3 +1,22 @@
+# Explicit column names must not repeat each other or the names of the columns gextract adds
+# (the coordinates, the joined intervals' coordinates, intervalID): the result would have two
+# columns of one name, and `$` would return the first.
+.gextract_check_colnames <- function(colnames) {
+    if (is.null(colnames)) {
+        return(invisible())
+    }
+    reserved <- c("chrom", "start", "end", "chrom1", "start1", "end1", "chrom2", "start2", "end2", "intervalID")
+    bad <- intersect(colnames, reserved)
+    if (length(bad)) {
+        stop(sprintf("gextract cannot have a value column named \"%s\": it is the name of a column gextract adds (the coordinates or intervalID)", bad[1]), call. = FALSE)
+    }
+    dup <- colnames[duplicated(colnames)]
+    if (length(dup)) {
+        stop(sprintf("colnames would give two columns named \"%s\"", dup[1]), call. = FALSE)
+    }
+    invisible()
+}
+
 #' Returns evaluated track expression
 #'
 #' Returns the result of track expressions evaluation for each of the iterator
@@ -47,7 +66,9 @@
 #' @param ... track expression
 #' @param intervals genomic scope for which the function is applied
 #' @param colnames sets the columns names in the returned value. If 'NULL'
-#' names are set to track expression.
+#' names are set to track expression. The names must differ from each other
+#' and from the columns gextract adds ('chrom', 'start', 'end', 'chrom1', ...,
+#' 'end2', 'intervalID').
 #' @param iterator track expression iterator. If 'NULL' iterator is determined
 #' implicitly based on track expressions.
 #' @param band track expression band. If 'NULL' no band is used.
@@ -99,6 +120,7 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
         stop("Usage: gextract([expr]+, intervals, colnames = NULL, iterator = NULL, band = NULL, file = NULL, intervals.set.out = NULL, intervals_join = 'id')", call. = FALSE)
     }
     intervals_join <- match.arg(intervals_join)
+    .gextract_check_colnames(colnames)
     if (identical(intervals_join, "intervals")) {
         if (!is.null(file)) {
             stop("intervals_join='intervals' cannot be combined with 'file'; extract to memory and write the joined result yourself.", call. = FALSE)
