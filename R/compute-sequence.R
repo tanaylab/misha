@@ -196,6 +196,11 @@
 #' @param pad if TRUE, the part of an interval outside its chromosome is
 #' returned as "N" (see Details). If FALSE (the default), an interval that runs
 #' past a chromosome end is an error.
+#' @param mask optional intervals of the genome (a data frame with 'chrom',
+#' 'start' and 'end' columns) whose bases are returned as "N", for example
+#' held-out regions a model must not see. On a strand -1 row the masked bases
+#' are the same genome positions, reverse complemented with the rest.
+#' Chromosome names are resolved as elsewhere ("1" for "chr1").
 #' @return An array of character strings representing DNA sequence.
 #' @seealso \code{\link{gextract}}
 #' @keywords ~extract ~DNA ~sequence
@@ -217,22 +222,110 @@
 #' nchar(seqs)
 #' seqs[2]
 #'
+#' # The bases of a held-out region come back as N
+#' gseq.extract(gintervals(1, 10000, 10020), mask = gintervals(1, 10005, 10010))
+#'
 #' @export gseq.extract
-gseq.extract <- function(intervals = NULL, pad = FALSE) {
+gseq.extract <- function(intervals = NULL, pad = FALSE, mask = NULL) {
     if (is.null(intervals)) {
-        stop("Usage: gseq.extract(intervals, pad = FALSE)", call. = FALSE)
+        stop("Usage: gseq.extract(intervals, pad = FALSE, mask = NULL)", call. = FALSE)
     }
     if (!is.logical(pad) || length(pad) != 1 || is.na(pad)) {
         stop("pad must be TRUE or FALSE", call. = FALSE)
     }
     .gcheckroot()
+    if (!is.null(mask)) {
+        .gseq_check_mask(mask)
+    }
 
     intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
 
-    if (pad) {
-        return(.gseq_extract_padded(intervals))
+    res <- if (pad) .gseq_extract_padded(intervals) else .gcall("gseqread", intervals, .misha_env())
+    if (!is.null(mask) && length(res)) {
+        if (is.character(intervals)) {
+            intervals <- gintervals.load(intervals)
+        }
+        res <- .gseq_mask_seqs(intervals, res, mask)
     }
-    .gcall("gseqread", intervals, .misha_env())
+    res
+}
+
+# The sequences `seqs` of the rows of `intervals` with their bases inside `mask` replaced by N
+.gseq_mask_seqs <- function(intervals, seqs, mask) {
+    spans <- .gseq_mask_spans(
+        as.character(intervals$chrom), intervals$start, intervals$end, nchar(seqs),
+        .gonehot_minus(intervals$strand, nrow(intervals)), mask
+    )
+    for (i in seq_len(nrow(spans))) {
+        r <- spans$row[i]
+        substr(seqs[r], spans$from[i], spans$to[i]) <- strrep("N", spans$to[i] - spans$from[i] + 1)
+    }
+    seqs
+}
+
+.gseq_check_mask <- function(mask) {
+    if (!is.data.frame(mask) || !all(c("chrom", "start", "end") %in% names(mask))) {
+        stop("mask must be a data frame of intervals (chrom, start, end)", call. = FALSE)
+    }
+}
+
+# The characters of sequences that `mask` covers: a data frame of row (of the sequences), from and to
+# (1-based, inclusive). Sequence r has len[r] characters; character k (0-based) is genome position
+# start[r] + k, or end[r] - 1 - k on a strand -1 row, whose sequence is reverse complemented.
+.gseq_mask_spans <- function(chrom, start, end, len, minus, mask) {
+    none <- data.frame(row = integer(0), from = numeric(0), to = numeric(0))
+    .gseq_check_mask(mask)
+    if (!nrow(mask) || !length(chrom)) {
+        return(none)
+    }
+    canonical <- function(x, what) {
+        x <- as.character(x)
+        u <- unique(x)
+        names <- vapply(u, function(c) {
+            tryCatch(as.character(.gchroms(c)), error = function(e) {
+                stop(sprintf("%s on a chromosome that is not in the genome: %s", what, c), call. = FALSE)
+            })
+        }, character(1))
+        unname(names[match(x, u)])
+    }
+    mchrom <- canonical(mask$chrom, "mask intervals")
+    rchrom <- canonical(chrom, "intervals")
+    mstart <- as.numeric(mask$start)
+    mend <- as.numeric(mask$end)
+    lo <- ifelse(minus, end - len, start) # the genome positions [lo, hi) of each sequence
+    hi <- lo + len
+    out <- list()
+    for (ch in intersect(unique(rchrom), unique(mchrom))) {
+        sel <- which(mchrom == ch & mend > mstart)
+        if (!length(sel)) {
+            next
+        }
+        # the union of the mask intervals, sorted and disjoint
+        o <- order(mstart[sel])
+        s <- mstart[sel][o]
+        e <- cummax(mend[sel][o])
+        brk <- c(TRUE, s[-1] > e[-length(e)])
+        s <- s[brk]
+        e <- e[c(brk[-1], TRUE)]
+        rows <- which(rchrom == ch & len > 0)
+        # the first union interval ending after lo and the last one starting before hi
+        first <- findInterval(lo[rows], e) + 1
+        last <- findInterval(hi[rows] - 1, s)
+        n <- pmax(last - first + 1, 0)
+        if (!sum(n)) {
+            next
+        }
+        r <- rep(rows, n)
+        j <- sequence(n, first)
+        a <- pmax(s[j], lo[r])
+        b <- pmin(e[j], hi[r])
+        from <- ifelse(minus[r], end[r] - b, a - start[r])
+        out[[length(out) + 1]] <- data.frame(row = r, from = from + 1, to = from + (b - a))
+    }
+    if (!length(out)) {
+        return(none)
+    }
+    do.call(rbind, out)
 }
 
 # gseq.extract(pad = TRUE). The rows that run past a chromosome end are clipped to the

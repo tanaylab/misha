@@ -4,7 +4,7 @@
 \alias{gseq.extract}
 \title{Returns DNA sequences}
 \usage{
-gseq.extract(intervals = NULL, pad = FALSE)
+gseq.extract(intervals = NULL, pad = FALSE, mask = NULL)
 }
 \arguments{
 \item{intervals}{intervals for which DNA sequence is returned}
@@ -12,6 +12,12 @@ gseq.extract(intervals = NULL, pad = FALSE)
 \item{pad}{if TRUE, the part of an interval outside its chromosome is
 returned as "N" (see Details). If FALSE (the default), an interval that runs
 past a chromosome end is an error.}
+
+\item{mask}{optional intervals of the genome (a data frame with 'chrom',
+'start' and 'end' columns) whose bases are returned as "N", for example
+held-out regions a model must not see. On a strand -1 row the masked bases
+are the same genome positions, reverse complemented with the rest.
+Chromosome names are resolved as elsewhere ("1" for "chr1").}
 }
 \value{
 An array of character strings representing DNA sequence.
@@ -79,6 +85,9 @@ windows <- data.frame(chrom = "chr1", start = centers - w / 2, end = centers + w
 seqs <- gseq.extract(windows, pad = TRUE)
 nchar(seqs)
 seqs[2]
+
+# The bases of a held-out region come back as N
+gseq.extract(gintervals(1, 10000, 10020), mask = gintervals(1, 10005, 10010))
 
 }
 \seealso{

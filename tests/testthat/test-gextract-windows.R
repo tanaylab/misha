@@ -252,3 +252,92 @@ test_that("gseq.onehot leaves the lifetime counters balanced, on errors too", {
     expect_error(.gcall("C_gseq_onehot", "chrNope", 0, 10, FALSE, FALSE, 0L, .misha_env()), "does not exist")
     expect_identical(.glifetime_counters(), c(ref_count = 0L, protect_count = 0L))
 })
+
+# The sequences with N at every genome position inside an interval of mask (a loop)
+masked_ref <- function(iv, seqs, mask) {
+    all <- as.character(gintervals.all()$chrom)
+    canon <- all[match(sub("^chr", "", as.character(mask$chrom)), sub("^chr", "", all))]
+    minus <- if (is.null(iv$strand)) rep(FALSE, nrow(iv)) else iv$strand %in% c(-1, "-")
+    vapply(seq_len(nrow(iv)), function(i) {
+        chars <- strsplit(seqs[i], "")[[1]]
+        for (k in seq_along(chars)) {
+            p <- if (minus[i]) iv$end[i] - k else iv$start[i] + k - 1
+            if (any(canon == as.character(iv$chrom[i]) & mask$start <= p & p < mask$end)) {
+                chars[k] <- "N"
+            }
+        }
+        paste(chars, collapse = "")
+    }, character(1))
+}
+
+mask_test_data <- function() {
+    iv <- windows_iv(num = 24, width = 120, seed = 60427)
+    iv$strand <- ifelse(seq_len(24) %% 2 == 0, -1, 1)
+    set.seed(60427)
+    # around the windows: nested, overlapping, unsorted, named by alias ("1" for "chr1")
+    pick <- sample(24, 30, replace = TRUE)
+    a <- iv$start[pick] + sample(-20:119, 30, replace = TRUE)
+    mask <- data.frame(chrom = iv$chrom[pick], start = a, end = a + sample(1:39, 30, replace = TRUE))
+    third <- seq(1, 30, by = 3)
+    mask$chrom[third] <- sub("^chr", "", mask$chrom[third])
+    list(iv = iv, mask = mask)
+}
+
+test_that("gseq.onehot and gseq.extract mask bases as N", {
+    d <- mask_test_data()
+    iv <- d$iv
+    mask <- d$mask
+    want <- masked_ref(iv, gseq.extract(iv), mask)
+    expect_false(identical(want, gseq.extract(iv)))
+    expect_gt(sum(nchar(gsub("[^N]", "", want))), 100)
+    expect_identical(gseq.extract(iv, mask = mask), want)
+    expect_identical(gseq.onehot(iv, mask = mask, dtype = "double"), .gonehot_dimnames(onehot_ref(want) + 0))
+    expect_identical(gseq.onehot(iv, mask = mask, dtype = "integer"), .gonehot_dimnames(onehot_ref(want)))
+    expect_identical(gseq.onehot(iv, mask = mask), .gonehot_dimnames(array(as.raw(onehot_ref(want)), dim = c(24L, 4L, 120L))))
+
+    # past the chromosome ends with pad
+    shift <- min(iv$start) + 30
+    ivp <- transform(iv, start = start - shift, end = end - shift)
+    maskp <- transform(mask, start = start - shift, end = end - shift)
+    want <- masked_ref(ivp, gseq.extract(ivp, pad = TRUE), maskp)
+    expect_identical(gseq.extract(ivp, pad = TRUE, mask = maskp), want)
+    expect_identical(gseq.onehot(ivp, pad = TRUE, mask = maskp, dtype = "integer"), .gonehot_dimnames(onehot_ref(want)))
+
+    # an empty mask changes nothing
+    expect_identical(gseq.extract(iv, mask = mask[0, ]), gseq.extract(iv))
+    expect_error(gseq.extract(iv, mask = transform(mask, chrom = "chr9")), "not in the genome")
+    expect_error(gseq.onehot("ACGT", mask = mask), "intervals of the genome")
+    expect_error(gseq.onehot(iv, mask = c(1, 2)), "data frame of intervals")
+    expect_error(gseq.extract(iv, mask = c(1, 2)), "data frame of intervals")
+})
+
+test_that("mask on a strand -1 row masks the same genome positions before the reverse complement", {
+    iv <- data.frame(chrom = c("chr1", "chr1"), start = 10000, end = 10020, strand = c(1, -1))
+    mask <- data.frame(chrom = "chr1", start = 10002, end = 10005)
+    s <- gseq.extract(iv, mask = mask)
+    expect_identical(substr(s[1], 3, 5), "NNN")
+    expect_identical(substr(s[2], 16, 18), "NNN")
+    expect_identical(s[2], revcomp_str(s[1]))
+    # strand labels as gseq.extract reads them
+    expect_identical(gseq.extract(transform(iv, strand = c("+", "-")), mask = mask), s)
+    x <- gseq.onehot(iv, mask = mask, dtype = "integer")
+    expect_true(all(x[1, , 3:5] == 0) && all(x[2, , 16:18] == 0))
+    expect_identical(unname(x[2, , ]), unname(x[1, 4:1, 20:1]))
+})
+
+test_that("mask chromosome names are resolved as elsewhere", {
+    iv <- gintervals(c(1, 2), 5000, 5050)
+    for (name in c("chr1", "1")) {
+        s <- gseq.extract(iv, mask = data.frame(chrom = name, start = 5010, end = 5020))
+        expect_identical(substr(s[1], 11, 20), strrep("N", 10))
+        expect_identical(s[2], gseq.extract(iv)[2])
+    }
+    # a mask outside the windows
+    expect_identical(gseq.extract(iv, mask = gintervals(1, 0, 10)), gseq.extract(iv))
+    # intervals given as the name of an interval set
+    gintervals.save("mask_test_set", iv)
+    withr::defer(gintervals.rm("mask_test_set", force = TRUE))
+    m <- gintervals(1, 5010, 5020)
+    expect_identical(gseq.extract("mask_test_set", mask = m), gseq.extract(iv, mask = m))
+    expect_identical(gseq.onehot("mask_test_set", mask = m), gseq.onehot(iv, mask = m))
+})
