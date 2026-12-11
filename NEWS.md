@@ -2,6 +2,8 @@
 
 ### Features
 
+* `gdb.subset()` writes a self-contained database with chosen tracks (names or shell patterns), interval sets and chromosomes, with their sequence, to copy to a machine that cannot see the source. With `chroms`, Dense, Sparse and Array tracks are cut to the kept chromosomes.
+
 * `gwith.vtracks()` evaluates code and then undoes the virtual tracks it created, changed or removed; `gwith.db()` evaluates code with another database as the current one and then restores the session. Both restore also when the code fails.
 
 * `gdb.install_gc_track()` creates the `seq.G_or_C` track (1 at every G or C base) from a database's sequence; `gdb.build_genome(gc_track = TRUE)` creates it after the build.

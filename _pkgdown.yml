@@ -224,6 +224,7 @@ reference:
       - gdb.mark_cache_dirty
       - gdb.reload
       - gdb.set_readonly_attrs
+      - gdb.subset
       - gdb.unload
       - gwith.db
       - gdb.convert_to_indexed
