@@ -1,3 +1,19 @@
+# misha 5.23.0
+
+### Features
+
+* `gtrack.writer()` creates Dense tracks one chromosome at a time, for values computed per chromosome (such as model predictions with one column per output). The tracks appear together when the writer is closed; `overwrite = TRUE` keeps the old tracks if the write fails.
+
+* `gtrack.array.create()` creates an Array track from intervals and a matrix of values.
+
+* `gtrack.import()` gains `func`, the per-bin aggregation of `gtrack.create_dense()`, for Dense tracks from BED, WIG, bedGraph, bigWig and tab-delimited files (`func = "coverage"` on a BED file gives a pileup track).
+
+* `gtrack.export_bedgraph()` gains `header`; `header = FALSE` leaves out the `track type=bedGraph` line.
+
+* `gintervals.covered_bp()` gains `src`, to count only the bases inside another set of intervals.
+
+* `gtrack.2d.get_insu_doms()`, `gtrack.2d.get_insu_borders()` and `gintervals.is_indexed()` are exported.
+
 # misha 5.22.1
 
 ### Behavior fixes
