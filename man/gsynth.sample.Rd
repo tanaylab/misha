@@ -91,10 +91,15 @@ the C++ hot path).}
 \item{allow_parallel}{Whether several chunks (see \code{max_chunk_size})
 are sampled in parallel processes. When \code{FALSE} they are sampled
 one after the other in this process. The sequences are the same
-either way. With \code{options(gmultitasking = FALSE)} the chunks are
-always sampled one after the other in this process.}
+either way. The processes share \code{num_cores}: each extracts its
+chunks with \code{gmax.processes} set to \code{num_cores} divided by
+the number of processes (at most \code{gmax.processes}), and with
+multitasking off when that is 1. With
+\code{options(gmultitasking = FALSE)} the chunks are always sampled
+one after the other in this process.}
 
-\item{num_cores}{The most chunks sampled at once. Defaults to
+\item{num_cores}{The most processes that sample chunks at once (and the
+most chunks sampled at once). Defaults to
 \code{getOption("gmax.processes")}. It does not change the sequences.}
 
 \item{max_chunk_size}{The most bases a chunk holds. The intervals, in

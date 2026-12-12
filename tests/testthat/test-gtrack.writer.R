@@ -407,6 +407,74 @@ test_that("a writer whose directory was removed fails to close and can be aborte
     expect_error(w$close(), "no longer exists")
     expect_equal(gdir.cwd(), file.path(db, "tracks"))
     expect_false(gtrack.exists("gone.lost"))
-    expect_true(w$abort())
+    expect_warning(expect_true(w$abort()), "Could not remove the staging directory .*gone/\\.lost\\.track\\.tmp\\..*no longer exists")
     expect_equal(hidden_files(db), character(0))
+})
+
+test_that("a writer whose directory was renamed warns that abort could not remove its staging", {
+    db <- local_two_chrom_db()
+    gdir.create("old")
+    gdir.cd("old")
+    w <- gtrack.writer("moved", binsize = 10)
+    w$write("chr1", 0, 10, 1)
+    gdir.cd("..")
+    expect_true(file.rename(file.path(db, "tracks", "old"), file.path(db, "tracks", "new")))
+    expect_error(w$close(), "no longer exists")
+    staging <- list.files(file.path(db, "tracks", "new"), all.files = TRUE, no.. = TRUE)
+    expect_length(staging, 1)
+    expect_warning(
+        expect_true(w$abort()),
+        sprintf("Could not remove the staging directory %s", file.path(db, "tracks", "old", staging)),
+        fixed = TRUE
+    )
+    # the staging left under the new name is not a track
+    gdb.reload()
+    expect_false(any(grepl("moved", gtrack.ls())))
+    expect_false(any(grepl("^new", gtrack.ls())))
+})
+
+test_that("a writer works only in the process that created it", {
+    skip_on_os("windows")
+    db <- local_two_chrom_db()
+    w <- gtrack.writer("forked", binsize = 10)
+    msg <- sprintf("^This writer was created in another process \\(pid %d\\): write from the process that created it$", Sys.getpid())
+    res <- parallel::mclapply(1:2, function(i) {
+        c(
+            write = tryCatch(w$write(c("chr1", "chr2")[i], 0, 10, 3), error = conditionMessage),
+            close = tryCatch(w$close(), error = conditionMessage),
+            abort = tryCatch(w$abort(), error = conditionMessage)
+        )
+    }, mc.cores = 2)
+    for (r in res) {
+        expect_match(r, msg)
+    }
+    # nothing the children did reached the staging; the writer is still usable here
+    w$write("chr1", 0, 10, 3)
+    w$close()
+    expect_equal(track_values("forked", "chr1", 10)[1:2], c(3, NaN))
+    expect_true(all(is.nan(track_values("forked", "chr2", 10))))
+})
+
+test_that("a forked process that drops its copy of a writer leaves the staging alone", {
+    skip_on_os("windows")
+    db <- local_two_chrom_db()
+    w <- gtrack.writer("kept", binsize = 10)
+    w$write("chr1", 0, 10, 5)
+    staging <- hidden_files(db)
+    expect_length(staging, 1)
+    env <- environment()
+    # the child loses its last reference to the writer and garbage collects it: the finalizer runs there
+    job <- parallel::mcparallel({
+        rm("w", envir = env)
+        gc()
+        gc()
+        TRUE
+    })
+    expect_identical(parallel::mccollect(job)[[1]], TRUE)
+    # a child that ends with the writer
+    job <- parallel::mcparallel(TRUE)
+    expect_identical(parallel::mccollect(job)[[1]], TRUE)
+    expect_identical(hidden_files(db), staging)
+    w$close()
+    expect_equal(track_values("kept", "chr1", 10)[1], 5)
 })

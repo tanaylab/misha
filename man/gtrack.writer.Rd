@@ -72,7 +72,15 @@ writer can be closed once its database is set again.
 The track names are relative to the directory (\code{\link{gdir.cd}}) the
 writer was created in, whatever the working directory is when \code{write},
 \code{close} or \code{abort} run. If that directory is removed, only
-\code{abort} works.
+\code{abort} works; if it was renamed, \code{abort} cannot find the
+hidden directory the tracks are written into (see below) and warns, naming
+it.
+
+\code{write}, \code{close} and \code{abort} work only in the process that
+created the writer: called from another process, such as a process forked
+by \code{parallel::mclapply}, they stop with an error, since what that
+process writes would be lost. A forked process that ends, or garbage
+collects its copy of the writer, leaves what was written as it is.
 
 The data files of a track are those \code{\link{gtrack.create_dense}} writes
 for the same intervals and values. The attributes are those

@@ -428,8 +428,15 @@ test_that("chunked gsynth.sample checks the output path before sampling", {
     expect_identical(list.files(dir, recursive = TRUE, all.files = TRUE), character(0))
 })
 
-test_that("chunk workers run with multitasking off, and no workers are forked without multitasking", {
+test_that("chunk workers share num_cores, and no workers are forked without multitasking", {
     gdb.init_examples()
+    withr::local_options(gmax.processes = 8)
+    # num_cores divided among the workers, at most gmax.processes, at least 1
+    expect_identical(.gsynth_worker_processes(8, 2), 4L)
+    expect_identical(.gsynth_worker_processes(7, 2), 3L)
+    expect_identical(.gsynth_worker_processes(3, 3), 1L)
+    expect_identical(.gsynth_worker_processes(32, 2), 8L)
+    expect_identical(.gsynth_worker_processes(NULL, 2), 4L)
     d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
     sc <- gintervals(c(1, 1, 2), c(0, 20000, 0), c(10000, 30000, 10000))
     model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2))
@@ -437,19 +444,29 @@ test_that("chunk workers run with multitasking off, and no workers are forked wi
     ref_model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2, max_chunk_size = 10000, allow_parallel = FALSE))
     parent <- Sys.getpid()
     real <- .gsynth_extract_bins
-    local_mocked_bindings(.gsynth_extract_bins = function(...) {
-        if (Sys.getpid() != parent && !identical(getOption("gmultitasking"), FALSE)) {
-            stop("multitasking is on in a worker", call. = FALSE)
-        }
-        real(...)
-    })
-    run <- function() {
+    run_checking_workers <- function(num_cores, processes, multitasking) {
+        local_mocked_bindings(
+            .gsynth_extract_bins = function(...) {
+                if (Sys.getpid() != parent &&
+                    !(identical(as.integer(getOption("gmax.processes")), processes) && identical(getOption("gmultitasking"), multitasking))) {
+                    stop(sprintf("gmax.processes %s, gmultitasking %s in a worker", getOption("gmax.processes"), getOption("gmultitasking")), call. = FALSE)
+                }
+                real(...)
+            }
+        )
+        run(num_cores)
+    }
+    run <- function(num_cores) {
         list(
-            quiet(gsynth.sample(model, intervals = sc, output_format = "vector", seed = 60427, max_chunk_size = 10000, num_cores = 3)),
-            quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2, max_chunk_size = 10000, num_cores = 3))
+            quiet(gsynth.sample(model, intervals = sc, output_format = "vector", seed = 60427, max_chunk_size = 10000, num_cores = num_cores)),
+            quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2, max_chunk_size = 10000, num_cores = num_cores))
         )
     }
-    expect_identical(run(), list(ref, ref_model))
+    # 3 chunks in 3 workers: 2 processes each out of 6, 1 (multitasking off) out of 3
+    expect_identical(run_checking_workers(6, 2L, TRUE), list(ref, ref_model))
+    expect_identical(run_checking_workers(3, 1L, FALSE), list(ref, ref_model))
+    expect_identical(getOption("gmax.processes"), 8)
+    expect_true(getOption("gmultitasking"))
 
     withr::local_options(gmultitasking = FALSE)
     expect_identical(.gsynth_num_workers(TRUE, 4, 10), 1L)
@@ -457,5 +474,181 @@ test_that("chunk workers run with multitasking off, and no workers are forked wi
         if (Sys.getpid() != parent) stop("a worker was forked", call. = FALSE)
         real(...)
     })
-    expect_identical(run(), list(ref, ref_model))
+    expect_identical(run(3), list(ref, ref_model))
+})
+
+test_that("the lowest-numbered failing gsynth.train chunk is reported with and without workers", {
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    sc <- gintervals(c(1, 1, 1, 1, 2), c(0, 2000, 4000, 6000, 0), c(1000, 3000, 5000, 7000, 1000))
+    # chunks 2 and 5 fail; with 2 workers, chunks 1, 3, 5 run in one and 2, 4 in the other
+    local_mocked_bindings(.gsynth_extract_bins = function(exprs, intervals, ...) {
+        if (any(as.character(intervals$chrom) == "chr2" | intervals$start == 2000)) stop("forced failure", call. = FALSE)
+        list(flat = integer(0), chromid = integer(0), start = integer(0), end = integer(0), ivid = integer(0))
+    })
+    for (allow_parallel in c(FALSE, TRUE)) {
+        expect_error(
+            quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2, max_chunk_size = 1000, allow_parallel = allow_parallel, num_cores = 2)),
+            "^Failed to process chunk 2: forced failure$"
+        )
+    }
+})
+
+test_that("an interrupt in a chunk is not reported as a failed chunk, and the chunk files are removed", {
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    sc <- gintervals(c(1, 1, 2), c(0, 20000, 0), c(10000, 30000, 10000))
+    model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2))
+    real <- .gsynth_extract_bins
+    # .gcall turns an interrupt into this error
+    local_mocked_bindings(.gsynth_extract_bins = function(exprs, intervals, ...) {
+        if (any(as.character(intervals$chrom) == "chr2")) stop("Command interrupted!", call. = FALSE)
+        real(exprs, intervals, ...)
+    })
+    fa <- tempfile(fileext = ".fa")
+    withr::defer(unlink(c(fa, paste0(fa, ".fai"))))
+    before <- list.files(tempdir(), pattern = "^gsynth_chunk")
+    expect_error(
+        quiet(gsynth.sample(model, intervals = sc, output_path = fa, output_format = "fasta", max_chunk_size = 10000, allow_parallel = FALSE)),
+        "^Command interrupted!$"
+    )
+    expect_identical(list.files(tempdir(), pattern = "^gsynth_chunk"), before)
+    expect_false(file.exists(fa))
+    # the state right after the chunk seeds are drawn
+    set.seed(1)
+    sample.int(.Machine$integer.max, 3)
+    after_seeds <- .Random.seed
+    set.seed(1)
+    expect_error(
+        quiet(gsynth.sample(model, intervals = sc, output_format = "vector", max_chunk_size = 10000, allow_parallel = FALSE)),
+        "^Command interrupted!$"
+    )
+    expect_identical(.Random.seed, after_seeds)
+    expect_error(
+        quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2, max_chunk_size = 10000, allow_parallel = FALSE)),
+        "^Command interrupted!$"
+    )
+})
+
+test_that("checking the output path of chunked gsynth.sample leaves what exists as it is", {
+    skip_on_os("windows")
+    dir <- withr::local_tempdir()
+    old <- file.path(dir, "old.fa")
+    writeLines("old", old)
+    Sys.chmod(old, "0600")
+    Sys.setFileTime(old, as.POSIXct("2020-01-01 00:00:00", tz = "UTC"))
+    info <- file.info(old)[, c("size", "mode", "mtime")]
+    .gsynth_check_output_path(old)
+    expect_identical(file.info(old)[, c("size", "mode", "mtime")], info)
+    expect_identical(readLines(old), "old")
+    # a symbolic link to a file stays a link to the file as it was
+    link <- file.path(dir, "link.fa")
+    file.symlink(old, link)
+    .gsynth_check_output_path(link)
+    expect_identical(Sys.readlink(link), old)
+    expect_identical(file.info(old)[, c("size", "mode", "mtime")], info)
+    # a dangling link stays dangling, its target is not created
+    dangling <- file.path(dir, "dangling.fa")
+    file.symlink(file.path(dir, "target.fa"), dangling)
+    .gsynth_check_output_path(dangling)
+    expect_identical(Sys.readlink(dangling), file.path(dir, "target.fa"))
+    expect_false(file.exists(file.path(dir, "target.fa")))
+    # a new file is not left behind
+    .gsynth_check_output_path(file.path(dir, "new.fa"))
+    expect_setequal(list.files(dir, all.files = TRUE, no.. = TRUE), c("old.fa", "link.fa", "dangling.fa"))
+    # a leading ~ is not expanded, as the sampler does not
+    expect_error(.gsynth_check_output_path("~/gsynth_no_such_dir_60427/x.fa"), "^Failed to open output file: ~/gsynth_no_such_dir_60427/x\\.fa$")
+})
+
+test_that("chunked gsynth.sample writes where one chunk writes", {
+    skip_on_os("windows")
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    sc <- gintervals(c(1, 2), 0, 30000)
+    model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2))
+    dir <- withr::local_tempdir()
+    sample_to <- function(path, format, chunked) {
+        args <- list(model, path, format, intervals = sc, seed = 60427)
+        if (chunked) {
+            args$max_chunk_size <- 10000
+        }
+        tryCatch(
+            {
+                quiet(do.call(gsynth.sample, args))
+                "ok"
+            },
+            error = conditionMessage
+        )
+    }
+    paths <- c("new", "existing", "link", "dangling", "rel/new", "~/gsynth_no_such_dir_60427/x", "/dev/null")
+    for (format in c("fasta", "misha")) {
+        seen <- list()
+        for (chunked in c(FALSE, TRUE)) {
+            sub <- file.path(dir, paste(format, chunked, sep = "_"))
+            dir.create(sub)
+            ref <- file.path(dir, paste(format, chunked, "ref", sep = "_"))
+            expect_identical(sample_to(ref, format, chunked), "ok")
+            withr::with_dir(sub, {
+                writeLines("old", "existing")
+                Sys.chmod("existing", "0600")
+                writeLines("old", "target_of_link")
+                file.symlink(file.path(sub, "target_of_link"), "link")
+                file.symlink(file.path(sub, "dangling_target"), "dangling")
+                dir.create("rel")
+                res <- vapply(paths, sample_to, character(1), format = format, chunked = chunked)
+                files <- sort(list.files(".", recursive = TRUE, all.files = TRUE))
+                links <- vapply(c("link", "dangling"), function(f) basename(Sys.readlink(f)), character(1))
+                regular <- setdiff(files, c("link", "dangling"))
+                modes <- format(file.info(regular)$mode)
+                # every file written holds the output of the reference call (or its index)
+                same <- vapply(regular, function(f) {
+                    r <- if (endsWith(f, ".fai")) paste0(ref, ".fai") else ref
+                    identical(readBin(f, "raw", file.size(f) + 1), readBin(r, "raw", file.size(r)))
+                }, logical(1))
+            })
+            seen[[length(seen) + 1]] <- list(res = res, files = files, links = links, modes = modes, same = same)
+        }
+        expect_identical(seen[[2]], seen[[1]])
+        expect_identical(names(which(seen[[2]]$same)), setdiff(seen[[2]]$files, c("link", "dangling", "rel")))
+    }
+})
+
+test_that("chunked gsynth.sample writes to a FIFO", {
+    skip_on_os("windows")
+    skip_if(Sys.which("mkfifo") == "" || Sys.which("timeout") == "", "mkfifo or timeout not found")
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    # more than a pipe buffer of output, in 6 chunks
+    sc <- gintervals(c(1, 2), 0, c(400000, 200000))
+    model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2))
+    dir <- withr::local_tempdir()
+    for (format in c("fasta", "misha")) {
+        ref <- file.path(dir, paste0("ref_", format))
+        quiet(gsynth.sample(model, ref, format, intervals = sc, seed = 60427, max_chunk_size = 100000))
+        ref_bytes <- readBin(ref, "raw", file.size(ref))
+        # a reader that stops at the first end of file: opening the FIFO twice loses the output or hangs,
+        # depending on timing, hence several tries
+        for (try in 1:4) {
+            fifo <- file.path(dir, sprintf("fifo_%s_%d", format, try))
+            got <- file.path(dir, sprintf("got_%s_%d", format, try))
+            expect_identical(system2("mkfifo", fifo), 0L)
+            # the reader in the background and the sampling in a forked process, both with a time
+            # limit, so that a hang fails the test
+            system2("timeout", c("30", "cat", shQuote(fifo)), stdout = got, wait = FALSE)
+            job <- parallel::mcparallel(quiet(gsynth.sample(model, fifo, format, intervals = sc, seed = 60427, max_chunk_size = 100000)))
+            res <- parallel::mccollect(job, wait = FALSE, timeout = 30)
+            if (is.null(res)) {
+                tools::pskill(job$pid, tools::SIGKILL)
+                parallel::mccollect(job, wait = FALSE)
+            }
+            expect_false(is.null(res))
+            expect_false(inherits(res[[1]], "try-error"))
+            # the reader has written what it read once the writer closed the FIFO
+            for (i in 1:100) {
+                if (file.exists(got) && file.size(got) >= length(ref_bytes)) break
+                Sys.sleep(0.1)
+            }
+            expect_identical(readBin(got, "raw", length(ref_bytes) + 1), ref_bytes)
+        }
+    }
 })

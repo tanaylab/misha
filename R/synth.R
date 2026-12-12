@@ -113,27 +113,61 @@
     .gmax_data_size() * binsize
 }
 
-# The number of processes that run n_chunks chunks: one when multitasking is off
-.gsynth_num_workers <- function(allow_parallel, num_cores, n_chunks) {
-    if (!isTRUE(allow_parallel) || n_chunks <= 1 || !isTRUE(.ggetOption("gmultitasking", TRUE))) {
-        return(1L)
-    }
+# The processes that gsynth.train / gsynth.sample in chunks run at once: num_cores, by default
+# gmax.processes
+.gsynth_process_budget <- function(num_cores) {
     if (is.null(num_cores)) {
         num_cores <- getOption("gmax.processes", 1L)
     }
     if (!is.numeric(num_cores) || length(num_cores) != 1 || is.na(num_cores) || num_cores < 1) {
         stop("num_cores must be a positive integer", call. = FALSE)
     }
-    as.integer(max(1, min(num_cores, n_chunks)))
+    as.integer(num_cores)
+}
+
+# The number of processes that run n_chunks chunks: one when multitasking is off
+.gsynth_num_workers <- function(allow_parallel, num_cores, n_chunks) {
+    if (!isTRUE(allow_parallel) || n_chunks <= 1 || !isTRUE(.ggetOption("gmultitasking", TRUE))) {
+        return(1L)
+    }
+    as.integer(max(1, min(.gsynth_process_budget(num_cores), n_chunks)))
+}
+
+# The gmax.processes of each of n_workers chunk processes: the budget of .gsynth_process_budget
+# shared among them, and at most gmax.processes
+.gsynth_worker_processes <- function(num_cores, n_workers) {
+    share <- floor(.gsynth_process_budget(num_cores) / n_workers)
+    max_processes <- getOption("gmax.processes")
+    if (is.numeric(max_processes) && length(max_processes) == 1 && !is.na(max_processes) && max_processes >= 1) {
+        share <- min(share, max_processes)
+    }
+    as.integer(max(1, share))
+}
+
+# Whether e is the error misha raises for an interrupt (.gcall turns an interrupt into it)
+.gsynth_is_interrupt <- function(e) {
+    identical(conditionMessage(e), "Command interrupted!")
+}
+
+# The error of chunk `chunk` of gsynth.train: it carries the number of the chunk, so that the
+# lowest-numbered failing chunk is reported whichever process ran it
+.gsynth_chunk_error <- function(chunk, why) {
+    structure(
+        class = c("gsynth_chunk_error", "error", "condition"),
+        list(message = sprintf("Failed to process chunk %d: %s", chunk, why), call = NULL, chunk = chunk)
+    )
 }
 
 # fn(item) for each of items, in order: one after the other in this process, or in at most
-# n_workers forked processes, which run with multitasking off so that their extractions do not fork
-# again. An error of item i is reported as chunk i either way. With chunks_of, fn names the chunk
-# of its errors itself, and a process that returned no result is reported by the chunks of its
-# item, chunks_of(i). The random state is the one fn found: a chunk that sets its seed does not move
-# the caller's stream, whether it runs here or in a forked process.
-.gsynth_map_chunks <- function(items, fn, n_workers, chunks_of = NULL) {
+# n_workers forked processes, each with gmax.processes = worker_processes (multitasking off when
+# it is 1), so that their extractions together run at most n_workers * worker_processes
+# processes. An error of item i is reported as chunk i either way; with several failures, the
+# lowest-numbered chunk. With chunks_of, fn names the chunk of its errors itself (an error of class
+# gsynth_chunk_error gives its number), and a process that returned no result is reported by the
+# chunks of its item, chunks_of(i). An interrupt is passed on as it is. The random state is the one
+# fn found: a chunk that sets its seed does not move the caller's stream, whether it runs here or
+# in a forked process.
+.gsynth_map_chunks <- function(items, fn, n_workers, chunks_of = NULL, worker_processes = 1L) {
     had_seed <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
     if (had_seed) {
         seed_state <- get(".Random.seed", envir = globalenv(), inherits = FALSE)
@@ -155,34 +189,68 @@
             if (!is.null(chunks_of)) {
                 return(fn(items[[i]]))
             }
-            tryCatch(fn(items[[i]]), error = function(e) stop(failed(i, conditionMessage(e)), call. = FALSE))
+            tryCatch(fn(items[[i]]), error = function(e) {
+                if (.gsynth_is_interrupt(e)) {
+                    stop(e)
+                }
+                stop(failed(i, conditionMessage(e)), call. = FALSE)
+            })
         }))
     }
     res <- parallel::mclapply(items, function(item) {
-        options(gmultitasking = FALSE)
+        # the options of the forked process, gone with it
+        options(gmax.processes = worker_processes)
+        if (worker_processes <= 1) {
+            options(gmultitasking = FALSE)
+        }
         fn(item)
     }, mc.cores = n_workers, mc.preschedule = FALSE)
+    # every process has finished: report the lowest-numbered failing chunk
+    first_chunk <- Inf
+    first_error <- NULL
     for (i in seq_along(res)) {
         if (inherits(res[[i]], "try-error")) {
-            why <- conditionMessage(attr(res[[i]], "condition"))
-            stop(if (is.null(chunks_of)) failed(i, why) else why, call. = FALSE)
+            cond <- attr(res[[i]], "condition")
+            chunk <- if (inherits(cond, "gsynth_chunk_error")) cond$chunk else if (is.null(chunks_of)) i else min(chunks_of(i))
+            why <- if (is.null(chunks_of)) failed(i, conditionMessage(cond)) else conditionMessage(cond)
+        } else if (is.null(res[[i]])) {
+            chunk <- if (is.null(chunks_of)) i else min(chunks_of(i))
+            why <- failed(i, "the process returned no result")
+        } else {
+            next
         }
-        if (is.null(res[[i]])) {
-            stop(failed(i, "the process returned no result"), call. = FALSE)
+        if (chunk < first_chunk) {
+            first_chunk <- chunk
+            first_error <- why
         }
+    }
+    if (!is.null(first_error)) {
+        stop(first_error, call. = FALSE)
     }
     res
 }
 
-# Stops, with the error of the sampler, unless output_path can be written: an existing file that is
-# writable, or a new file in an existing writable directory (created and removed to find out)
+# output_path as the C++ sampler opens it: R's file functions expand a leading "~" (and file()
+# reads "stdin" as the standard input), which the sampler does not, so a relative path is given
+# as "./path"
+.gsynth_literal_path <- function(output_path) {
+    if (startsWith(output_path, "/")) output_path else file.path(".", output_path)
+}
+
+# Stops, with the error of the sampler, unless output_path can be written: an existing file (a
+# FIFO, a device, or what a symbolic link points to) that is writable, or a new file that can be
+# created. Nothing that existed is changed: an existing file is only checked for write
+# permission, and a new file (for a dangling symbolic link, its target) is created to find out
+# and removed.
 .gsynth_check_output_path <- function(output_path) {
-    ok <- if (file.exists(output_path)) {
-        !dir.exists(output_path) && file.access(output_path, 2) == 0
+    path <- .gsynth_literal_path(output_path)
+    ok <- if (file.exists(path)) {
+        !dir.exists(path) && file.access(path, 2) == 0
     } else {
-        created <- suppressWarnings(file.create(output_path))
+        created <- suppressWarnings(file.create(path))
         if (created) {
-            unlink(output_path)
+            # the file the creation made: the target of a symbolic link, not the link
+            unlink(normalizePath(path, mustWork = FALSE))
         }
         created
     }
@@ -246,9 +314,31 @@
     stats::setNames(lapply(fields, function(f) unlist(lapply(parts, `[[`, f), use.names = FALSE)), fields)
 }
 
-# Writes the chunk files of a gsynth output to output_path one after the other, byte for byte (and
-# for FASTA its .fai index, when every chunk wrote one), and removes them. temp_files: the result of
-# each chunk, the path of its file or a try-error.
+# A connection to path opened for writing with the umask of the C++ sampler (07), so that a new file
+# gets the mode it would get from the sampler; NULL when it cannot be opened
+.gsynth_open_output <- function(path, mode) {
+    old <- Sys.umask("007")
+    on.exit(Sys.umask(old), add = TRUE)
+    suppressWarnings(tryCatch(file(path, mode), error = function(e) NULL))
+}
+
+# Closes a connection that this process wrote, and stops naming path if the last write failed
+.gsynth_close_written <- function(con, path) {
+    why <- ""
+    status <- withCallingHandlers(close(con), warning = function(w) {
+        why <<- conditionMessage(w)
+        invokeRestart("muffleWarning")
+    })
+    if (nzchar(why) || (!is.null(status) && status != 0)) {
+        stop(sprintf("Failed to write %s: %s", path, why), call. = FALSE)
+    }
+    invisible()
+}
+
+# Writes the chunk files of a gsynth output to output_path one after the other, byte for byte, through
+# one connection opened once (a FIFO or a device included; a symbolic link is written through), and
+# for FASTA its .fai index, when every chunk wrote one; removes the chunk files. temp_files: the
+# result of each chunk, the path of its file or a try-error.
 .gsynth_combine_chunk_files <- function(temp_files, output_path, output_format) {
     # Remove the chunk files, and the .fai index the FASTA writer puts next to each, however
     # this ends
@@ -265,12 +355,15 @@
 
     # Combine results in order, byte for byte
     message("Combining results...")
-    if (!file.create(output_path)) {
-        stop(sprintf("Failed to create %s", output_path), call. = FALSE)
+    path <- .gsynth_literal_path(output_path)
+    out <- .gsynth_open_output(path, "wb")
+    if (is.null(out)) {
+        stop(sprintf("Failed to open output file: %s", output_path), call. = FALSE)
     }
+    out_open <- TRUE
+    on.exit(if (out_open) close(out), add = TRUE)
     fai_lines <- character(0)
     has_fai <- output_format == "fasta"
-    unlink(paste0(output_path, ".fai"))
     offset <- 0
     for (temp_file in chunk_files) {
         if (has_fai) {
@@ -285,13 +378,38 @@
                 has_fai <- FALSE
             }
         }
-        if (!file.append(output_path, temp_file)) {
-            stop(sprintf("Failed to append chunk %s to %s", temp_file, output_path), call. = FALSE)
-        }
+        input <- file(temp_file, "rb")
+        tryCatch(
+            repeat {
+                bytes <- readBin(input, "raw", 1048576L)
+                if (!length(bytes)) {
+                    break
+                }
+                # a short write is only a warning of writeBin
+                withCallingHandlers(writeBin(bytes, out), warning = function(w) {
+                    stop(sprintf("Failed to write %s: %s", output_path, conditionMessage(w)), call. = FALSE)
+                })
+            },
+            finally = close(input)
+        )
         offset <- offset + file.size(temp_file)
     }
-    if (has_fai) {
-        writeLines(fai_lines, paste0(output_path, ".fai"))
+    out_open <- FALSE
+    .gsynth_close_written(out, output_path)
+
+    if (output_format == "fasta") {
+        fai_path <- paste0(path, ".fai")
+        if (has_fai) {
+            fai <- .gsynth_open_output(fai_path, "w")
+            if (is.null(fai)) {
+                stop(sprintf("Failed to open .fai file for writing: %s.fai", output_path), call. = FALSE)
+            }
+            writeLines(fai_lines, fai)
+            .gsynth_close_written(fai, paste0(output_path, ".fai"))
+        } else {
+            # an index of an earlier file would not match this one
+            unlink(fai_path)
+        }
     }
 
     invisible(NULL)
@@ -1069,9 +1187,13 @@ gsynth.forbid_kmer <- function(model, pattern, check = TRUE) {
 #' @param allow_parallel Whether several chunks (see \code{max_chunk_size})
 #'        are trained in parallel processes. When \code{FALSE} they are trained
 #'        one after the other in this process. The model is the same either way.
-#'        With \code{options(gmultitasking = FALSE)} the chunks are always
-#'        trained one after the other in this process.
-#' @param num_cores The most chunks trained at once. Defaults to
+#'        The processes share \code{num_cores}: each extracts its chunks with
+#'        \code{gmax.processes} set to \code{num_cores} divided by the number of
+#'        processes (at most \code{gmax.processes}), and with multitasking off
+#'        when that is 1. With \code{options(gmultitasking = FALSE)} the chunks
+#'        are always trained one after the other in this process.
+#' @param num_cores The most processes that train chunks at once (and the
+#'        most chunks trained at once). Defaults to
 #'        \code{getOption("gmax.processes")}.
 #' @param max_chunk_size The most bases a chunk holds. The intervals (after
 #'        overlapping ones are unified) are cut, in order, into chunks of
@@ -1361,7 +1483,12 @@ gsynth.train <- function(...,
             for (ci in group) {
                 res <- tryCatch(
                     train_chunk(intervals[chunks[[ci]], , drop = FALSE], "uniform", NULL),
-                    error = function(e) stop(sprintf("Failed to process chunk %d: %s", ci, conditionMessage(e)), call. = FALSE)
+                    error = function(e) {
+                        if (.gsynth_is_interrupt(e)) {
+                            stop(e)
+                        }
+                        stop(.gsynth_chunk_error(ci, conditionMessage(e)))
+                    }
                 )
                 part <- list(counts = res$model_data$counts, total_masked = res$total_masked, total_n = res$total_n, n_bins = res$n_bins)
                 total <- if (is.null(total)) {
@@ -1376,7 +1503,7 @@ gsynth.train <- function(...,
                 }
             }
             total
-        }, n_workers, chunks_of = function(i) groups[[i]])
+        }, n_workers, chunks_of = function(i) groups[[i]], worker_processes = .gsynth_worker_processes(num_cores, n_workers))
         if (sum(vapply(sums, `[[`, numeric(1), "n_bins")) == 0) {
             stop(no_bins_error, call. = FALSE)
         }
@@ -2038,9 +2165,14 @@ gsynth.convert <- function(input_file, output_file, compress = FALSE) {
 #' @param allow_parallel Whether several chunks (see \code{max_chunk_size})
 #'        are sampled in parallel processes. When \code{FALSE} they are sampled
 #'        one after the other in this process. The sequences are the same
-#'        either way. With \code{options(gmultitasking = FALSE)} the chunks are
-#'        always sampled one after the other in this process.
-#' @param num_cores The most chunks sampled at once. Defaults to
+#'        either way. The processes share \code{num_cores}: each extracts its
+#'        chunks with \code{gmax.processes} set to \code{num_cores} divided by
+#'        the number of processes (at most \code{gmax.processes}), and with
+#'        multitasking off when that is 1. With
+#'        \code{options(gmultitasking = FALSE)} the chunks are always sampled
+#'        one after the other in this process.
+#' @param num_cores The most processes that sample chunks at once (and the
+#'        most chunks sampled at once). Defaults to
 #'        \code{getOption("gmax.processes")}. It does not change the sequences.
 #' @param max_chunk_size The most bases a chunk holds. The intervals, in
 #'        genome order, are cut into chunks of consecutive whole rows of at most
@@ -2449,7 +2581,7 @@ gsynth.sample <- function(model,
                 chunk_paths[ci]
             }
             list(out = out, used = unique(bins$flat), n_bins = length(bins$flat))
-        }, n_workers)
+        }, n_workers, worker_processes = .gsynth_worker_processes(num_cores, n_workers))
         if (sum(vapply(chunk_results, `[[`, numeric(1), "n_bins")) == 0) {
             stop(no_bins_error, call. = FALSE)
         }
