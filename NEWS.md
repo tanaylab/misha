@@ -3,7 +3,7 @@
 ### Features
 
 * `gsetroot()` and `gdb.init()` open a FASTA file with its `.fai` index as a read-only genome without tracks: sequence functions and sequence virtual tracks read it through the index, and creating tracks, interval sets or directories stops with an error. Chromosomes keep the names and the order of the `.fai`. The index is checked when the file is opened, and a read whose index does not match the file is an error.
-* `gseq.extract()` and `gseq.onehot()` gain `mask`: bases inside the given genome intervals come back as N (one-hot: all-zero columns), at the same genome positions on strand -1 rows.
+* `gseq.extract()` and `gseq.onehot()` gain `mask`: bases inside the given genome intervals come back as N (one-hot: all-zero columns), at the same genome positions on strand -1 rows. Mask coordinates that are not whole numbers are rounded down.
 * New `gseq.pwm_sample()` draws sequences from a position weight matrix, each position independently.
 * `gdb.subset()` writes a self-contained database with chosen tracks (names or shell patterns), interval sets and chromosomes, with their sequence, to copy to a machine that cannot see the source. With `chroms`, Dense, Sparse and Array tracks are cut to the kept chromosomes.
 * `gwith.vtracks()` evaluates code and then undoes the virtual tracks it created, changed or removed; `gwith.db()` evaluates code with another database as the current one and then restores the session. Both restore also when the code fails.
@@ -20,10 +20,13 @@
 * `gsynth.train()` and `gsynth.sample()` work on scopes with more iterator bins than `gmax.data.size`: they process the intervals in chunks of whole rows, one after the other or in parallel, set by the new arguments `max_chunk_size`, `allow_parallel` and `num_cores`. A trained model does not depend on the chunks. A sample of several chunks draws each chunk from a seed of its own, drawn from `seed`, so it does not depend on the number of processes; calls that fit in one chunk, which includes every call that worked before, return the same sequences as before.
 * **Behavior fix:** `gsynth.sample()` keeps the CDF that `gsynth.forbid_kmer()` rebuilt for a sparse bin (fewer than `min_obs` k-mers) instead of sampling it uniformly, so the forbidden k-mer no longer appears there. A sparse bin used only as a `cell_merge` target is now sampled uniformly too.
 * `gvtrack.create()` accepts `func = "mean"` for `"avg"` and `func = "std"` for `"stddev"`.
-* `gtrack.writer()`: closing a writer after `gdir.cd()` to another directory creates the tracks it named, with their attributes, in the directory it was created in. A writer whose directory was removed can only be aborted.
-* `gsynth.sample()` in chunks leaves the same random state whatever `allow_parallel` and `num_cores` are, reports a failed chunk by its number either way, and checks the output path before sampling. Chunk workers of `gsynth.train()` and `gsynth.sample()` run with multitasking off, and with `options(gmultitasking = FALSE)` the chunks run one after the other.
+* `gtrack.writer()`: closing a writer after `gdir.cd()` to another directory creates the tracks it named, with their attributes, in the directory it was created in. A writer whose directory was removed can only be aborted. `write`, `close` and `abort` from another process (such as an `mclapply` worker) are errors.
+* `gsynth.sample()` in chunks leaves the same random state whatever `allow_parallel` and `num_cores` are, checks the output path before sampling, and writes its output as one chunk does (through symbolic links, to FIFOs and devices). `gsynth.train()` and `gsynth.sample()` report the lowest-numbered failing chunk with and without workers. Parallel chunk workers share `num_cores` between them, and with `options(gmultitasking = FALSE)` the chunks run one after the other.
 * The blacklist BED of `gdb.install_intervals()` may have a header, track and browser lines and comments; a line that cannot be parsed stops the call before anything is downloaded or installed. `gene_sets = NULL` is refused before any download when the genes set is installed.
-* `gwith.db()` on exit restores the session it found: it reopens the database when its track or interval lists may have changed, and warns about a dataset or working directory that is gone.
+* `gwith.db()` on exit opens the previous database again, so its track and interval lists are those on disk, and warns about a dataset or working directory that is gone.
+* On a FASTA genome, sequence virtual tracks (kmer, pwm, masked and potts families) stop with the same error as `gseq.extract()` when the FASTA cannot be read, instead of returning 0 or NaN.
+* `gsetroot()` on a FASTA refuses chromosome names that are empty or contain whitespace, and reuses the private root of an unchanged FASTA instead of making a new one each call.
+* A blacklist line with a negative start is an error.
 
 # misha 5.22.1
 
