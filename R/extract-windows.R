@@ -96,13 +96,8 @@ gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "doub
     if (!is.null(mask)) {
         spans <- .gseq_mask_spans(chroms, x$start, x$end, rep(w, nrow(x)), minus, mask)
         if (nrow(spans)) {
-            # the masked positions as a row x position matrix, its rows repeated for the 4 bases:
-            # res[row, , pos] of every masked position in the order of res
-            n <- nrow(x)
-            len <- spans$to - spans$from + 1
-            masked <- matrix(FALSE, n, dim(res)[3])
-            masked[cbind(rep(spans$row, len), sequence(len, spans$from))] <- TRUE
-            res[masked[rep(seq_len(n), 4), , drop = FALSE]] <- vector(typeof(res), 1)
+            # res[row, , from:to] set to 0 for every span, in place (.Call, as .gcall would share res)
+            res <- .Call("C_gseq_onehot_zero_spans", res, as.integer(spans$row), as.numeric(spans$from), as.numeric(spans$to))
         }
     }
     .gonehot_dimnames(res)

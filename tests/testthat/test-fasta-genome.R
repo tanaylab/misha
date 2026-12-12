@@ -271,6 +271,26 @@ test_that("gsetroot refuses a FASTA path with a newline or carriage return and k
     expect_length(ls(.gfasta_roots), n_roots)
 })
 
+test_that("mask counts the bytes of a FASTA with non-ASCII bytes, one byte a position", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    seq <- "ACGT\u00e9ACGTACGTACGT\u00fc"
+    fa <- file.path(dir, "u.fa")
+    writeBin(charToRaw(paste0(">c1\n", enc2utf8(seq), "\n")), fa)
+    writeLines("c1\t20\t4\t20\t21", paste0(fa, ".fai"))
+    gsetroot(fa)
+    bytes <- function(s) charToRaw(s)
+    want <- bytes(enc2utf8(seq))
+    for (m in list(c(14, 20), c(4, 6), c(0, 3))) {
+        got <- gseq.extract(gintervals("c1", 0, 20), mask = data.frame(chrom = "c1", start = m[1], end = m[2]))
+        exp <- want
+        exp[(m[1] + 1):m[2]] <- charToRaw("N")
+        expect_identical(bytes(got), exp)
+    }
+    oh <- gseq.onehot(gintervals("c1", 0, 20), mask = data.frame(chrom = "c1", start = 14, end = 20), dtype = "integer")
+    expect_equal(colSums(oh[1, , ]), c(rep(1, 4), 0, 0, rep(1, 8), rep(0, 6)))
+})
+
 test_that("gsetroot checks the FASTA index and keeps the loaded database when it is wrong", {
     local_db_state()
     dir <- withr::local_tempdir()

@@ -251,31 +251,17 @@ gseq.extract <- function(intervals = NULL, pad = FALSE, mask = NULL) {
     res
 }
 
-# The sequences `seqs` of the rows of `intervals` with their bases inside `mask` replaced by N
-.gseq_mask_seqs <- function(intervals, seqs, mask, chunk_size = 2^30) {
+# The sequences `seqs` of the rows of `intervals` with their bases inside `mask` replaced by N. A
+# sequence holds one byte a genome position, so the spans count bytes.
+.gseq_mask_seqs <- function(intervals, seqs, mask) {
     spans <- .gseq_mask_spans(
-        as.character(intervals$chrom), intervals$start, intervals$end, nchar(seqs),
+        as.character(intervals$chrom), intervals$start, intervals$end, nchar(seqs, type = "bytes"),
         .gonehot_minus(intervals$strand, nrow(intervals)), mask
     )
     if (!nrow(spans)) {
         return(seqs)
     }
-    # the sequences with spans are pasted into strings of up to 2 * chunk_size characters (R's limit
-    # is 2^31 - 1), their bytes in the spans set to N in one assignment, and cut back
-    rows <- sort(unique(spans$row))
-    lens <- nchar(seqs[rows])
-    chunk <- cumsum(as.numeric(lens)) %/% chunk_size
-    for (ch in unique(chunk)) {
-        cr <- rows[chunk == ch]
-        clen <- lens[chunk == ch]
-        offs <- cumsum(c(0, clen))[seq_along(cr)]
-        sel <- spans$row %in% cr
-        k <- match(spans$row[sel], cr)
-        bytes <- charToRaw(paste(seqs[cr], collapse = ""))
-        bytes[sequence(spans$to[sel] - spans$from[sel] + 1, offs[k] + spans$from[sel])] <- charToRaw("N")
-        seqs[cr] <- substring(rawToChar(bytes), offs + 1, offs + clen)
-    }
-    seqs
+    .Call("C_gseq_mask_strings", seqs, as.integer(spans$row), as.numeric(spans$from), as.numeric(spans$to))
 }
 
 .gseq_check_mask <- function(mask) {

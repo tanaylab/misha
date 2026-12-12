@@ -325,9 +325,14 @@ test_that("mask: many windows and mask rows, an NA refused, end = Inf to the chr
     seqs <- gseq.extract(iv)
     want <- masked_ref(iv, seqs, mask)
     expect_identical(gseq.extract(iv, mask = mask), want)
-    # cut into several strings
-    expect_identical(.gseq_mask_seqs(iv, seqs, mask, chunk_size = 1000), want)
-    expect_identical(gseq.onehot(iv, mask = mask, dtype = "integer"), .gonehot_dimnames(onehot_ref(want)))
+    # the rows without a masked base are the strings read
+    unmasked <- seqs == want
+    expect_true(any(unmasked))
+    expect_identical(.gseq_mask_seqs(iv, seqs, mask)[unmasked], seqs[unmasked])
+    ref <- .gonehot_dimnames(onehot_ref(want))
+    expect_identical(gseq.onehot(iv, mask = mask, dtype = "integer"), ref)
+    expect_identical(gseq.onehot(iv, mask = mask, dtype = "double"), ref * 1)
+    expect_identical(gseq.onehot(iv, mask = mask), .gonehot_dimnames(array(as.raw(ref), dim(ref))))
 
     for (col in c("start", "end")) {
         bad <- mask
