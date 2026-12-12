@@ -113,27 +113,61 @@
     .gmax_data_size() * binsize
 }
 
-# The number of processes that run n_chunks chunks: one when multitasking is off
-.gsynth_num_workers <- function(allow_parallel, num_cores, n_chunks) {
-    if (!isTRUE(allow_parallel) || n_chunks <= 1 || !isTRUE(.ggetOption("gmultitasking", TRUE))) {
-        return(1L)
-    }
+# The processes that gsynth.train / gsynth.sample in chunks run at once: num_cores, by default
+# gmax.processes
+.gsynth_process_budget <- function(num_cores) {
     if (is.null(num_cores)) {
         num_cores <- getOption("gmax.processes", 1L)
     }
     if (!is.numeric(num_cores) || length(num_cores) != 1 || is.na(num_cores) || num_cores < 1) {
         stop("num_cores must be a positive integer", call. = FALSE)
     }
-    as.integer(max(1, min(num_cores, n_chunks)))
+    as.integer(num_cores)
+}
+
+# The number of processes that run n_chunks chunks: one when multitasking is off
+.gsynth_num_workers <- function(allow_parallel, num_cores, n_chunks) {
+    if (!isTRUE(allow_parallel) || n_chunks <= 1 || !isTRUE(.ggetOption("gmultitasking", TRUE))) {
+        return(1L)
+    }
+    as.integer(max(1, min(.gsynth_process_budget(num_cores), n_chunks)))
+}
+
+# The gmax.processes of each of n_workers chunk processes: the budget of .gsynth_process_budget
+# shared among them, and at most gmax.processes
+.gsynth_worker_processes <- function(num_cores, n_workers) {
+    share <- floor(.gsynth_process_budget(num_cores) / n_workers)
+    max_processes <- getOption("gmax.processes")
+    if (is.numeric(max_processes) && length(max_processes) == 1 && !is.na(max_processes) && max_processes >= 1) {
+        share <- min(share, max_processes)
+    }
+    as.integer(max(1, share))
+}
+
+# Whether e is the error misha raises for an interrupt (.gcall turns an interrupt into it)
+.gsynth_is_interrupt <- function(e) {
+    identical(conditionMessage(e), "Command interrupted!")
+}
+
+# The error of chunk `chunk` of gsynth.train: it carries the number of the chunk, so that the
+# lowest-numbered failing chunk is reported whichever process ran it
+.gsynth_chunk_error <- function(chunk, why) {
+    structure(
+        class = c("gsynth_chunk_error", "error", "condition"),
+        list(message = sprintf("Failed to process chunk %d: %s", chunk, why), call = NULL, chunk = chunk)
+    )
 }
 
 # fn(item) for each of items, in order: one after the other in this process, or in at most
-# n_workers forked processes, which run with multitasking off so that their extractions do not fork
-# again. An error of item i is reported as chunk i either way. With chunks_of, fn names the chunk
-# of its errors itself, and a process that returned no result is reported by the chunks of its
-# item, chunks_of(i). The random state is the one fn found: a chunk that sets its seed does not move
-# the caller's stream, whether it runs here or in a forked process.
-.gsynth_map_chunks <- function(items, fn, n_workers, chunks_of = NULL) {
+# n_workers forked processes, each with gmax.processes = worker_processes (multitasking off when
+# it is 1), so that their extractions together run at most n_workers * worker_processes
+# processes. An error of item i is reported as chunk i either way; with several failures, the
+# lowest-numbered chunk. With chunks_of, fn names the chunk of its errors itself (an error of class
+# gsynth_chunk_error gives its number), and a process that returned no result is reported by the
+# chunks of its item, chunks_of(i). An interrupt is passed on as it is. The random state is the one
+# fn found: a chunk that sets its seed does not move the caller's stream, whether it runs here or
+# in a forked process.
+.gsynth_map_chunks <- function(items, fn, n_workers, chunks_of = NULL, worker_processes = 1L) {
     had_seed <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
     if (had_seed) {
         seed_state <- get(".Random.seed", envir = globalenv(), inherits = FALSE)
@@ -155,21 +189,43 @@
             if (!is.null(chunks_of)) {
                 return(fn(items[[i]]))
             }
-            tryCatch(fn(items[[i]]), error = function(e) stop(failed(i, conditionMessage(e)), call. = FALSE))
+            tryCatch(fn(items[[i]]), error = function(e) {
+                if (.gsynth_is_interrupt(e)) {
+                    stop(e)
+                }
+                stop(failed(i, conditionMessage(e)), call. = FALSE)
+            })
         }))
     }
     res <- parallel::mclapply(items, function(item) {
-        options(gmultitasking = FALSE)
+        # the options of the forked process, gone with it
+        options(gmax.processes = worker_processes)
+        if (worker_processes <= 1) {
+            options(gmultitasking = FALSE)
+        }
         fn(item)
     }, mc.cores = n_workers, mc.preschedule = FALSE)
+    # every process has finished: report the lowest-numbered failing chunk
+    first_chunk <- Inf
+    first_error <- NULL
     for (i in seq_along(res)) {
         if (inherits(res[[i]], "try-error")) {
-            why <- conditionMessage(attr(res[[i]], "condition"))
-            stop(if (is.null(chunks_of)) failed(i, why) else why, call. = FALSE)
+            cond <- attr(res[[i]], "condition")
+            chunk <- if (inherits(cond, "gsynth_chunk_error")) cond$chunk else if (is.null(chunks_of)) i else min(chunks_of(i))
+            why <- if (is.null(chunks_of)) failed(i, conditionMessage(cond)) else conditionMessage(cond)
+        } else if (is.null(res[[i]])) {
+            chunk <- if (is.null(chunks_of)) i else min(chunks_of(i))
+            why <- failed(i, "the process returned no result")
+        } else {
+            next
         }
-        if (is.null(res[[i]])) {
-            stop(failed(i, "the process returned no result"), call. = FALSE)
+        if (chunk < first_chunk) {
+            first_chunk <- chunk
+            first_error <- why
         }
+    }
+    if (!is.null(first_error)) {
+        stop(first_error, call. = FALSE)
     }
     res
 }
@@ -1069,9 +1125,13 @@ gsynth.forbid_kmer <- function(model, pattern, check = TRUE) {
 #' @param allow_parallel Whether several chunks (see \code{max_chunk_size})
 #'        are trained in parallel processes. When \code{FALSE} they are trained
 #'        one after the other in this process. The model is the same either way.
-#'        With \code{options(gmultitasking = FALSE)} the chunks are always
-#'        trained one after the other in this process.
-#' @param num_cores The most chunks trained at once. Defaults to
+#'        The processes share \code{num_cores}: each extracts its chunks with
+#'        \code{gmax.processes} set to \code{num_cores} divided by the number of
+#'        processes (at most \code{gmax.processes}), and with multitasking off
+#'        when that is 1. With \code{options(gmultitasking = FALSE)} the chunks
+#'        are always trained one after the other in this process.
+#' @param num_cores The most processes that train chunks at once (and the
+#'        most chunks trained at once). Defaults to
 #'        \code{getOption("gmax.processes")}.
 #' @param max_chunk_size The most bases a chunk holds. The intervals (after
 #'        overlapping ones are unified) are cut, in order, into chunks of
@@ -1361,7 +1421,12 @@ gsynth.train <- function(...,
             for (ci in group) {
                 res <- tryCatch(
                     train_chunk(intervals[chunks[[ci]], , drop = FALSE], "uniform", NULL),
-                    error = function(e) stop(sprintf("Failed to process chunk %d: %s", ci, conditionMessage(e)), call. = FALSE)
+                    error = function(e) {
+                        if (.gsynth_is_interrupt(e)) {
+                            stop(e)
+                        }
+                        stop(.gsynth_chunk_error(ci, conditionMessage(e)))
+                    }
                 )
                 part <- list(counts = res$model_data$counts, total_masked = res$total_masked, total_n = res$total_n, n_bins = res$n_bins)
                 total <- if (is.null(total)) {
@@ -1376,7 +1441,7 @@ gsynth.train <- function(...,
                 }
             }
             total
-        }, n_workers, chunks_of = function(i) groups[[i]])
+        }, n_workers, chunks_of = function(i) groups[[i]], worker_processes = .gsynth_worker_processes(num_cores, n_workers))
         if (sum(vapply(sums, `[[`, numeric(1), "n_bins")) == 0) {
             stop(no_bins_error, call. = FALSE)
         }
@@ -2038,9 +2103,14 @@ gsynth.convert <- function(input_file, output_file, compress = FALSE) {
 #' @param allow_parallel Whether several chunks (see \code{max_chunk_size})
 #'        are sampled in parallel processes. When \code{FALSE} they are sampled
 #'        one after the other in this process. The sequences are the same
-#'        either way. With \code{options(gmultitasking = FALSE)} the chunks are
-#'        always sampled one after the other in this process.
-#' @param num_cores The most chunks sampled at once. Defaults to
+#'        either way. The processes share \code{num_cores}: each extracts its
+#'        chunks with \code{gmax.processes} set to \code{num_cores} divided by
+#'        the number of processes (at most \code{gmax.processes}), and with
+#'        multitasking off when that is 1. With
+#'        \code{options(gmultitasking = FALSE)} the chunks are always sampled
+#'        one after the other in this process.
+#' @param num_cores The most processes that sample chunks at once (and the
+#'        most chunks sampled at once). Defaults to
 #'        \code{getOption("gmax.processes")}. It does not change the sequences.
 #' @param max_chunk_size The most bases a chunk holds. The intervals, in
 #'        genome order, are cut into chunks of consecutive whole rows of at most
@@ -2449,7 +2519,7 @@ gsynth.sample <- function(model,
                 chunk_paths[ci]
             }
             list(out = out, used = unique(bins$flat), n_bins = length(bins$flat))
-        }, n_workers)
+        }, n_workers, worker_processes = .gsynth_worker_processes(num_cores, n_workers))
         if (sum(vapply(chunk_results, `[[`, numeric(1), "n_bins")) == 0) {
             stop(no_bins_error, call. = FALSE)
         }
