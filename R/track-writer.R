@@ -31,11 +31,26 @@
 #'     leave nothing behind when the code that writes fails.}
 #' }
 #'
+#' \code{write} and \code{close} work only while the database the writer was
+#' created in is the working one: after \code{\link{gsetroot}} to another
+#' database they stop with an error and keep what was written, so that the
+#' writer can be closed once its database is set again.
+#'
+#' The data files of a track are those \code{\link{gtrack.create_dense}} writes
+#' for the same intervals and values. The attributes are those
+#' \code{\link{gtrack.import}} sets (\code{created.by}, \code{created.date},
+#' \code{created.user} and \code{description}) and 'attrs'; unlike
+#' \code{gtrack.create_dense}, the writer does not set the \code{type} and
+#' \code{binsize} attributes (\code{\link{gtrack.info}} reads both from the
+#' track itself).
+#'
 #' The tracks are written into hidden directories next to the tracks they will
 #' become, and renamed into place by \code{close}. A writer that is neither
 #' closed nor aborted leaves them behind until it is garbage collected or the
-#' session ends; \code{\link{gdb.init}} also removes the leftovers of writers
-#' that are gone.
+#' session ends. Directories left by a process that is gone (on the same host)
+#' or older than a day are removed by \code{\link{gdb.init}} when they are in
+#' the top-level tracks directory, and by the next track created in their
+#' directory otherwise.
 #'
 #' With \code{overwrite = TRUE} a track that is replaced is kept under a hidden
 #' name until the new one is in place; if the process is killed at that moment,
@@ -159,6 +174,7 @@ gtrack.writer <- function(tracks = NULL, binsize = NULL, description = "", overw
     sizes <- gintervals.all()
     w <- new.env(parent = emptyenv())
     state <- new.env(parent = emptyenv())
+    state$root <- get("GROOT", envir = .misha)
     state$tracks <- tracks
     state$finals <- finals
     state$staging <- staging
@@ -243,6 +259,18 @@ print.gtrack.writer <- function(x, ...) {
     invisible()
 }
 
+# Stops unless the working database is the one the writer was created in; the writer stays usable
+.gtrack.writer.check_root <- function(state) {
+    root <- if (exists("GROOT", envir = .misha)) get("GROOT", envir = .misha) else NULL
+    if (!identical(root, state$root)) {
+        stop(sprintf(
+            "The writer was created in the database %s, but the working database is %s: call gsetroot(\"%s\") before writing to or closing it",
+            state$root, if (is.null(root)) "not set" else root, state$root
+        ), call. = FALSE)
+    }
+    invisible()
+}
+
 # The attributes of one track: a value that has names is looked up by the track's name
 .gtrack.writer.track_attrs <- function(attrs, track) {
     res <- list()
@@ -266,6 +294,7 @@ print.gtrack.writer <- function(x, ...) {
     if (state$closed) {
         stop("The writer is closed", call. = FALSE)
     }
+    .gtrack.writer.check_root(state)
     if (length(chrom) != 1 || is.na(chrom)) {
         stop("chrom must be one chromosome name", call. = FALSE)
     }
@@ -310,7 +339,6 @@ print.gtrack.writer <- function(x, ...) {
         ), call. = FALSE)
     }
 
-
     size <- state$chrom_sizes[[name]]
     ends <- pmin(ends, size)
     keep <- ends > starts
@@ -348,6 +376,7 @@ print.gtrack.writer <- function(x, ...) {
     if (state$closed) {
         stop("The writer is closed", call. = FALSE)
     }
+    .gtrack.writer.check_root(state)
     .gtrack.writer.check_attrs(attrs)
     all_attrs <- as.list(state$attrs)
     for (name in names(attrs)) {

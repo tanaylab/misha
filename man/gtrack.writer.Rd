@@ -64,11 +64,26 @@ The writer has three functions:
     leave nothing behind when the code that writes fails.}
 }
 
+\code{write} and \code{close} work only while the database the writer was
+created in is the working one: after \code{\link{gsetroot}} to another
+database they stop with an error and keep what was written, so that the
+writer can be closed once its database is set again.
+
+The data files of a track are those \code{\link{gtrack.create_dense}} writes
+for the same intervals and values. The attributes are those
+\code{\link{gtrack.import}} sets (\code{created.by}, \code{created.date},
+\code{created.user} and \code{description}) and 'attrs'; unlike
+\code{gtrack.create_dense}, the writer does not set the \code{type} and
+\code{binsize} attributes (\code{\link{gtrack.info}} reads both from the
+track itself).
+
 The tracks are written into hidden directories next to the tracks they will
 become, and renamed into place by \code{close}. A writer that is neither
 closed nor aborted leaves them behind until it is garbage collected or the
-session ends; \code{\link{gdb.init}} also removes the leftovers of writers
-that are gone.
+session ends. Directories left by a process that is gone (on the same host)
+or older than a day are removed by \code{\link{gdb.init}} when they are in
+the top-level tracks directory, and by the next track created in their
+directory otherwise.
 
 With \code{overwrite = TRUE} a track that is replaced is kept under a hidden
 name until the new one is in place; if the process is killed at that moment,
