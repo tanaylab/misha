@@ -41,6 +41,12 @@
 #' \code{close} or \code{abort} run. If that directory is removed, only
 #' \code{abort} works.
 #'
+#' \code{write}, \code{close} and \code{abort} work only in the process that
+#' created the writer: called from another process, such as a process forked
+#' by \code{parallel::mclapply}, they stop with an error, since what that
+#' process writes would be lost. A forked process that ends, or garbage
+#' collects its copy of the writer, leaves what was written as it is.
+#'
 #' The data files of a track are those \code{\link{gtrack.create_dense}} writes
 #' for the same intervals and values. The attributes are those
 #' \code{\link{gtrack.import}} sets (\code{created.by}, \code{created.date},
@@ -192,6 +198,7 @@ gtrack.writer <- function(tracks = NULL, binsize = NULL, description = "", overw
     state$chrom_sizes <- stats::setNames(as.numeric(sizes$end), as.character(sizes$chrom))
     state$written <- character(0)
     state$closed <- FALSE
+    state$pid <- Sys.getpid()
 
     w$write <- function(chrom, starts, ends, values) {
         .gtrack.writer.write(state, chrom, starts, ends, values)
@@ -202,7 +209,12 @@ gtrack.writer <- function(tracks = NULL, binsize = NULL, description = "", overw
     w$abort <- function() {
         .gtrack.writer.abort(state)
     }
-    reg.finalizer(state, .gtrack.writer.abort, onexit = TRUE)
+    # a forked process that holds a copy of the writer leaves the staging to the process that created it
+    reg.finalizer(state, function(state) {
+        if (identical(Sys.getpid(), state$pid)) {
+            .gtrack.writer.abort(state)
+        }
+    }, onexit = TRUE)
     class(w) <- "gtrack.writer"
     w
 }
@@ -265,6 +277,18 @@ print.gtrack.writer <- function(x, ...) {
     invisible()
 }
 
+# Stops unless this is the process that created the writer: what another (forked) process writes
+# would not be recorded in the writer of this one
+.gtrack.writer.check_pid <- function(state) {
+    if (!identical(Sys.getpid(), state$pid)) {
+        stop(sprintf(
+            "This writer was created in another process (pid %d): write from the process that created it",
+            state$pid
+        ), call. = FALSE)
+    }
+    invisible()
+}
+
 # Stops unless the working database is the one the writer was created in; the writer stays usable
 .gtrack.writer.check_root <- function(state) {
     root <- if (exists("GROOT", envir = .misha)) get("GROOT", envir = .misha) else NULL
@@ -308,6 +332,7 @@ print.gtrack.writer <- function(x, ...) {
 }
 
 .gtrack.writer.write <- function(state, chrom, starts, ends, values) {
+    .gtrack.writer.check_pid(state)
     if (state$closed) {
         stop("The writer is closed", call. = FALSE)
     }
@@ -380,6 +405,7 @@ print.gtrack.writer <- function(x, ...) {
 }
 
 .gtrack.writer.abort <- function(state) {
+    .gtrack.writer.check_pid(state)
     if (state$closed) {
         return(invisible(FALSE))
     }
@@ -391,6 +417,7 @@ print.gtrack.writer <- function(x, ...) {
 }
 
 .gtrack.writer.close <- function(state, attrs = NULL) {
+    .gtrack.writer.check_pid(state)
     if (state$closed) {
         stop("The writer is closed", call. = FALSE)
     }
