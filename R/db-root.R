@@ -487,8 +487,10 @@ gdb.unload <- function() {
 #' database again, so tracks and interval sets that \code{code} created or
 #' removed in it are listed as they are, and restores its working directory,
 #' loaded datasets and virtual tracks. This happens also when \code{code}
-#' fails. If \code{groot} is already the current database, \code{code} is
-#' evaluated and nothing changes.
+#' fails. A dataset that cannot be loaded again, or a working directory that
+#' no longer exists, is left out with a warning (the working directory is then
+#' the database's tracks directory). If \code{groot} is already the current
+#' database, \code{code} is evaluated and nothing changes.
 #'
 #' @param groot the root directory of the database to use while \code{code}
 #' runs, or a FASTA file with its index (as \code{\link{gsetroot}})
