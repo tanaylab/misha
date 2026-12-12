@@ -305,6 +305,10 @@ gintervals.rm <- function(intervals.set = NULL, force = FALSE, db = NULL) {
                 message(sprintf("Failed to delete intervals set %s", intervals.set))
                 return(invisible())
             }
+            # nothing removed, so nothing to record
+            if (!existed) {
+                return(invisible())
+            }
             # Also remove companion .iattr file for small interval sets
             iattr_path <- sub("\\.interv$", ".iattr", fname)
             if (file.exists(iattr_path)) unlink(iattr_path)

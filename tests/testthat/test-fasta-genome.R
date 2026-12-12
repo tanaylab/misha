@@ -328,3 +328,43 @@ test_that("gintervals.import_genes works on a FASTA genome", {
     expect_equal(res$tss$start, 100)
     expect_equal(res$exons$start, c(100, 300))
 })
+
+test_that("functions that write a database refuse a FASTA genome up front", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- write_fasta_with_index(file.path(dir, "g.fa"), list(chr1 = strrep("ACGT", 250), chr2 = strrep("GC", 100)))
+    gsetroot(fa)
+    root <- .misha$GROOT
+    expect_error(gdb.subset(file.path(dir, "sub"), chroms = "chr1", verbose = FALSE), "no tracks directory, so misha cannot write a subset")
+    expect_false(file.exists(file.path(dir, "sub")))
+    expect_silent(gtrack.rm("nope", force = TRUE))
+    expect_silent(gintervals.rm("nope", force = TRUE))
+    expect_silent(expect_false(gdb.mark_cache_dirty()))
+
+    gdb.init_examples()
+    groot <- .misha$GROOT
+    expect_silent(expect_error(gdb.install_gc_track(fa), "no tracks directory, so misha cannot create tracks"))
+    expect_silent(expect_error(gdb.install_gc_track(root), "no tracks directory, so misha cannot create tracks"))
+    expect_equal(.misha$GROOT, groot)
+    expect_error(gdataset.load(fa), "FASTA genome, which cannot be a dataset")
+    expect_error(gdataset.load(root), "FASTA genome, which cannot be a dataset")
+    expect_equal(gdataset.ls(), groot)
+})
+
+test_that("gwith.db accepts a FASTA genome and comes back to it", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- write_fasta_with_index(file.path(dir, "g.fa"), list(chr1 = "ACGTACGTAC"))
+    groot <- .misha$GROOT
+    expect_equal(gwith.db(fa, gseq.extract(gintervals("chr1", 0, 4))), "ACGT")
+    expect_equal(.misha$GROOT, groot)
+    expect_null(.misha$FASTA)
+
+    gsetroot(fa)
+    root <- .misha$GROOT
+    expect_equal(gwith.db(fa, .misha$GROOT), root)
+    gwith.db(groot, expect_null(.misha$FASTA))
+    expect_equal(.misha$GROOT, root)
+    expect_equal(.misha$FASTA, normalizePath(fa))
+    expect_error(gtrack.create("t", "", "1", iterator = 100), "no tracks directory")
+})

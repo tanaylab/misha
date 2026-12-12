@@ -1890,6 +1890,9 @@ gdb.install_gc_track <- function(groot, track = "seq.G_or_C", overwrite = FALSE)
     if (!is.character(track) || length(track) != 1L || !nzchar(track)) {
         stop("`track` must be a single track name.", call. = FALSE)
     }
+    if (file.exists(groot)) {
+        .gcheck_writable("create tracks", fasta = .gdb.fasta_of(groot))
+    }
     gdb.init(groot)
     if (overwrite && gtrack.exists(track)) {
         gtrack.rm(track, force = TRUE)

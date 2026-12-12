@@ -43,12 +43,12 @@ test_that("gwith.vtracks returns the value of the code", {
     expect_null(gvtrack.ls())
 })
 
-make_other_db <- function() {
+make_other_db <- function(format = "indexed") {
     dir <- withr::local_tempdir(.local_envir = parent.frame())
     fasta <- file.path(dir, "g.fa")
     writeLines(c(">c1", strrep("ACGT", 250)), fasta)
     root <- file.path(dir, "db")
-    gdb.create(groot = root, fasta = fasta, format = "indexed")
+    gdb.create(groot = root, fasta = fasta, format = format)
     root
 }
 
@@ -92,4 +92,56 @@ test_that("gwith.db on the current database only evaluates the code", {
     withr::defer(gvtrack.clear())
     gwith.db(.misha$GROOT, gvtrack.create("inside", "dense_track", "avg"))
     expect_equal(gvtrack.ls(), "inside")
+})
+
+test_that("gwith.db lists the tracks and interval sets that the code created or removed in the outer database", {
+    for (format in c("indexed", "per-chromosome")) {
+        a <- make_other_db(format)
+        b <- make_other_db(format)
+        gsetroot(a)
+        gwith.db(b, gwith.db(a, {
+            gtrack.create("newt", "", "1", iterator = 100)
+            gintervals.save("news", gintervals.all())
+        }))
+        expect_true(gtrack.exists("newt"))
+        expect_true(gintervals.exists("news"))
+        expect_equal(unique(gextract("newt", gintervals.all())$newt), 1)
+        gwith.db(b, {
+            gsetroot(a)
+            gtrack.rm("newt", force = TRUE)
+            gintervals.rm("news", force = TRUE)
+        })
+        expect_false(gtrack.exists("newt"))
+        expect_false(gintervals.exists("news"))
+        expect_null(gtrack.ls())
+    }
+})
+
+test_that("gwith.db puts back the working directory, the datasets and the virtual tracks", {
+    a <- make_other_db()
+    b <- make_other_db()
+    ds <- make_other_db()
+    gsetroot(ds)
+    gtrack.create("ds_t", "", "3", iterator = 100)
+    gsetroot(a)
+    gdataset.load(ds)
+    gdir.create("sub")
+    gdir.cd("sub")
+    gtrack.create("sub_t", "", "2", iterator = 100)
+    gvtrack.create("v", "sub_t", "avg")
+    gwd <- .misha$GWD
+    tracks <- gtrack.ls()
+    datasets <- gdataset.ls()
+    expect_true(normalizePath(ds) %in% datasets)
+    gwith.db(b, gtrack.create("b_t", "", "4", iterator = 100))
+    expect_equal(.misha$GROOT, normalizePath(a))
+    expect_equal(.misha$GWD, gwd)
+    expect_equal(gdataset.ls(), datasets)
+    expect_equal(gtrack.ls(), tracks)
+    expect_equal(gvtrack.ls(), "v")
+    expect_equal(gextract("v", gintervals("c1", 0, 100))$v, 2)
+    expect_error(gwith.db(b, stop("boom")), "boom")
+    expect_equal(.misha$GWD, gwd)
+    expect_equal(gdataset.ls(), datasets)
+    expect_equal(gvtrack.ls(), "v")
 })

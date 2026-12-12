@@ -147,8 +147,8 @@
 
 # Stops when the genome is a FASTA file (gsetroot() on a FASTA): it has no tracks directory, so
 # nothing that writes into the database can run. `what` completes "misha cannot ...".
-.gcheck_writable <- function(what = "create tracks") {
-    fasta <- if (exists("FASTA", envir = .misha, inherits = FALSE)) get("FASTA", envir = .misha) else NULL
+# `fasta` is the FASTA of the current genome by default.
+.gcheck_writable <- function(what = "create tracks", fasta = get0("FASTA", envir = .misha, inherits = FALSE)) {
     if (!is.null(fasta)) {
         stop(sprintf(
             "The genome is the FASTA %s, which has no tracks directory, so misha cannot %s; open a database for that (gdb.create() makes one from this FASTA)",
@@ -161,6 +161,18 @@
 # seq/fasta_genome); a database with a genome.fa among its sequence files is not
 .gdb.is_fasta_root <- function(groot) {
     file.exists(file.path(groot, "seq", "fasta_genome"))
+}
+
+# The FASTA file of a genome path: the path itself when it is a file (gsetroot() of a FASTA), the
+# FASTA of a root that gsetroot() made for one, else NULL (a database)
+.gdb.fasta_of <- function(groot) {
+    if (file.exists(groot) && !dir.exists(groot)) {
+        return(normalizePath(groot))
+    }
+    if (.gdb.is_fasta_root(groot)) {
+        return(readLines(file.path(groot, "seq", "fasta_genome"), n = 1, warn = FALSE))
+    }
+    NULL
 }
 
 #' @rdname gdb.init
@@ -383,6 +395,9 @@ gsetroot <- function(groot = NULL, dir = NULL, rescan = FALSE) {
                     .gdir.cd(paste(groot, dir, sep = "/"), rescan)
                 }
             }
+            if (.gdb.is_fasta_root(groot)) {
+                assign("FASTA", .gdb.fasta_of(groot), envir = .misha)
+            }
             success <- TRUE
         },
         finally = {
@@ -464,13 +479,15 @@ gdb.unload <- function() {
 #' Evaluates code with another database as the current one
 #'
 #' Makes \code{groot} the current database (as \code{\link{gdb.init}}),
-#' evaluates \code{code}, and puts the session back as it was: its database,
-#' working directory, loaded datasets and virtual tracks. This happens also
-#' when \code{code} fails. If \code{groot} is already the current database,
-#' \code{code} is evaluated and nothing changes.
+#' evaluates \code{code}, and puts the session back: it opens the previous
+#' database again, so tracks and interval sets that \code{code} created or
+#' removed in it are listed as they are, and restores its working directory,
+#' loaded datasets and virtual tracks. This happens also when \code{code}
+#' fails. If \code{groot} is already the current database, \code{code} is
+#' evaluated and nothing changes.
 #'
 #' @param groot the root directory of the database to use while \code{code}
-#' runs
+#' runs, or a FASTA file with its index (as \code{\link{gsetroot}})
 #' @param code the code to evaluate
 #' @return The value of \code{code}.
 #' @seealso \code{\link{gdb.init}}, \code{\link{gwith.vtracks}},
@@ -492,18 +509,70 @@ gwith.db <- function(groot, code) {
     if (missing(groot) || is.null(groot)) {
         stop("Usage: gwith.db(groot, code)", call. = FALSE)
     }
-    if (!dir.exists(groot)) {
+    if (!file.exists(groot)) {
         stop(sprintf("Database directory %s does not exist", groot), call. = FALSE)
     }
     old_groot <- get0("GROOT", envir = .misha, inherits = FALSE)
     loaded <- !is.null(old_groot) && !identical(old_groot, "")
-    if (loaded && normalizePath(old_groot, mustWork = FALSE) == normalizePath(groot)) {
-        return(code)
+    if (loaded) {
+        # a FASTA genome is current as its file
+        current <- get0("FASTA", envir = .misha, inherits = FALSE)
+        if (is.null(current) || dir.exists(groot)) {
+            current <- old_groot
+        }
+        if (normalizePath(current, mustWork = FALSE) == normalizePath(groot)) {
+            return(code)
+        }
     }
-    restore <- if (loaded) .gdb.session_restorer() else gdb.unload
+    restore <- if (loaded) .gdb.session_reopener() else gdb.unload
     on.exit(restore(), add = TRUE)
     gdb.init(groot)
     code
+}
+
+# The current session (its database, working directory, datasets, virtual tracks), for a function
+# that loads another database for a while. The returned function opens the database again, so its
+# track and interval lists are read as they are then, and puts back the working directory, the
+# datasets and the virtual tracks; once, later calls do nothing. If the database cannot be opened
+# again, the session is put back as it was saved.
+.gdb.session_reopener <- function() {
+    saved <- as.list(.misha, all.names = TRUE)
+    function() {
+        if (is.null(saved)) {
+            return(invisible())
+        }
+        snapshot <- saved
+        saved <<- NULL
+        reopened <- tryCatch(
+            {
+                gsetroot(snapshot$GROOT)
+                for (ds in snapshot$GDATASETS) {
+                    gdataset.load(ds, force = TRUE)
+                }
+                tracks_dir <- file.path(snapshot$GROOT, "tracks")
+                if (!is.null(snapshot$GWD) && normalizePath(snapshot$GWD, mustWork = FALSE) != normalizePath(tracks_dir, mustWork = FALSE)) {
+                    .gdir.cd(snapshot$GWD, FALSE)
+                }
+                TRUE
+            },
+            error = function(e) {
+                warning(sprintf("Cannot open the database %s again (%s); its track and interval lists are those from before", snapshot$GROOT, conditionMessage(e)), call. = FALSE)
+                FALSE
+            }
+        )
+        if (!reopened) {
+            rm(list = ls(.misha, all.names = TRUE), envir = .misha)
+            list2env(snapshot, envir = .misha)
+            .gdb.clear_all_dir_caches()
+            return(invisible())
+        }
+        if (is.null(snapshot$GVTRACKS)) {
+            if (exists("GVTRACKS", envir = .misha, inherits = FALSE)) remove(list = "GVTRACKS", envir = .misha)
+        } else {
+            assign("GVTRACKS", snapshot$GVTRACKS, envir = .misha)
+        }
+        invisible()
+    }
 }
 
 # The session as it is now (its database, datasets, working directory, virtual tracks), for a

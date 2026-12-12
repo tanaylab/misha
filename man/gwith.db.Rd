@@ -8,7 +8,7 @@ gwith.db(groot, code)
 }
 \arguments{
 \item{groot}{the root directory of the database to use while \code{code}
-runs}
+runs, or a FASTA file with its index (as \code{\link{gsetroot}})}
 
 \item{code}{the code to evaluate}
 }
@@ -17,10 +17,12 @@ The value of \code{code}.
 }
 \description{
 Makes \code{groot} the current database (as \code{\link{gdb.init}}),
-evaluates \code{code}, and puts the session back as it was: its database,
-working directory, loaded datasets and virtual tracks. This happens also
-when \code{code} fails. If \code{groot} is already the current database,
-\code{code} is evaluated and nothing changes.
+evaluates \code{code}, and puts the session back: it opens the previous
+database again, so tracks and interval sets that \code{code} created or
+removed in it are listed as they are, and restores its working directory,
+loaded datasets and virtual tracks. This happens also when \code{code}
+fails. If \code{groot} is already the current database, \code{code} is
+evaluated and nothing changes.
 }
 \examples{
 \dontshow{

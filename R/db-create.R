@@ -494,6 +494,7 @@ gdb.subset <- function(path, tracks = NULL, intervals = NULL, chroms = NULL, lin
         stop("Usage: gdb.subset(path, tracks = NULL, intervals = NULL, chroms = NULL, link = FALSE, verbose = TRUE)", call. = FALSE)
     }
     .gcheckroot()
+    .gcheck_writable("write a subset of it")
     groot <- get("GROOT", envir = .misha)
     dest <- normalizePath(path.expand(path), mustWork = FALSE)
     if (file.exists(dest) && (!dir.exists(dest) || length(list.files(dest, all.files = TRUE, no.. = TRUE)))) {
