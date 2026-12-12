@@ -545,9 +545,11 @@ gsummary <- function(expr = NULL, intervals = NULL, iterator = NULL, band = NULL
 #' one iterator, every pair is computed over it in one scan, so a pair whose
 #' two expressions imply no iterator of their own (such as two sequence virtual
 #' tracks) is computed over the iterator the other expressions imply.
-#' Otherwise each pair gets the iterator its own two expressions imply, so
-#' different pairs may use tracks of different bin sizes or formats; a pair
-#' whose two expressions do not imply an iterator then raises an error.
+#' Otherwise, when the expressions are one-dimensional, each pair gets the
+#' iterator its own two expressions imply, so different pairs may use tracks of
+#' different bin sizes or formats; a pair whose two expressions do not imply an
+#' iterator then raises an error. A call with a 2D track, a 2D scope or a band
+#' uses one iterator for all the pairs, as before.
 #' @param band track expression band. If 'NULL' no band is used.
 #' @param method correlation method to use. One of 'pearson' (default),
 #' 'spearman' (approximate, memory-efficient), or 'spearman.exact' (exact,
