@@ -265,10 +265,25 @@ test_that("gsetroot refuses a FASTA path with a newline or carriage return and k
         unlink(c(link, paste0(link, ".fai")))
         file.symlink(fa, link)
         expect_error(gsetroot(link), "contains a newline or carriage return")
+        # the message names the file, not the link
+        expect_error(gsetroot(link), encodeString(normalizePath(fa)), fixed = TRUE)
     }
     expect_equal(.misha$GROOT, groot)
     expect_null(.misha$FASTA)
     expect_length(ls(.gfasta_roots), n_roots)
+
+    # a link with one in its name to a file without one is read, with the index of the file or of the link
+    fa <- write_fasta_with_index(file.path(dir, "plain.fa"), list(chr1 = "ACGTACGT"))
+    for (name in c("l\nk.fa", "l\rk.fa")) {
+        link <- file.path(dir, name)
+        file.symlink(fa, link)
+        gsetroot(link)
+        expect_equal(.misha$FASTA, normalizePath(fa))
+        expect_equal(gseq.extract(gintervals("chr1", 0, 8)), "ACGTACGT")
+        file.copy(paste0(fa, ".fai"), paste0(link, ".fai"))
+        gsetroot(link)
+        expect_equal(gseq.extract(gintervals("chr1", 2, 6)), "GTAC")
+    }
 })
 
 test_that("mask counts the bytes of a FASTA with non-ASCII bytes, one byte a position", {
