@@ -1,0 +1,461 @@
+# gsynth.train and gsynth.sample in chunks of whole rows (max_chunk_size, allow_parallel,
+# num_cores)
+
+# Re-roots into a database of its own; hand this process's overlay back to the next
+# file in the parallel worker (helper-test_db.R).
+restore_groot_on_exit()
+
+quiet <- function(x) suppressWarnings(suppressMessages(x))
+
+# 300 intervals not aligned to the iterator, with overlaps and touching ones
+many_intervals <- function() {
+    iv <- gintervals(
+        c(rep(1, 200), rep(2, 100)),
+        c(seq(0, 398000, 2000), seq(0, 297000, 3000)),
+        c(seq(1500, 399500, 2000), seq(2900, 299900, 3000))
+    )
+    rbind(iv, gintervals(c(1, 1, "X"), c(1000, 9000, 0), c(4000, 9500, 150000)))
+}
+
+local_chunk_vtracks <- function(env = parent.frame()) {
+    gvtrack.create("chunk_vt_d", "dense_track", "avg")
+    gvtrack.create("chunk_vt_g", NULL, "kmer.frac", kmer = "G")
+    withr::defer(
+        {
+            gvtrack.rm("chunk_vt_d")
+            gvtrack.rm("chunk_vt_g")
+        },
+        envir = env
+    )
+}
+
+dim_d <- list(expr = "chunk_vt_d", breaks = c(0, 0.1, 0.2, 0.4, 1))
+dim_g <- list(expr = "chunk_vt_g", breaks = c(0, 0.2, 0.25, 0.3, 1), bin_merge = list(list(from = 0.3, to = c(0.25, 0.3))))
+
+test_that("rows are cut into chunks of consecutive whole rows", {
+    expect_identical(.gsynth_chunk_rows(c(10, 20, 30), 100), list(1:3))
+    expect_identical(.gsynth_chunk_rows(c(10, 20, 30, 40, 5), 50), list(1:2, 3L, 4:5))
+    # a row of more than the bound is a chunk of its own
+    expect_identical(.gsynth_chunk_rows(c(10, 200, 10), 50), list(1L, 2L, 3L))
+    # a row counts the iterator bins it spans times the bin size
+    iv <- data.frame(chrom = "chr1", start = c(150, 0, 100), end = c(250, 100, 100))
+    expect_equal(.gsynth_row_bases(iv, 100), c(200, 100, 0))
+    expect_equal(.gsynth_row_bases(iv), c(100, 100, 0))
+})
+
+test_that("the default chunk size is gmax.data.size times the bin size", {
+    withr::local_options(list(gmax.data.size = 1234))
+    expect_equal(.gsynth_max_chunk_bases(NULL, 200), 1234 * 200)
+    expect_equal(.gsynth_max_chunk_bases(NULL, NULL), Inf)
+    expect_equal(.gsynth_max_chunk_bases(500, 200), 500)
+    expect_error(.gsynth_max_chunk_bases(0, 200), "max_chunk_size")
+})
+
+test_that("gsynth.train in chunks gives the model of one chunk", {
+    gdb.init_examples()
+    local_chunk_vtracks()
+    args <- list(dim_d, dim_g,
+        intervals = many_intervals(), iterator = 100, k = 3, min_obs = 2000,
+        mask = gintervals(c(1, "X"), c(5000, 100), c(20000, 150000))
+    )
+    ref <- quiet(do.call(gsynth.train, args))
+    expect_gt(length(ref$sparse_bins), 0)
+    for (max_chunk_size in c(1, 5000, 60000)) {
+        for (run in list(list(FALSE, NULL), list(TRUE, 1), list(TRUE, 3))) {
+            model <- quiet(do.call(gsynth.train, c(args, list(
+                allow_parallel = run[[1]], num_cores = run[[2]], max_chunk_size = max_chunk_size
+            ))))
+            expect_identical(model, ref)
+        }
+    }
+})
+
+test_that("gsynth.train in chunks computes the prior and CDF of one chunk", {
+    gdb.init_examples()
+    local_chunk_vtracks()
+    set.seed(60427)
+    explicit <- matrix(runif(64), 16, 4) * rep(c(1, 1, 0, 1), each = 16)
+    for (p in list(list("marginal", 1), list("global", 0.5), list("uniform", 0), list(explicit, 2))) {
+        args <- list(dim_d, dim_g, intervals = many_intervals(), iterator = 100, k = 2, prior = p[[1]], pseudocount = p[[2]])
+        ref <- quiet(do.call(gsynth.train, args))
+        model <- quiet(do.call(gsynth.train, c(args, list(max_chunk_size = 20000, num_cores = 3))))
+        expect_identical(model, ref)
+        if (p[[2]] == 0) {
+            expect_true(any(vapply(model$model_data$cdf, anyNA, logical(1))))
+        }
+    }
+})
+
+test_that("gsynth.train and gsynth.sample work on more bins than gmax.data.size", {
+    gdb.init_examples()
+    spec <- list(expr = "dense_track", breaks = c(0, 0.1, 0.2, 1))
+    ref <- quiet(gsynth.train(spec, intervals = gintervals.all(), iterator = 200))
+    ref_seqs <- quiet(gsynth.sample(ref,
+        intervals = gintervals.all(), seed = 60427, output_format = "vector",
+        max_chunk_size = 1000 * 200
+    ))
+
+    withr::local_options(list(gmax.data.size = 1000))
+    # rows of more than gmax.data.size bins: extracted in parts
+    expect_gt(500000 / 200, 1000)
+    for (allow_parallel in c(FALSE, TRUE)) {
+        model <- quiet(gsynth.train(spec, intervals = gintervals.all(), iterator = 200, allow_parallel = allow_parallel, num_cores = 2))
+        expect_identical(model, ref)
+        seqs <- quiet(gsynth.sample(model,
+            intervals = gintervals.all(), seed = 60427, output_format = "vector",
+            allow_parallel = allow_parallel, num_cores = 2
+        ))
+        expect_identical(seqs, ref_seqs)
+    }
+    expect_equal(nchar(ref_seqs), c(500000, 300000, 200000))
+
+    # an unstratified model too
+    ref0 <- withr::with_options(list(gmax.data.size = 1e9), quiet(gsynth.train(intervals = gintervals.all(), iterator = 200, k = 2)))
+    expect_identical(quiet(gsynth.train(intervals = gintervals.all(), iterator = 200, k = 2)), ref0)
+})
+
+test_that("gsynth.sample in chunks does not depend on the workers", {
+    gdb.init_examples()
+    local_chunk_vtracks()
+    model <- quiet(gsynth.train(dim_d, intervals = many_intervals(), iterator = 100, k = 3))
+    runs <- list(list(FALSE, NULL), list(TRUE, 1), list(TRUE, 2), list(TRUE, 5))
+    sample_run <- function(run, seed) {
+        quiet(gsynth.sample(model,
+            intervals = many_intervals(), output_format = "vector", seed = seed,
+            max_chunk_size = 30000, n_samples = 2, mask_copy = gintervals(1, 100, 20000),
+            allow_parallel = run[[1]], num_cores = run[[2]]
+        ))
+    }
+    seeded <- lapply(runs, sample_run, seed = 60427)
+    for (s in seeded[-1]) expect_identical(s, seeded[[1]])
+    unseeded <- lapply(runs, function(run) {
+        set.seed(9)
+        sample_run(run, NULL)
+    })
+    for (s in unseeded[-1]) expect_identical(s, unseeded[[1]])
+    expect_false(identical(unseeded[[1]], seeded[[1]]))
+    expect_length(seeded[[1]], 2 * nrow(many_intervals()))
+})
+
+test_that("each chunk of gsynth.sample draws from its own seed, drawn from seed", {
+    gdb.init_examples()
+    local_chunk_vtracks()
+    model <- quiet(gsynth.train(dim_d, intervals = many_intervals(), iterator = 100, k = 3))
+    iv <- many_intervals()
+    chrom_order <- match(as.character(iv$chrom), as.character(gintervals.all()$chrom))
+    ordered <- iv[order(chrom_order, iv$start, method = "radix"), ]
+    chunks <- .gsynth_chunk_rows(.gsynth_row_bases(ordered, 100), 30000)
+    expect_gt(length(chunks), 5)
+
+    seqs <- quiet(gsynth.sample(model, intervals = iv, seed = 5, output_format = "vector", max_chunk_size = 30000, num_cores = 3))
+    set.seed(5)
+    chunk_seeds <- sample.int(.Machine$integer.max, length(chunks))
+    alone <- unlist(lapply(seq_along(chunks), function(i) {
+        quiet(gsynth.sample(model, intervals = ordered[chunks[[i]], ], seed = chunk_seeds[i], output_format = "vector"))
+    }))
+    expect_identical(seqs, alone)
+    # one chunk draws from seed as is
+    expect_false(identical(seqs, quiet(gsynth.sample(model, intervals = ordered, seed = 5, output_format = "vector"))))
+})
+
+test_that("gsynth.sample in chunks writes FASTA and misha files", {
+    gdb.init_examples()
+    local_chunk_vtracks()
+    model <- quiet(gsynth.train(dim_d, intervals = many_intervals(), iterator = 100, k = 3))
+    iv <- gintervals(c(1, 1, 2, "X"), c(0, 60000, 0, 0), c(50000, 120000, 70000, 30000))
+    args <- list(model, intervals = iv, seed = 60427, max_chunk_size = 60000, n_samples = 2)
+    seqs <- quiet(do.call(gsynth.sample, c(args, output_format = "vector")))
+
+    fa <- tempfile(fileext = ".fa")
+    seqf <- tempfile(fileext = ".seq")
+    withr::defer(unlink(c(fa, paste0(fa, ".fai"), seqf)))
+    before <- list.files(tempdir(), pattern = "^gsynth_chunk")
+    for (allow_parallel in c(FALSE, TRUE)) {
+        quiet(do.call(gsynth.sample, c(args, output_path = fa, output_format = "fasta", allow_parallel = allow_parallel)))
+        lines <- readLines(fa)
+        headers <- grep("^>", lines)
+        expect_length(headers, length(seqs))
+        got <- vapply(seq_along(headers), function(i) {
+            last <- if (i < length(headers)) headers[i + 1] - 1 else length(lines)
+            paste(lines[(headers[i] + 1):last], collapse = "")
+        }, character(1))
+        expect_identical(got, seqs)
+        fai <- read.table(paste0(fa, ".fai"), sep = "\t")
+        expect_equal(fai$V2, nchar(seqs))
+        con <- file(fa, "rb")
+        starts <- vapply(fai$V3, function(off) {
+            seek(con, off)
+            rawToChar(readBin(con, "raw", 10))
+        }, character(1))
+        close(con)
+        expect_identical(starts, substr(seqs, 1, 10))
+
+        quiet(do.call(gsynth.sample, c(args, output_path = seqf, output_format = "misha", allow_parallel = allow_parallel)))
+        expect_identical(rawToChar(readBin(seqf, "raw", file.size(seqf))), paste(seqs, collapse = ""))
+    }
+    # the chunk files are removed
+    expect_identical(list.files(tempdir(), pattern = "^gsynth_chunk"), before)
+})
+
+test_that("an unstratified model is sampled in one chunk unless max_chunk_size is given", {
+    gdb.init_examples()
+    model <- quiet(gsynth.train(intervals = gintervals.all(), iterator = 1000, k = 2))
+    withr::local_options(list(gmax.data.size = 10))
+    one <- quiet(gsynth.sample(model, intervals = gintervals.all(), seed = 60427, output_format = "vector"))
+    expect_identical(
+        withr::with_options(list(gmax.data.size = 1e9), quiet(gsynth.sample(model, intervals = gintervals.all(), seed = 60427, output_format = "vector"))),
+        one
+    )
+    chunked <- quiet(gsynth.sample(model, intervals = gintervals.all(), seed = 60427, output_format = "vector", max_chunk_size = 1))
+    expect_equal(nchar(chunked), nchar(one))
+    expect_false(identical(chunked, one))
+})
+
+test_that("a chunk of many short rows with more bins than gmax.data.size is extracted in parts", {
+    gdb.init_examples()
+    spec <- list(expr = "dense_track", breaks = c(0, 0.1, 0.2, 1))
+    starts <- seq(0, 399000, by = 1000)
+    short <- gintervals(1, starts, starts + 600)
+    ref <- quiet(gsynth.train(spec, intervals = short, iterator = 200))
+    withr::local_options(list(gmax.data.size = 500))
+    # one chunk (max_chunk_size above gmax.data.size bins) of rows shorter than a part
+    expect_identical(quiet(gsynth.train(spec, intervals = short, iterator = 200, max_chunk_size = 1e9)), ref)
+})
+
+test_that("a chunk without iterator intervals adds nothing to gsynth.train", {
+    gdb.init_examples()
+    # chr1:6400-9900 has no sparse_track rows
+    sc <- rbind(gintervals(1, 0, 1000), gintervals(1, 6400, 9900), gintervals(2, 0, 3000))
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    ref <- quiet(gsynth.train(d, intervals = sc, iterator = "sparse_track", k = 2))
+    for (run in list(list(FALSE, NULL), list(TRUE, 3))) {
+        model <- quiet(gsynth.train(d,
+            intervals = sc, iterator = "sparse_track", k = 2, max_chunk_size = 2000,
+            allow_parallel = run[[1]], num_cores = run[[2]]
+        ))
+        expect_identical(model, ref)
+    }
+    # a scope without iterator intervals at all is an error, in one chunk or in several
+    empty <- gintervals(1, c(4800, 6400), c(6350, 9900))
+    expect_error(quiet(gsynth.train(d, intervals = empty, iterator = "sparse_track", k = 2)), "No track data extracted")
+    for (allow_parallel in c(FALSE, TRUE)) {
+        expect_error(
+            quiet(gsynth.train(d, intervals = empty, iterator = "sparse_track", k = 2, max_chunk_size = 2000, allow_parallel = allow_parallel, num_cores = 2)),
+            "No track data extracted"
+        )
+    }
+})
+
+test_that("a chunk without iterator intervals is sampled as a row without bins", {
+    gdb.init_examples()
+    sc <- rbind(gintervals(1, 0, 1000), gintervals(1, 6400, 9900), gintervals(2, 0, 3000))
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    model <- quiet(gsynth.train(d, intervals = sc, iterator = "sparse_track", k = 2))
+    chunks <- .gsynth_chunk_rows(.gsynth_row_bases(sc), 2000)
+    expect_length(chunks, 3)
+    set.seed(60427)
+    chunk_seeds <- sample.int(.Machine$integer.max, length(chunks))
+    # in a call of one chunk, the row without bins comes first: its draws start from the seed
+    alone <- quiet(gsynth.sample(model, output_format = "vector", intervals = sc[2:3, ], seed = chunk_seeds[2]))
+    for (run in list(list(FALSE, NULL), list(TRUE, 3))) {
+        seqs <- quiet(gsynth.sample(model,
+            output_format = "vector", intervals = sc, seed = 60427, max_chunk_size = 2000,
+            allow_parallel = run[[1]], num_cores = run[[2]]
+        ))
+        expect_equal(nchar(seqs), c(1000, 3500, 3000))
+        expect_identical(seqs[2], alone[1])
+    }
+    empty <- gintervals(1, c(4800, 6400), c(6350, 9900))
+    expect_error(quiet(gsynth.sample(model, output_format = "vector", intervals = empty, seed = 60427)), "No track data extracted")
+    for (allow_parallel in c(FALSE, TRUE)) {
+        expect_error(
+            quiet(gsynth.sample(model, output_format = "vector", intervals = empty, seed = 60427, max_chunk_size = 2000, allow_parallel = allow_parallel, num_cores = 2)),
+            "No track data extracted"
+        )
+    }
+})
+
+test_that("the chunk number of a failed gsynth.train chunk is reported", {
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    sc <- gintervals(c(1, 1, 1, 2), c(0, 2000, 4000, 0), c(1000, 3000, 5000, 1000))
+    local_mocked_bindings(.gsynth_extract_bins = function(exprs, intervals, ...) {
+        if (any(as.character(intervals$chrom) == "chr2")) stop("forced failure", call. = FALSE)
+        list(flat = integer(0), chromid = integer(0), start = integer(0), end = integer(0), ivid = integer(0))
+    })
+    for (allow_parallel in c(FALSE, TRUE)) {
+        expect_error(
+            quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2, max_chunk_size = 1000, allow_parallel = allow_parallel, num_cores = 2)),
+            "chunk 4: forced failure"
+        )
+    }
+})
+
+test_that("gsynth.sample removes the chunk files when a chunk fails", {
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    sc <- gintervals(c(1, 1, 2), c(0, 20000, 0), c(10000, 30000, 10000))
+    model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2))
+    real <- .gsynth_extract_bins
+    local_mocked_bindings(.gsynth_extract_bins = function(exprs, intervals, ...) {
+        if (any(as.character(intervals$chrom) == "chr2")) stop("forced failure", call. = FALSE)
+        real(exprs, intervals, ...)
+    })
+    fa <- tempfile(fileext = ".fa")
+    withr::defer(unlink(c(fa, paste0(fa, ".fai"))))
+    before <- list.files(tempdir(), pattern = "^gsynth_chunk")
+    for (allow_parallel in c(FALSE, TRUE)) {
+        expect_error(quiet(gsynth.sample(model,
+            intervals = sc, output_path = fa, output_format = "fasta", seed = 60427,
+            max_chunk_size = 10000, allow_parallel = allow_parallel, num_cores = 3
+        )), "forced failure")
+        expect_identical(list.files(tempdir(), pattern = "^gsynth_chunk"), before)
+    }
+})
+
+test_that("the random state after gsynth.sample in chunks does not depend on the workers", {
+    gdb.init_examples()
+    old_kind <- RNGkind()[1]
+    withr::defer(RNGkind(old_kind))
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    model <- quiet(gsynth.train(d, k = 2))
+    iv <- gintervals(c(1, 1, 2), c(0, 10000, 0), c(5000, 15000, 5000))
+    n_chunks <- length(.gsynth_chunk_rows(.gsynth_row_bases(iv, model$iterator), 6000))
+    expect_equal(n_chunks, 3)
+    runs <- list(list(FALSE, NULL), list(TRUE, 1), list(TRUE, 2), list(TRUE, 3))
+    for (kind in c("Mersenne-Twister", "L'Ecuyer-CMRG")) {
+        RNGkind(kind)
+        for (seed in list(60427, NULL)) {
+            after <- lapply(runs, function(run) {
+                set.seed(1)
+                quiet(gsynth.sample(model,
+                    output_format = "vector", intervals = iv, seed = seed, max_chunk_size = 6000,
+                    allow_parallel = run[[1]], num_cores = run[[2]]
+                ))
+                .Random.seed
+            })
+            # the state right after the chunk seeds are drawn
+            set.seed(1)
+            if (!is.null(seed)) {
+                set.seed(seed)
+            }
+            sample.int(.Machine$integer.max, n_chunks)
+            for (a in after) expect_identical(a, .Random.seed)
+        }
+    }
+})
+
+test_that("gsynth.train in chunks leaves the random state as it was", {
+    gdb.init_examples()
+    old_kind <- RNGkind()[1]
+    withr::defer(RNGkind(old_kind))
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    iv <- gintervals(c(1, 1, 2), c(0, 10000, 0), c(5000, 15000, 5000))
+    for (kind in c("Mersenne-Twister", "L'Ecuyer-CMRG")) {
+        RNGkind(kind)
+        for (run in list(list(FALSE, NULL), list(TRUE, 3))) {
+            set.seed(1)
+            before <- .Random.seed
+            quiet(gsynth.train(d, intervals = iv, k = 2, max_chunk_size = 6000, allow_parallel = run[[1]], num_cores = run[[2]]))
+            expect_identical(.Random.seed, before)
+        }
+    }
+})
+
+test_that("a failed gsynth.sample chunk is reported by its number with and without workers", {
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    sc <- gintervals(c(1, 1, 2), c(0, 20000, 0), c(10000, 30000, 10000))
+    model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2))
+    real <- .gsynth_extract_bins
+    local_mocked_bindings(.gsynth_extract_bins = function(exprs, intervals, ...) {
+        if (any(as.character(intervals$chrom) == "chr2")) stop("forced failure", call. = FALSE)
+        real(exprs, intervals, ...)
+    })
+    for (allow_parallel in c(FALSE, TRUE)) {
+        expect_error(
+            quiet(gsynth.sample(model,
+                intervals = sc, output_format = "vector", seed = 60427,
+                max_chunk_size = 10000, allow_parallel = allow_parallel, num_cores = 3
+            )),
+            "^Failed to process chunk 3: forced failure$"
+        )
+    }
+})
+
+test_that("a gsynth.train worker that dies is reported by its chunks", {
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    sc <- gintervals(c(1, 1, 1, 2), c(0, 2000, 4000, 0), c(1000, 3000, 5000, 1000))
+    parent <- Sys.getpid()
+    local_mocked_bindings(.gsynth_extract_bins = function(exprs, intervals, ...) {
+        if (Sys.getpid() != parent && any(as.character(intervals$chrom) == "chr2")) {
+            tools::pskill(Sys.getpid(), tools::SIGKILL)
+        }
+        list(flat = integer(0), chromid = integer(0), start = integer(0), end = integer(0), ivid = integer(0))
+    })
+    train <- function(num_cores) {
+        quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2, max_chunk_size = 1000, num_cores = num_cores))
+    }
+    expect_error(train(4), "^Failed to process chunk 4: the process returned no result$")
+    expect_error(train(2), "^Failed to process chunks 2, 4: the process returned no result$")
+})
+
+test_that("chunked gsynth.sample checks the output path before sampling", {
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    sc <- gintervals(c(1, 1, 2), c(0, 20000, 0), c(10000, 30000, 10000))
+    model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2))
+    dir <- withr::local_tempdir()
+    ro <- file.path(dir, "ro")
+    dir.create(ro)
+    Sys.chmod(ro, "0555")
+    withr::defer(Sys.chmod(ro, "0755"))
+    skip_if(file.access(ro, 2) == 0, "the directory is writable (running as root)")
+    for (out in c(file.path(ro, "x.fa"), file.path(dir, "nodir", "x.fa"), dir)) {
+        one <- tryCatch(quiet(gsynth.sample(model, out, "fasta", intervals = sc, seed = 60427)), error = conditionMessage)
+        expect_identical(one, sprintf("Failed to open output file: %s", out))
+        # nothing is sampled
+        with_mocked_bindings(
+            expect_error(
+                quiet(gsynth.sample(model, out, "fasta", intervals = sc, seed = 60427, max_chunk_size = 10000)),
+                sprintf("Failed to open output file: %s", out),
+                fixed = TRUE
+            ),
+            .gsynth_extract_bins = function(...) stop("sampled", call. = FALSE)
+        )
+    }
+    expect_identical(list.files(dir, recursive = TRUE, all.files = TRUE), character(0))
+})
+
+test_that("chunk workers run with multitasking off, and no workers are forked without multitasking", {
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    sc <- gintervals(c(1, 1, 2), c(0, 20000, 0), c(10000, 30000, 10000))
+    model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2))
+    ref <- quiet(gsynth.sample(model, intervals = sc, output_format = "vector", seed = 60427, max_chunk_size = 10000, allow_parallel = FALSE))
+    ref_model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2, max_chunk_size = 10000, allow_parallel = FALSE))
+    parent <- Sys.getpid()
+    real <- .gsynth_extract_bins
+    local_mocked_bindings(.gsynth_extract_bins = function(...) {
+        if (Sys.getpid() != parent && !identical(getOption("gmultitasking"), FALSE)) {
+            stop("multitasking is on in a worker", call. = FALSE)
+        }
+        real(...)
+    })
+    run <- function() {
+        list(
+            quiet(gsynth.sample(model, intervals = sc, output_format = "vector", seed = 60427, max_chunk_size = 10000, num_cores = 3)),
+            quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2, max_chunk_size = 10000, num_cores = 3))
+        )
+    }
+    expect_identical(run(), list(ref, ref_model))
+
+    withr::local_options(gmultitasking = FALSE)
+    expect_identical(.gsynth_num_workers(TRUE, 4, 10), 1L)
+    local_mocked_bindings(.gsynth_extract_bins = function(...) {
+        if (Sys.getpid() != parent) stop("a worker was forked", call. = FALSE)
+        real(...)
+    })
+    expect_identical(run(), list(ref, ref_model))
+})

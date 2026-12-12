@@ -34,6 +34,12 @@
 #' an error.
 #' @param dtype storage type of the result: "raw" (one byte per value, the
 #' default), "integer" or "double"
+#' @param mask optional intervals of the genome (a data frame with 'chrom',
+#' 'start' and 'end' columns) whose bases read as N (all four channels 0), for
+#' example held-out regions a model must not see. On a strand -1 row the masked
+#' bases are the same genome positions, reverse complemented with the rest.
+#' Only for intervals. A row with an NA start or end is an error;
+#' \code{end = Inf} masks to the chromosome end.
 #' @return An array of dimensions \code{c(N, 4, L)}.
 #' @seealso \code{\link{gseq.extract}}, \code{\link{gextract.windows}}
 #' @keywords ~extract ~DNA ~sequence
@@ -50,16 +56,22 @@
 #' gseq.onehot(c("ACGTN", "acgtn"), dtype = "integer")[2, , ]
 #'
 #' @export gseq.onehot
-gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "double")) {
+gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "double"), mask = NULL) {
     if (is.null(x)) {
-        stop("Usage: gseq.onehot(x, pad = FALSE, dtype = \"raw\")", call. = FALSE)
+        stop("Usage: gseq.onehot(x, pad = FALSE, dtype = \"raw\", mask = NULL)", call. = FALSE)
     }
     if (!is.logical(pad) || length(pad) != 1 || is.na(pad)) {
         stop("pad must be TRUE or FALSE", call. = FALSE)
     }
     dtype <- .gonehot_dtype(dtype)
+    if (!is.null(mask)) {
+        .gseq_check_mask(mask)
+    }
 
     if (is.character(x) && !(length(x) == 1 && .gonehot_is_intervals_set(x))) {
+        if (!is.null(mask)) {
+            stop("mask needs x given as intervals of the genome", call. = FALSE)
+        }
         res <- .gcall("C_gseq_onehot_strings", x, FALSE, dtype)
         return(.gonehot_dimnames(res))
     }
@@ -76,10 +88,18 @@ gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "doub
     }
     w <- .gonehot_width(x$start, x$end)
     chroms <- as.character(.gchroms(as.character(x$chrom)))
+    minus <- .gonehot_minus(x$strand, nrow(x))
     res <- .gcall(
-        "C_gseq_onehot", chroms, as.numeric(x$start), as.numeric(w), .gonehot_minus(x$strand, nrow(x)),
+        "C_gseq_onehot", chroms, as.numeric(x$start), as.numeric(w), minus,
         pad, dtype, .misha_env()
     )
+    if (!is.null(mask)) {
+        spans <- .gseq_mask_spans(chroms, x$start, x$end, rep(w, nrow(x)), minus, mask)
+        if (nrow(spans)) {
+            # res[row, , from:to] set to 0 for every span, in place (.Call, as .gcall would share res)
+            res <- .Call("C_gseq_onehot_zero_spans", res, as.integer(spans$row), as.numeric(spans$from), as.numeric(spans$to))
+        }
+    }
     .gonehot_dimnames(res)
 }
 

@@ -358,6 +358,7 @@ gdb.reload <- function(rescan = TRUE) {
 
 
 .gconfirmtrackcreate <- function(track) {
+    .gcheck_writable("create tracks")
     tracks <- get("GTRACKS", envir = .misha)
     if (!is.null(tracks) && track %in% tracks) {
         gwd <- get("GWD", envir = .misha)
@@ -873,6 +874,10 @@ gdb.reload <- function(rescan = TRUE) {
 #' @export gdb.mark_cache_dirty
 gdb.mark_cache_dirty <- function() {
     .gcheckroot()
+    # a FASTA genome has no tracks, so no track list to rescan
+    if (!is.null(get0("FASTA", envir = .misha, inherits = FALSE))) {
+        return(invisible(FALSE))
+    }
     invisible(!is.null(.gdb.cache_mark_dirty()))
 }
 

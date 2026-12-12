@@ -10,6 +10,7 @@
 extern "C" {
     extern SEXP garrayextract(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP garrays_import(SEXP, SEXP, SEXP, SEXP);
+    extern SEXP garrays_create(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gbins_quantiles(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gbins_summary(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gbintransform(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -57,6 +58,8 @@ extern "C" {
     extern SEXP gseqread(SEXP, SEXP);
     extern SEXP C_gseq_onehot(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_gseq_onehot_strings(SEXP, SEXP, SEXP);
+    extern SEXP C_gseq_onehot_zero_spans(SEXP, SEXP, SEXP, SEXP);
+    extern SEXP C_gseq_mask_strings(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gseq_validate_index(SEXP, SEXP);
     extern SEXP gset_tracks_attrs(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gsmooth(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -66,6 +69,7 @@ extern "C" {
     extern SEXP gtrack_create_meta(SEXP, SEXP);
     extern SEXP gtrackcreate_multitask(SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrack_create_dense(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP gtrack_create_dense_chroms(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrack_create_sparse(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrack_create_track2d(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrackcreate(SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -80,6 +84,8 @@ extern "C" {
     extern SEXP gdb_clear_all_dir_caches(SEXP);
     extern SEXP gdb_fsync(SEXP, SEXP, SEXP);
     extern SEXP gtrackcor(SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP gcor_implicit_iterator(SEXP, SEXP, SEXP);
+    extern SEXP gcor_is_2d(SEXP, SEXP, SEXP);
     extern SEXP gtrackcor_multitask(SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrackcor_spearman(SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrackcor_spearman_multitask(SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -89,7 +95,7 @@ extern "C" {
     extern SEXP gtrackdist_multitask(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrack_import_contacts(SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrackimport_mappedseq(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
-    extern SEXP gtrackimportwig(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP gtrackimportwig(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gimport_check_chroms(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gintervals_import_bigwig(SEXP, SEXP, SEXP);
     extern SEXP gintervals_import_bigbed(SEXP, SEXP);
@@ -137,6 +143,7 @@ extern "C" {
     extern SEXP C_gseq_kmer(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_gseq_shuffle(SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_gsynth_train(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP C_gsynth_train_from_counts(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_gsynth_sample(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_gsynth_implicit_binsize(SEXP, SEXP, SEXP);
     extern SEXP C_gsynth_replace_kmer(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -159,6 +166,7 @@ extern "C" {
 static const R_CallMethodDef CallEntries[] = {
     {"garrayextract", (DL_FUNC)&garrayextract, 7},
     {"garrays_import", (DL_FUNC)&garrays_import, 4},
+    {"garrays_create", (DL_FUNC)&garrays_create, 4},
     {"gbins_quantiles", (DL_FUNC)&gbins_quantiles, 8},
     {"gbins_summary", (DL_FUNC)&gbins_summary, 7},
     {"gbintransform", (DL_FUNC)&gbintransform, 10},
@@ -206,6 +214,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"gseqread", (DL_FUNC)&gseqread, 2},
     {"C_gseq_onehot", (DL_FUNC)&C_gseq_onehot, 7},
     {"C_gseq_onehot_strings", (DL_FUNC)&C_gseq_onehot_strings, 3},
+    {"C_gseq_onehot_zero_spans", (DL_FUNC)&C_gseq_onehot_zero_spans, 4},
+    {"C_gseq_mask_strings", (DL_FUNC)&C_gseq_mask_strings, 4},
     {"gseq_validate_index", (DL_FUNC)&gseq_validate_index, 2},
     {"gset_tracks_attrs", (DL_FUNC)&gset_tracks_attrs, 4},
     {"gsmooth", (DL_FUNC)&gsmooth, 8},
@@ -215,6 +225,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"gtrack_create_meta", (DL_FUNC)&gtrack_create_meta, 2},
     {"gtrackcreate_multitask", (DL_FUNC)&gtrackcreate_multitask, 5},
     {"gtrack_create_dense", (DL_FUNC)&gtrack_create_dense, 6},
+    {"gtrack_create_dense_chroms", (DL_FUNC)&gtrack_create_dense_chroms, 8},
     {"gtrack_create_sparse", (DL_FUNC)&gtrack_create_sparse, 4},
     {"gtrack_create_track2d", (DL_FUNC)&gtrack_create_track2d, 4},
     {"gtrackcreate", (DL_FUNC)&gtrackcreate, 5},
@@ -229,6 +240,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"gdb_clear_all_dir_caches", (DL_FUNC)&gdb_clear_all_dir_caches, 1},
     {"gdb_fsync", (DL_FUNC)&gdb_fsync, 3},
     {"gtrackcor", (DL_FUNC)&gtrackcor, 5},
+    {"gcor_implicit_iterator", (DL_FUNC)&gcor_implicit_iterator, 3},
+    {"gcor_is_2d", (DL_FUNC)&gcor_is_2d, 3},
     {"gtrackcor_multitask", (DL_FUNC)&gtrackcor_multitask, 5},
     {"gtrackcor_spearman", (DL_FUNC)&gtrackcor_spearman, 5},
     {"gtrackcor_spearman_multitask", (DL_FUNC)&gtrackcor_spearman_multitask, 5},
@@ -238,7 +251,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"gtrackdist_multitask", (DL_FUNC)&gtrackdist_multitask, 7},
     {"gtrack_import_contacts", (DL_FUNC)&gtrack_import_contacts, 5},
     {"gtrackimport_mappedseq", (DL_FUNC)&gtrackimport_mappedseq, 11},
-    {"gtrackimportwig", (DL_FUNC)&gtrackimportwig, 6},
+    {"gtrackimportwig", (DL_FUNC)&gtrackimportwig, 7},
     {"gimport_check_chroms", (DL_FUNC)&gimport_check_chroms, 4},
     {"gintervals_import_bigwig", (DL_FUNC)&gintervals_import_bigwig, 3},
     {"gintervals_import_bigbed", (DL_FUNC)&gintervals_import_bigbed, 2},
@@ -286,6 +299,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_gseq_kmer", (DL_FUNC)&C_gseq_kmer, 9},
     {"C_gseq_shuffle", (DL_FUNC)&C_gseq_shuffle, 4},
     {"C_gsynth_train", (DL_FUNC)&C_gsynth_train, 15},
+    {"C_gsynth_train_from_counts", (DL_FUNC)&C_gsynth_train_from_counts, 9},
     {"C_gsynth_sample", (DL_FUNC)&C_gsynth_sample, 15},
     {"C_gsynth_implicit_binsize", (DL_FUNC)&C_gsynth_implicit_binsize, 3},
     {"C_gsynth_replace_kmer", (DL_FUNC)&C_gsynth_replace_kmer, 7},

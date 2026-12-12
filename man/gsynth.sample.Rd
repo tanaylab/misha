@@ -14,7 +14,10 @@ gsynth.sample(
   intervals = NULL,
   n_samples = 1,
   bin_merge = NULL,
-  cell_merge = NULL
+  cell_merge = NULL,
+  allow_parallel = TRUE,
+  num_cores = NULL,
+  max_chunk_size = NULL
 )
 }
 \arguments{
@@ -84,6 +87,32 @@ representative value per dimension; or a data frame with columns
 CDF is replaced with the target cell's CDF (a pointer-level copy
 inside \code{cdf_list} --- no matrix duplication and no change to
 the C++ hot path).}
+
+\item{allow_parallel}{Whether several chunks (see \code{max_chunk_size})
+are sampled in parallel processes. When \code{FALSE} they are sampled
+one after the other in this process. The sequences are the same
+either way. With \code{options(gmultitasking = FALSE)} the chunks are
+always sampled one after the other in this process.}
+
+\item{num_cores}{The most chunks sampled at once. Defaults to
+\code{getOption("gmax.processes")}. It does not change the sequences.}
+
+\item{max_chunk_size}{The most bases a chunk holds. The intervals, in
+genome order, are cut into chunks of consecutive whole rows of at most
+\code{max_chunk_size} bases, a row counting the iterator bins it spans
+times the bin size (its length for an unstratified model or an
+iterator that is not a bin size); a row of more bases is a chunk of
+its own. Defaults to \code{gmax.data.size} times the bin size of the
+model's iterator, so that the track values of a chunk fit in one
+extraction (a row of more bins is extracted in parts); for an
+unstratified model or an iterator that is not a bin size, one chunk.
+A call of one chunk draws from \code{seed} as is. With several chunks
+each chunk draws from a seed of its own, drawn from \code{seed} (or
+from the current random state when \code{seed} is \code{NULL}): the
+sequences do not depend on \code{allow_parallel} and
+\code{num_cores}, but differ from those of one chunk. Nor does the
+random state the call leaves: it is the state right after the seeds
+of the chunks are drawn.}
 }
 \value{
 When output_format is "misha" or "fasta", returns invisible NULL and
@@ -112,6 +141,11 @@ valid context is re-established. Similarly, if a bin has no learned
 statistics (sparse bin with NA CDF), uniform sampling is used for that
 position. Pass \code{preserve_n = FALSE} to recover the pre-5.6.22
 behavior of sampling every position regardless of the reference.
+
+\strong{Positions without a bin:} A position without a bin (in a row
+without iterator intervals, or where a track value is \code{NaN} or outside
+the breaks) is drawn uniformly from A, C, G and T; with
+\code{preserve_n = TRUE} an N in the reference is still kept as N.
 
 \strong{Sparse bins:} If the model has sparse bins (from \code{min_obs} during
 training), a warning is issued when sampling regions that fall into these bins.

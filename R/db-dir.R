@@ -70,6 +70,7 @@ gdir.create <- function(dir = NULL, showWarnings = TRUE, mode = "0777") {
     if (is.null(dir)) {
         stop("Usage: gdir.create(dir, showWarnings = TRUE, mode = \"0777\")", call. = FALSE)
     }
+    .gcheck_writable("create directories")
 
     oldwd <- getwd()
     on.exit(setwd(oldwd), add = TRUE)

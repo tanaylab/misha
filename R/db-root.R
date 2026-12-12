@@ -49,6 +49,136 @@
     )
 }
 
+# The roots of the FASTA genomes this session opened (gsetroot() on a FASTA file), removed when
+# the session ends
+.gfasta_roots <- new.env(parent = emptyenv())
+
+# Reads and checks the FASTA index `fai` of the FASTA file `fasta`: 5 tab-separated columns (name,
+# length, offset, line bases, line bytes) of non-negative integers, unique names, and for each
+# record with bases a line layout and an extent that fit in the file. Returns the names and the
+# lengths.
+.gfasta_read_fai <- function(fai, fasta) {
+    lines <- readLines(fai, warn = FALSE)
+    rows <- strsplit(lines[nzchar(trimws(lines))], "\t", fixed = TRUE)
+    if (!length(rows) || any(lengths(rows) != 5)) {
+        stop(sprintf("%s is not a FASTA index (name, length, offset, line bases, line bytes)", fai), call. = FALSE)
+    }
+    m <- matrix(unlist(rows), ncol = 5, byrow = TRUE)
+    name <- m[, 1]
+    dup <- name[duplicated(name)]
+    if (length(dup)) {
+        stop(sprintf("FASTA index %s: chromosome %s appears more than once", fai, dup[1]), call. = FALSE)
+    }
+    fields <- c("length", "offset", "line bases", "line bytes")
+    num <- matrix(NA_real_, nrow(m), 4)
+    for (j in 1:4) {
+        bad <- which(!grepl("^[0-9]+$", m[, j + 1]))
+        if (length(bad)) {
+            stop(sprintf("FASTA index %s: the %s of chromosome %s is not a non-negative integer: '%s'", fai, fields[j], name[bad[1]], m[bad[1], j + 1]), call. = FALSE)
+        }
+        num[, j] <- as.numeric(m[, j + 1])
+    }
+    len <- num[, 1]
+    off <- num[, 2]
+    lb <- num[, 3]
+    lby <- num[, 4]
+    has <- len > 0
+    bad <- which(has & (lb <= 0 | lby < lb | lby - lb > 2))
+    if (length(bad)) {
+        i <- bad[1]
+        stop(sprintf(
+            "FASTA index %s: chromosome %s has %.0f line bases and %.0f line bytes; a line needs at least one base and at most 2 line-end bytes",
+            fai, name[i], lb[i], lby[i]
+        ), call. = FALSE)
+    }
+    size <- file.size(fasta)
+    last <- ifelse(has, off + len + (lby - lb) * floor((len - 1) / pmax(lb, 1)), 0)
+    bad <- which(has & last > size)
+    if (length(bad)) {
+        i <- bad[1]
+        stop(sprintf(
+            "FASTA index %s does not match %s: chromosome %s ends at byte %.0f, past the end of the file (%.0f bytes)",
+            fai, fasta, name[i], last[i], size
+        ), call. = FALSE)
+    }
+    data.frame(name = name, length = len, stringsAsFactors = FALSE)
+}
+
+# Opens the FASTA file `path` as the genome: a private root in tempdir() holds chrom_sizes.txt
+# (from the .fai), an empty read-only tracks/, seq/genome.fa linked to the FASTA, which the
+# sequence readers read through its index, and seq/fasta_genome, which marks the root as a FASTA
+# genome. The .fai is the one next to the path as given (a link), else the one next to the file it
+# points to.
+.gsetroot_fasta <- function(path) {
+    given <- if (startsWith(path.expand(path), "/")) path.expand(path) else file.path(getwd(), path)
+    fasta <- normalizePath(path, mustWork = TRUE)
+    # (seq/fasta_genome holds the path as one line)
+    if (any(grepl("[\r\n]", c(given, fasta)))) {
+        stop(sprintf("The FASTA path %s contains a newline or carriage return; rename or link the file to a path without one", encodeString(fasta)), call. = FALSE)
+    }
+    compressed <- grepl("\\.(gz|bgz|bz2|xz|zst)$", fasta, ignore.case = TRUE) ||
+        identical(readBin(fasta, "raw", 2), as.raw(c(0x1f, 0x8b)))
+    if (compressed) {
+        stop(sprintf("%s is compressed: gsetroot reads an uncompressed FASTA with a .fai index", fasta), call. = FALSE)
+    }
+    fai <- c(paste0(given, ".fai"), paste0(fasta, ".fai"))
+    fai <- fai[file.exists(fai)][1]
+    if (is.na(fai)) {
+        stop(sprintf("%s has no index %s.fai; make one with 'samtools faidx %s'", given, basename(given), given), call. = FALSE)
+    }
+    contigs <- .gfasta_read_fai(fai, fasta)
+
+    root <- tempfile("misha-fasta-")
+    dir.create(file.path(root, "seq"), recursive = TRUE)
+    dir.create(file.path(root, "tracks"))
+    holder <- new.env(parent = emptyenv())
+    reg.finalizer(holder, function(e) {
+        Sys.chmod(c(root, file.path(root, "tracks")), "0700", use_umask = FALSE)
+        unlink(root, recursive = TRUE, force = TRUE)
+    }, onexit = TRUE)
+    assign(root, holder, envir = .gfasta_roots)
+    writeLines(sprintf("%s\t%.0f", contigs$name, contigs$length), file.path(root, "chrom_sizes.txt"))
+    file.symlink(fasta, file.path(root, "seq", "genome.fa"))
+    file.symlink(normalizePath(fai), file.path(root, "seq", "genome.fa.fai"))
+    writeLines(fasta, file.path(root, "seq", "fasta_genome"))
+    # nothing is written here: refused with a message first (.gcheck_writable())
+    Sys.chmod(c(file.path(root, "tracks"), root), "0500", use_umask = FALSE)
+
+    gsetroot(root)
+    assign("FASTA", fasta, envir = .misha)
+    invisible()
+}
+
+# Stops when the genome is a FASTA file (gsetroot() on a FASTA): it has no tracks directory, so
+# nothing that writes into the database can run. `what` completes "misha cannot ...".
+# `fasta` is the FASTA of the current genome by default.
+.gcheck_writable <- function(what = "create tracks", fasta = get0("FASTA", envir = .misha, inherits = FALSE)) {
+    if (!is.null(fasta)) {
+        stop(sprintf(
+            "The genome is the FASTA %s, which has no tracks directory, so misha cannot %s; open a database for that (gdb.create() makes one from this FASTA)",
+            fasta, what
+        ), call. = FALSE)
+    }
+}
+
+# Whether the database at groot is the root that gsetroot() made for a FASTA file (marked by
+# seq/fasta_genome); a database with a genome.fa among its sequence files is not
+.gdb.is_fasta_root <- function(groot) {
+    file.exists(file.path(groot, "seq", "fasta_genome"))
+}
+
+# The FASTA file of a genome path: the path itself when it is a file (gsetroot() of a FASTA), the
+# FASTA of a root that gsetroot() made for one, else NULL (a database)
+.gdb.fasta_of <- function(groot) {
+    if (file.exists(groot) && !dir.exists(groot)) {
+        return(normalizePath(groot))
+    }
+    if (.gdb.is_fasta_root(groot)) {
+        return(readLines(file.path(groot, "seq", "fasta_genome"), n = 1, warn = FALSE))
+    }
+    NULL
+}
+
 #' @rdname gdb.init
 #' @export
 gsetroot <- function(groot = NULL, dir = NULL, rescan = FALSE) {
@@ -59,6 +189,18 @@ gsetroot <- function(groot = NULL, dir = NULL, rescan = FALSE) {
     # Dataset API: only accept single database path
     if (length(groot) > 1) {
         stop("gsetroot() accepts a single database path. Use gdataset.load() to load additional datasets.", call. = FALSE)
+    }
+
+    # A FASTA file with its .fai index is a genome without tracks
+    if (is.character(groot) && length(groot) == 1 && !is.na(groot) && file.exists(groot) && !dir.exists(groot)) {
+        if (!is.null(dir)) {
+            stop("A FASTA genome has no tracks directory, so no dir", call. = FALSE)
+        }
+        .gsetroot_fasta(groot)
+        if (rescan) {
+            gdb.reload(rescan = TRUE)
+        }
+        return(invisible())
     }
 
     # Validate path exists before calling normalizePath
@@ -123,6 +265,7 @@ gsetroot <- function(groot = NULL, dir = NULL, rescan = FALSE) {
     assign("ALLGENOME", NULL, envir = .misha)
     assign("ALLGENOME_2D_BUILT", NULL, envir = .misha)
     assign("GROOT", NULL, envir = .misha)
+    assign("FASTA", NULL, envir = .misha)
     assign("CHROM_ALIAS", NULL, envir = .misha)
     .refresh_chrom_alias_env()
     assign("GTRACKS_SRC", NULL, envir = .misha)
@@ -256,6 +399,9 @@ gsetroot <- function(groot = NULL, dir = NULL, rescan = FALSE) {
                     .gdir.cd(paste(groot, dir, sep = "/"), rescan)
                 }
             }
+            if (.gdb.is_fasta_root(groot)) {
+                assign("FASTA", .gdb.fasta_of(groot), envir = .misha)
+            }
             success <- TRUE
         },
         finally = {
@@ -263,6 +409,7 @@ gsetroot <- function(groot = NULL, dir = NULL, rescan = FALSE) {
                 assign("ALLGENOME", NULL, envir = .misha)
                 assign("ALLGENOME_2D_BUILT", NULL, envir = .misha)
                 assign("GROOT", NULL, envir = .misha)
+                assign("FASTA", NULL, envir = .misha)
                 assign("GWD", NULL, envir = .misha)
                 assign("CHROM_ALIAS", NULL, envir = .misha)
                 .refresh_chrom_alias_env()
@@ -322,7 +469,7 @@ gdb.unload <- function() {
     session_vars <- c(
         "GROOT", "GWD", "ALLGENOME", "ALLGENOME_2D_BUILT", "GINTERVID", "GITERATOR.INTERVALS",
         "GVTRACKS", "GDATASETS", "GDATASET_CHROMS", "GTRACK_DATASET", "GINTERVALS_DATASET", "GTRACKS_SRC",
-        "CHROM_ALIAS", "DB_IS_PER_CHROMOSOME"
+        "CHROM_ALIAS", "DB_IS_PER_CHROMOSOME", "FASTA"
     )
     for (v in session_vars) {
         if (exists(v, envir = .misha, inherits = FALSE)) {
@@ -331,6 +478,146 @@ gdb.unload <- function() {
     }
 
     invisible(NULL)
+}
+
+#' Evaluates code with another database as the current one
+#'
+#' Makes \code{groot} the current database (as \code{\link{gdb.init}}),
+#' evaluates \code{code}, and puts the session back: it opens the previous
+#' database again, so tracks and interval sets that \code{code} created or
+#' removed in it are listed as they are, and restores its working directory,
+#' loaded datasets and virtual tracks. This happens also when \code{code}
+#' fails. A dataset that cannot be loaded again, or a working directory that
+#' no longer exists, is left out with a warning (the working directory is then
+#' the database's tracks directory). If \code{groot} is already the current
+#' database, \code{code} is evaluated and nothing changes.
+#'
+#' @param groot the root directory of the database to use while \code{code}
+#' runs, or a FASTA file with its index (as \code{\link{gsetroot}})
+#' @param code the code to evaluate
+#' @return The value of \code{code}.
+#' @seealso \code{\link{gdb.init}}, \code{\link{gwith.vtracks}},
+#' \code{\link{gdataset.load}}
+#' @keywords ~db
+#' @examples
+#' \dontshow{
+#' options(gmax.processes = 2)
+#' }
+#'
+#' gdb.init_examples()
+#' other <- tempfile()
+#' gdb.create_linked(other, parent = .misha$GROOT)
+#' gwith.db(other, gtrack.ls())
+#' gtrack.ls()
+#'
+#' @export gwith.db
+gwith.db <- function(groot, code) {
+    if (missing(groot) || is.null(groot)) {
+        stop("Usage: gwith.db(groot, code)", call. = FALSE)
+    }
+    if (!file.exists(groot)) {
+        stop(sprintf("Database directory %s does not exist", groot), call. = FALSE)
+    }
+    old_groot <- get0("GROOT", envir = .misha, inherits = FALSE)
+    loaded <- !is.null(old_groot) && !identical(old_groot, "")
+    if (loaded) {
+        # a FASTA genome is current as its file
+        current <- get0("FASTA", envir = .misha, inherits = FALSE)
+        if (is.null(current) || dir.exists(groot)) {
+            current <- old_groot
+        }
+        if (normalizePath(current, mustWork = FALSE) == normalizePath(groot)) {
+            return(code)
+        }
+    }
+    restore <- if (loaded) .gdb.session_reopener() else gdb.unload
+    on.exit(restore(), add = TRUE)
+    gdb.init(groot)
+    code
+}
+
+# The current session (its database, working directory, datasets, virtual tracks), for a function
+# that loads another database for a while. The returned function opens the database again, so its
+# track and interval lists are read as they are then, and puts back the datasets, the working
+# directory and the virtual tracks; once, later calls do nothing. If the database cannot be opened
+# again, the session is put back as it was saved; a dataset that cannot be loaded again is left
+# out, and a working directory that is gone is replaced by the database's tracks directory, each
+# with a warning. When the database and every dataset would read the same lists as when the session
+# was saved (.gdb.lists_source()), the session is put back as it was saved, without reading them.
+.gdb.session_reopener <- function() {
+    saved <- as.list(.misha, all.names = TRUE)
+    roots <- c(saved$GROOT, saved$GDATASETS)
+    # (gdb.reload() rescans the working directory when it is not the tracks directory of a root)
+    sources <- if (identical(saved$GTRACKS_SRC, roots) && !is.null(saved$GWD) && any(saved$GWD == file.path(roots, "tracks"))) {
+        lapply(roots, .gdb.lists_source)
+    }
+    function() {
+        if (is.null(saved)) {
+            return(invisible())
+        }
+        snapshot <- saved
+        saved <<- NULL
+        put_back <- function() {
+            rm(list = ls(.misha, all.names = TRUE), envir = .misha)
+            list2env(snapshot, envir = .misha)
+            .gdb.clear_all_dir_caches()
+            invisible()
+        }
+        if (!is.null(sources) && !any(vapply(sources, is.null, TRUE)) && identical(lapply(roots, .gdb.lists_source), sources)) {
+            return(put_back())
+        }
+        reopened <- tryCatch(
+            {
+                gsetroot(snapshot$GROOT)
+                TRUE
+            },
+            error = function(e) {
+                warning(sprintf("Cannot open the database %s again (%s); its track and interval lists are those from before", snapshot$GROOT, conditionMessage(e)), call. = FALSE)
+                FALSE
+            }
+        )
+        if (!reopened) {
+            return(put_back())
+        }
+        for (ds in snapshot$GDATASETS) {
+            tryCatch(gdataset.load(ds, force = TRUE), error = function(e) {
+                warning(sprintf("Cannot load the dataset %s again (%s); it is not loaded", ds, conditionMessage(e)), call. = FALSE)
+            })
+        }
+        tracks_dir <- file.path(snapshot$GROOT, "tracks")
+        if (!is.null(snapshot$GWD) && normalizePath(snapshot$GWD, mustWork = FALSE) != normalizePath(tracks_dir, mustWork = FALSE)) {
+            tryCatch(.gdir.cd(snapshot$GWD, FALSE), error = function(e) {
+                warning(sprintf("Cannot go back to the directory %s (%s); the working directory is %s", snapshot$GWD, conditionMessage(e), get("GWD", envir = .misha)), call. = FALSE)
+            })
+        }
+        if (is.null(snapshot$GVTRACKS)) {
+            if (exists("GVTRACKS", envir = .misha, inherits = FALSE)) remove(list = "GVTRACKS", envir = .misha)
+        } else {
+            assign("GVTRACKS", snapshot$GVTRACKS, envir = .misha)
+        }
+        invisible()
+    }
+}
+
+# What gdb.reload() reads the track and interval lists of the database at `groot` from when it does
+# not rescan: the bytes of its .db.cache, which every writer rewrites or marks dirty, with the
+# size and time of its chrom_sizes.txt. NULL when the lists would be rescanned from disk instead
+# (the cache is dirty or cannot be read).
+.gdb.lists_source <- function(groot) {
+    if (length(.gdb.cache_dirty_files(groot))) {
+        return(NULL)
+    }
+    cache <- file.path(groot, ".db.cache")
+    size <- file.size(cache)
+    if (is.na(size) || size == 0) {
+        return(NULL)
+    }
+    bytes <- tryCatch(readBin(cache, "raw", size + 1), error = function(e) NULL)
+    if (is.null(bytes)) {
+        return(NULL)
+    }
+    sizes <- file.info(file.path(groot, "chrom_sizes.txt"), extra_cols = FALSE)
+    list(bytes, sizes$size, as.numeric(sizes$mtime))
 }
 
 # The session as it is now (its database, datasets, working directory, virtual tracks), for a
@@ -385,6 +672,9 @@ gdb.create_linked <- function(path, parent) {
 
     parent <- normalizePath(parent, mustWork = TRUE)
     path <- path.expand(path)
+    if (.gdb.is_fasta_root(parent)) {
+        stop("The parent is a FASTA genome (gsetroot() of a FASTA file), not a database", call. = FALSE)
+    }
 
     # Validate parent database
     parent_chrom_sizes <- file.path(parent, "chrom_sizes.txt")

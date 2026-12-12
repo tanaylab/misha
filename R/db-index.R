@@ -343,6 +343,9 @@ gdb.convert_to_indexed <- function(groot = NULL, remove_old_files = FALSE, force
     if (!dir.exists(seq_dir)) {
         stop(sprintf("seq directory does not exist: %s", seq_dir), call. = FALSE)
     }
+    if (.gdb.is_fasta_root(groot)) {
+        stop(sprintf("The genome is the FASTA %s, which has no tracks directory, so misha cannot convert the database; open a database for that (gdb.create() makes one from this FASTA)", normalizePath(file.path(seq_dir, "genome.fa"))), call. = FALSE)
+    }
 
     # Check if already in indexed format
     index_path <- file.path(seq_dir, "genome.idx")

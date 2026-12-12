@@ -306,3 +306,116 @@ test_that("gcor spearman.exact applies gmax.data.size to each pair, also when mu
     expect_match(err(FALSE), sprintf("Result size (at least %d records) exceeded the maximum allowed", n), fixed = TRUE)
     expect_identical(err(TRUE), err(FALSE))
 })
+
+test_that("gcor without an iterator gives each pair the iterator of its own expressions", {
+    gdb.init_examples()
+    gtrack.create("gcor_dense100", "", "dense_track", iterator = 100)
+    scope <- gintervals(c(1, 2), 0, c(200000, 150000))
+    one_pair <- function(e1, e2, method) gcor(e1, e2, intervals = scope, method = method, details = TRUE)
+
+    for (multitask in c(FALSE, TRUE)) {
+        withr::local_options(list(gmultitasking = multitask, gmax.processes = 4))
+        for (method in c("pearson", "spearman", "spearman.exact")) {
+            # pairs of different bin sizes and formats, interleaved
+            got <- gcor("dense_track", "dense_track * 2", "gcor_dense100", "gcor_dense100 + 1",
+                "sparse_track", "sparse_track + 1", "dense_track", "dense_track + 3",
+                intervals = scope, method = method, details = TRUE
+            )
+            expected <- rbind(
+                one_pair("dense_track", "dense_track * 2", method),
+                one_pair("gcor_dense100", "gcor_dense100 + 1", method),
+                one_pair("sparse_track", "sparse_track + 1", method),
+                one_pair("dense_track", "dense_track + 3", method)
+            )
+            expect_identical(got, expected)
+            expect_equal(got$n, c(7000, 3500, 692, 7000))
+            expect_equal(unname(got$cor), rep(1, 4))
+
+            cors <- gcor("gcor_dense100", "gcor_dense100 + 1", "dense_track", "dense_track * 2",
+                intervals = scope, method = method
+            )
+            expect_identical(names(cors), c("gcor_dense100~gcor_dense100 + 1", "dense_track~dense_track * 2"))
+            expect_identical(unname(cors), c(got$cor[2], got$cor[1]))
+        }
+    }
+})
+
+test_that("gcor with virtual tracks gives each pair its own iterator", {
+    gdb.init_examples()
+    scope <- gintervals(c(1, 2), 0, c(200000, 150000))
+    gvtrack.create("gcor_v", "dense_track", func = "avg")
+    withr::defer(gvtrack.rm("gcor_v"))
+    expected <- gcor("dense_track", "dense_track * 2", "sparse_track", "sparse_track + 1",
+        intervals = scope, details = TRUE
+    )
+    got <- gcor("gcor_v", "dense_track * 2", "sparse_track", "sparse_track + 1",
+        intervals = scope, details = TRUE
+    )
+    expect_equal(unname(as.matrix(got)), unname(as.matrix(expected)), tolerance = 1e-12)
+})
+
+test_that("gcor raises the iterator error for a pair whose expressions cannot share an iterator", {
+    gdb.init_examples()
+    gtrack.create("gcor_dense100", "", "dense_track", iterator = 100)
+    gtrack.create_sparse("gcor_sparse2", "", gintervals(1, c(0, 1000), c(100, 1100)), c(1, 2))
+    sc <- gintervals(1, 0, 20000)
+
+    expect_equal(unname(gcor("sparse_track", "sparse_track * 2", intervals = sc)), 1)
+    expect_error(gcor("dense_track", "sparse_track", intervals = sc), "Cannot implicitly determine iterator policy")
+    expect_error(
+        gcor("dense_track", "dense_track", "dense_track", "sparse_track", intervals = sc),
+        "tracks in different formats"
+    )
+    expect_error(
+        gcor("dense_track", "dense_track", "dense_track", "gcor_dense100", intervals = sc),
+        "tracks with different bin sizes"
+    )
+    expect_error(
+        gcor("dense_track", "dense_track", "sparse_track", "gcor_sparse2", intervals = sc),
+        "more than one sparse track"
+    )
+})
+
+test_that("gcor with an explicit iterator scans all pairs over it", {
+    gdb.init_examples()
+    gtrack.create("gcor_dense100", "", "dense_track", iterator = 100)
+    sc <- gintervals(1, 0, 100000)
+    got <- gcor("dense_track", "gcor_dense100", "sparse_track", "dense_track",
+        intervals = sc, iterator = 100, details = TRUE
+    )
+    expected <- rbind(
+        gcor("dense_track", "gcor_dense100", intervals = sc, iterator = 100, details = TRUE),
+        gcor("sparse_track", "dense_track", intervals = sc, iterator = 100, details = TRUE)
+    )
+    expect_identical(got, expected)
+    expect_equal(got$n, c(1000, 1000))
+})
+
+test_that("gcor with 2D tracks uses one iterator for all the pairs", {
+    gdb.init_examples()
+    r <- gextract("rects_track", gintervals.2d.all())
+    gtrack.2d.create("gcor_rects2", "", r[, 1:6], seq_len(nrow(r)))
+    gtrack.create("gcor_dense50", "", "dense_track * 3 + 1", iterator = 50)
+    band <- c(-1e6, 1e6)
+
+    for (b in list(NULL, band)) {
+        expect_error(
+            gcor("rects_track", "rects_track * 2", "gcor_rects2", "gcor_rects2 + 1", band = b),
+            "more than one rectangles track"
+        )
+    }
+    expect_error(
+        gcor("rects_track", "rects_track * 2", "dense_track", "gcor_dense50"),
+        "tracks in different formats"
+    )
+    gvtrack.create("gcor_v2d", "rects_track", func = "area")
+    withr::defer(gvtrack.rm("gcor_v2d"))
+    expect_error(gcor("gcor_v2d", "rects_track", "dense_track", "gcor_dense50"))
+
+    # pairs on one 2D track share its iterator, with and without a band
+    for (b in list(NULL, band)) {
+        got <- gcor("rects_track", "rects_track * 2", "rects_track", "rects_track + 1", band = b, details = TRUE)
+        expect_equal(unname(got$cor), c(1, 1))
+        expect_identical(got$n[1], got$n[2])
+    }
+})

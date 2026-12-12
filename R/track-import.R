@@ -149,6 +149,15 @@
 #' 'Sparse' track
 #' @param defval default track value
 #' @param attrs a named vector or list of attributes to be set on the track after import
+#' @param func per-bin aggregation of the values of a 'Dense' track (positive
+#' 'binsize'), as in \code{\link{gtrack.create_dense}}: one of
+#' \code{"weighted.mean"} (default), \code{"weighted.sum"}, \code{"max"},
+#' \code{"min"}, \code{"median"}, \code{"count"} and \code{"coverage"}.
+#' \code{func = "coverage"} on a BED file without scores gives a pileup track
+#' (mean number of records per base). A bin gets what
+#' \code{\link{gtrack.create_dense}} gives it for the records of the file and
+#' 'defval'. Must be left at the default for a 'Sparse' track ('binsize' 0) and
+#' for a Parquet file.
 #' @return None.
 #' @seealso \code{\link{gtrack.import_set}}, \code{\link{gtrack.rm}},
 #' \code{\link{gtrack.info}}, \code{\link{gdir.create}}, \code{\link{gextract}}
@@ -197,10 +206,23 @@
 #' }
 #'
 #' @export gtrack.import
-gtrack.import <- function(track = NULL, description = NULL, file = NULL, binsize = NULL, defval = NaN, attrs = NULL) {
+gtrack.import <- function(track = NULL, description = NULL, file = NULL, binsize = NULL, defval = NaN, attrs = NULL, func = "weighted.mean") {
     if (is.null(substitute(track)) || is.null(description) || is.null(file)) {
-        stop("Usage: gtrack.import(track, description, file, binsize, defval = NaN, attrs = NULL)", call. = FALSE)
+        stop("Usage: gtrack.import(track, description, file, binsize, defval = NaN, attrs = NULL, func = \"weighted.mean\")", call. = FALSE)
     }
+
+    valid_funcs <- c("weighted.mean", "weighted.sum", "max", "min", "median", "count", "coverage")
+    if (!is.character(func) || length(func) != 1L || !(func %in% valid_funcs)) {
+        stop(sprintf(
+            "Invalid 'func': must be one of %s",
+            paste0("\"", valid_funcs, "\"", collapse = ", ")
+        ), call. = FALSE)
+    }
+    if (func != "weighted.mean" && (is.null(binsize) || is.na(binsize) || binsize <= 0)) {
+        stop(sprintf("func = \"%s\" needs a positive binsize: a Sparse track has no bins to aggregate in", func), call. = FALSE)
+    }
+    func_canonical <- if (func == "median") "weighted.median" else func
+    func_suffix <- if (func == "weighted.mean") "" else sprintf(", func = \"%s\"", func)
 
     .gcheckroot()
 
@@ -240,6 +262,9 @@ gtrack.import <- function(track = NULL, description = NULL, file = NULL, binsize
             if (file.exists(file) && identical(readBin(file, "raw", 4), charToRaw("PAR1"))) {
                 if (is.null(binsize) || is.na(binsize) || binsize == 0) {
                     stop("Parquet import creates dense tracks; binsize must be > 0", call. = FALSE)
+                }
+                if (func != "weighted.mean") {
+                    stop("func is not supported for a Parquet file: its bins are the weighted mean of the values", call. = FALSE)
                 }
                 pq_columns <- .gcall("parquet_columns", file, file.original, .misha_env())$name
                 pq_columns <- setdiff(pq_columns, c("chrom", "start", "end"))
@@ -287,7 +312,7 @@ gtrack.import <- function(track = NULL, description = NULL, file = NULL, binsize
                             end = bed_parsed$intervals$end,
                             value = as.numeric(bed_parsed$values)
                         )
-                        .gcall("gtrack_create_dense", trackstr, intervalData, binsize, defval, "weighted.mean", .misha_env())
+                        .gcall("gtrack_create_dense", trackstr, intervalData, binsize, defval, func_canonical, .misha_env())
                     } else {
                         .gcall("gtrack_create_sparse", trackstr, bed_parsed$intervals, bed_parsed$values, .misha_env())
                     }
@@ -299,7 +324,7 @@ gtrack.import <- function(track = NULL, description = NULL, file = NULL, binsize
                     # file may be a temporary unzipped copy that is
                     # deleted before this call returns; file.original is what the user
                     # asked for, and is what C++ names in its diagnostics.
-                    .gcall("gtrackimportwig", trackstr, file, file.original, binsize, defval, .misha_env())
+                    .gcall("gtrackimportwig", trackstr, file, file.original, binsize, defval, func_canonical, .misha_env())
                 }
             })
 
@@ -310,9 +335,9 @@ gtrack.import <- function(track = NULL, description = NULL, file = NULL, binsize
                     .gdb.add_track(trackstr)
                     if (used_bed) {
                         bed_binsize <- if (!is.null(binsize) && !is.na(binsize) && binsize > 0) binsize else 0
-                        .gtrack_set_created_attrs(trackstr, description, sprintf("gtrack.import(%s, description, \"%s\", %d, %g, attrs)", trackstr, file.original, bed_binsize, defval), attrs)
+                        .gtrack_set_created_attrs(trackstr, description, sprintf("gtrack.import(%s, description, \"%s\", %d, %g, attrs%s)", trackstr, file.original, bed_binsize, defval, func_suffix), attrs)
                     } else {
-                        .gtrack_set_created_attrs(trackstr, description, sprintf("gtrack.import(%s, description, \"%s\", %d, %g, attrs)", trackstr, file.original, binsize, defval), attrs)
+                        .gtrack_set_created_attrs(trackstr, description, sprintf("gtrack.import(%s, description, \"%s\", %d, %g, attrs%s)", trackstr, file.original, binsize, defval, func_suffix), attrs)
                         if (!is.null(pq_columns)) {
                             .gtrack_restore_parquet_attrs(trackstr, pq_metadata[[pq_columns]], description, names(attrs))
                         }
@@ -652,6 +677,7 @@ gtrack.import_mappedseq <- function(track = NULL, description = NULL, file = NUL
 #' @export gtrack.import_set
 gtrack.import_set <- function(description = NULL, path = NULL, binsize = NULL, track.prefix = NULL, defval = NaN) {
     .gcheckroot()
+    .gcheck_writable("create tracks")
 
     if (is.null(description) || is.null(path) || is.null(binsize)) {
         stop("Usage: gtrack.import_set(description, path, binsize, track.prefix = NULL, defval = NaN)", call. = FALSE)

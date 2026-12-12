@@ -1,3 +1,22 @@
+# Explicit column names must not repeat each other or the names of the columns gextract adds
+# (the coordinates, the joined intervals' coordinates, intervalID): the result would have two
+# columns of one name, and `$` would return the first.
+.gextract_check_colnames <- function(colnames) {
+    if (is.null(colnames)) {
+        return(invisible())
+    }
+    reserved <- c("chrom", "start", "end", "chrom1", "start1", "end1", "chrom2", "start2", "end2", "intervalID")
+    bad <- intersect(colnames, reserved)
+    if (length(bad)) {
+        stop(sprintf("gextract cannot have a value column named \"%s\": it is the name of a column gextract adds (the coordinates or intervalID)", bad[1]), call. = FALSE)
+    }
+    dup <- colnames[duplicated(colnames)]
+    if (length(dup)) {
+        stop(sprintf("colnames would give two columns named \"%s\"", dup[1]), call. = FALSE)
+    }
+    invisible()
+}
+
 #' Returns evaluated track expression
 #'
 #' Returns the result of track expressions evaluation for each of the iterator
@@ -47,7 +66,9 @@
 #' @param ... track expression
 #' @param intervals genomic scope for which the function is applied
 #' @param colnames sets the columns names in the returned value. If 'NULL'
-#' names are set to track expression.
+#' names are set to track expression. The names must differ from each other
+#' and from the columns gextract adds ('chrom', 'start', 'end', 'chrom1', ...,
+#' 'end2', 'intervalID').
 #' @param iterator track expression iterator. If 'NULL' iterator is determined
 #' implicitly based on track expressions.
 #' @param band track expression band. If 'NULL' no band is used.
@@ -99,6 +120,7 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
         stop("Usage: gextract([expr]+, intervals, colnames = NULL, iterator = NULL, band = NULL, file = NULL, intervals.set.out = NULL, intervals_join = 'id')", call. = FALSE)
     }
     intervals_join <- match.arg(intervals_join)
+    .gextract_check_colnames(colnames)
     if (identical(intervals_join, "intervals")) {
         if (!is.null(file)) {
             stop("intervals_join='intervals' cannot be combined with 'file'; extract to memory and write the joined result yourself.", call. = FALSE)
@@ -518,8 +540,16 @@ gsummary <- function(expr = NULL, intervals = NULL, iterator = NULL, band = NULL
 #' @param expr2 second track expression
 #' @param ... additional track expressions, supplied as pairs (expr3, expr4, ...)
 #' @param intervals genomic scope for which the function is applied
-#' @param iterator track expression iterator. If 'NULL' iterator is determined
-#' implicitly based on track expression.
+#' @param iterator track expression iterator. If 'NULL' the iterator is
+#' determined implicitly. When all the expressions of the call together imply
+#' one iterator, every pair is computed over it in one scan, so a pair whose
+#' two expressions imply no iterator of their own (such as two sequence virtual
+#' tracks) is computed over the iterator the other expressions imply.
+#' Otherwise, when the expressions are one-dimensional, each pair gets the
+#' iterator its own two expressions imply, so different pairs may use tracks of
+#' different bin sizes or formats; a pair whose two expressions do not imply an
+#' iterator then raises an error. A call with a 2D track, a 2D scope or a band
+#' uses one iterator for all the pairs, as before.
 #' @param band track expression band. If 'NULL' no band is used.
 #' @param method correlation method to use. One of 'pearson' (default),
 #' 'spearman' (approximate, memory-efficient), or 'spearman.exact' (exact,
@@ -618,31 +648,43 @@ gcor <- function(expr1 = NULL, expr2 = NULL, ..., intervals = NULL, iterator = N
 
     method <- match.arg(method)
 
-    # Select C++ function based on method
-    if (method == "pearson") {
-        if (.ggetOption("gmultitasking")) {
-            res <- .gcall("gtrackcor_multitask", exprs, intervals, .iterator, band, .misha_env())
-        } else {
-            res <- .gcall("gtrackcor", exprs, intervals, .iterator, band, .misha_env())
-        }
-    } else if (method == "spearman") {
-        if (.ggetOption("gmultitasking")) {
-            res <- .gcall("gtrackcor_spearman_multitask", exprs, intervals, .iterator, band, .misha_env())
-        } else {
-            res <- .gcall("gtrackcor_spearman", exprs, intervals, .iterator, band, .misha_env())
-        }
-    } else if (method == "spearman.exact") {
-        if (.ggetOption("gmultitasking")) {
-            res <- .gcall("gtrackcor_spearman_exact_multitask", exprs, intervals, .iterator, band, .misha_env())
-        } else {
-            res <- .gcall("gtrackcor_spearman_exact", exprs, intervals, .iterator, band, .misha_env())
+    cor_fn <- switch(method,
+        pearson = "gtrackcor",
+        spearman = "gtrackcor_spearman",
+        spearman.exact = "gtrackcor_spearman_exact"
+    )
+    if (.ggetOption("gmultitasking")) {
+        cor_fn <- paste0(cor_fn, "_multitask")
+    }
+    run_cor <- function(pair_exprs) {
+        res <- .gcall(cor_fn, pair_exprs, intervals, .iterator, band, .misha_env())
+        if (is.null(dim(res))) matrix(res, nrow = 1, dimnames = list(NULL, names(res))) else res
+    }
+
+    # Without an iterator each pair of 1D expressions gets the iterator its own two expressions
+    # imply. Pairs that imply the same iterator are scanned together, and when all of them do that
+    # is one scan over all the expressions. A call with a band, a 2D track or a 2D scope is one
+    # scan over the iterator all its expressions imply.
+    pair_groups <- list(seq_len(num_pairs))
+    if (is.null(.iterator) && is.null(band) && num_pairs > 1) {
+        shared <- tryCatch(.gcall("gcor_implicit_iterator", exprs, intervals, .misha_env()), error = function(e) NULL)
+        is_2d <- is.null(shared) && isTRUE(tryCatch(.gcall("gcor_is_2d", exprs, intervals, .misha_env()), error = function(e) FALSE))
+        if (is.null(shared) && !is_2d) {
+            pair_iterators <- vapply(seq_len(num_pairs), function(i) {
+                it <- .gcall("gcor_implicit_iterator", exprs[c(2 * i - 1, 2 * i)], intervals, .misha_env())
+                paste(class(it), it)
+            }, character(1))
+            pair_groups <- unname(split(seq_len(num_pairs), factor(pair_iterators, levels = unique(pair_iterators))))
         }
     }
 
-    if (is.null(dim(res))) {
-        stats_matrix <- matrix(res, nrow = 1, dimnames = list(NULL, names(res)))
+    if (length(pair_groups) == 1) {
+        stats_matrix <- run_cor(exprs)
     } else {
-        stats_matrix <- res
+        group_stats <- lapply(pair_groups, function(pairs) {
+            run_cor(exprs[as.vector(rbind(2 * pairs - 1, 2 * pairs))])
+        })
+        stats_matrix <- do.call(rbind, group_stats)[order(unlist(pair_groups)), , drop = FALSE]
     }
 
     pair_names <- if (is.null(names)) {
