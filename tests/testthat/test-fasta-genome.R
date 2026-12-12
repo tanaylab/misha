@@ -297,7 +297,7 @@ test_that("a FASTA index whose line width is not the file's is an error, not a r
     writeLines(c(">chrA", "ACGTACGTAC", "ACGTACGTAC", "ACG"), fa)
     writeLines("chrA\t23\t6\t12\t13", paste0(fa, ".fai"))
     gsetroot(fa)
-    expect_error(gseq.extract(gintervals("chrA", 0, 23)), "index does not match .*chrA has a line end among its bases")
+    expect_error(gseq.extract(gintervals("chrA", 0, 23)), "index does not match .*x\\.fa: chromosome chrA has a line end among its bases")
     expect_error(gseq.extract(gintervals("chrA", 8, 12)), "index does not match")
     expect_equal(gseq.extract(gintervals("chrA", 0, 10)), "ACGTACGTAC")
 })

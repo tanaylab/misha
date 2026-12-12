@@ -88,6 +88,7 @@ private:
 	// marked by seq/fasta_genome): name -> .fai line
 	struct FaiEntry { int64_t size, offset, line_bases, line_bytes; };
 	bool                                      m_fasta_mode;
+	std::string                               m_fasta_name;
 	std::unordered_map<std::string, FaiEntry> m_fai;
 	void read_fasta(const GInterval &interval, const GenomeChromKey &chromkey, std::vector<char> &result);
 };
