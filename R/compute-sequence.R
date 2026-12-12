@@ -251,14 +251,28 @@ gseq.extract <- function(intervals = NULL, pad = FALSE, mask = NULL) {
 }
 
 # The sequences `seqs` of the rows of `intervals` with their bases inside `mask` replaced by N
-.gseq_mask_seqs <- function(intervals, seqs, mask) {
+.gseq_mask_seqs <- function(intervals, seqs, mask, chunk_size = 2^30) {
     spans <- .gseq_mask_spans(
         as.character(intervals$chrom), intervals$start, intervals$end, nchar(seqs),
         .gonehot_minus(intervals$strand, nrow(intervals)), mask
     )
-    for (i in seq_len(nrow(spans))) {
-        r <- spans$row[i]
-        substr(seqs[r], spans$from[i], spans$to[i]) <- strrep("N", spans$to[i] - spans$from[i] + 1)
+    if (!nrow(spans)) {
+        return(seqs)
+    }
+    # the sequences with spans are pasted into strings of up to 2 * chunk_size characters (R's limit
+    # is 2^31 - 1), their bytes in the spans set to N in one assignment, and cut back
+    rows <- sort(unique(spans$row))
+    lens <- nchar(seqs[rows])
+    chunk <- cumsum(as.numeric(lens)) %/% chunk_size
+    for (ch in unique(chunk)) {
+        cr <- rows[chunk == ch]
+        clen <- lens[chunk == ch]
+        offs <- cumsum(c(0, clen))[seq_along(cr)]
+        sel <- spans$row %in% cr
+        k <- match(spans$row[sel], cr)
+        bytes <- charToRaw(paste(seqs[cr], collapse = ""))
+        bytes[sequence(spans$to[sel] - spans$from[sel] + 1, offs[k] + spans$from[sel])] <- charToRaw("N")
+        seqs[cr] <- substring(rawToChar(bytes), offs + 1, offs + clen)
     }
     seqs
 }
@@ -266,6 +280,10 @@ gseq.extract <- function(intervals = NULL, pad = FALSE, mask = NULL) {
 .gseq_check_mask <- function(mask) {
     if (!is.data.frame(mask) || !all(c("chrom", "start", "end") %in% names(mask))) {
         stop("mask must be a data frame of intervals (chrom, start, end)", call. = FALSE)
+    }
+    na <- which(is.na(mask$start) | is.na(mask$end))
+    if (length(na)) {
+        stop(sprintf("mask row %d has no start or end (NA); give end = Inf to mask to the chromosome end", na[1]), call. = FALSE)
     }
 }
 
