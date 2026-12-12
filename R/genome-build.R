@@ -932,7 +932,7 @@ gdb.build_genome <- function(name,
         stop("`gc_track` must be TRUE or FALSE.", call. = FALSE)
     }
     # the arguments gdb.install_intervals() takes, checked before anything is downloaded or built
-    .check_set_naming_args(naming, prefix, gene_sets, blacklist)
+    .check_set_naming_args(naming, prefix, gene_sets, blacklist, sets)
 
     res <- .resolve_genome(name, registry = registry)
     recipe <- res$recipe
@@ -1324,7 +1324,7 @@ gdb.install_intervals <- function(groot,
         choices = c("genes", "rmsk", "cgi", "cytoband", "blacklist"),
         several.ok = TRUE
     )
-    names_args <- .check_set_naming_args(naming, prefix, gene_sets, blacklist)
+    names_args <- .check_set_naming_args(naming, prefix, gene_sets, blacklist, sets)
     tgdb <- names_args$tgdb
     prefix <- names_args$prefix
     gene_sets <- names_args$gene_sets
@@ -1760,15 +1760,18 @@ gdb.install_intervals <- function(groot,
 # Checks the arguments that name the interval sets of gdb.install_intervals() and
 # gdb.build_genome() (naming, prefix, gene_sets) and the blacklist file or URL; returns tgdb
 # (naming = "tgdb") and the prefix and gene_sets to use
-.check_set_naming_args <- function(naming, prefix, gene_sets, blacklist) {
+.check_set_naming_args <- function(naming, prefix, gene_sets, blacklist, sets) {
     if (!is.null(naming) && !identical(naming, "tgdb")) {
         stop("`naming` must be NULL or \"tgdb\".", call. = FALSE)
     }
     if (!is.character(prefix) || length(prefix) != 1L || is.na(prefix)) {
         stop("`prefix` must be a single character string.", call. = FALSE)
     }
-    if (!is.null(gene_sets) && (!is.character(gene_sets) || anyNA(gene_sets) || !all(c("tss", "exons", "utr3", "utr5") %in% names(gene_sets)))) {
-        stop("`gene_sets` must be a character vector with the names tss, exons, utr3 and utr5.", call. = FALSE)
+    # (NA skips a role; the genes set needs the four names)
+    gene_sets_ok <- (is.character(gene_sets) || (is.logical(gene_sets) && all(is.na(gene_sets)))) &&
+        all(c("tss", "exons", "utr3", "utr5") %in% names(gene_sets))
+    if (!gene_sets_ok && (!is.null(gene_sets) || "genes" %in% sets)) {
+        stop("`gene_sets` must be a character vector with the names tss, exons, utr3 and utr5 (NA skips a role).", call. = FALSE)
     }
     tgdb <- identical(naming, "tgdb")
     if (tgdb) {

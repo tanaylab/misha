@@ -250,6 +250,36 @@ test_that("genome_info.yaml records the names the sets were installed under", {
     expect_true(all(recorded_sets(groot) %in% gintervals.ls()))
 })
 
+test_that("an NA in gene_sets skips that role; gene_sets = NULL is refused before anything is fetched when genes are installed", {
+    groot <- make_tiny_groot_for_naming()
+    local_fake_ucsc()
+    bed <- withr::local_tempfile(fileext = ".bed")
+    writeLines(blacklist_bed, bed)
+    suppressMessages(gdb.install_intervals(groot, list(source = "ucsc", assembly = "hg38"),
+        sets = c("genes", "blacklist"), blacklist = bed, verbose = FALSE,
+        gene_sets = c(tss = "tss", exons = "exon", utr3 = NA, utr5 = NA)
+    ))
+    expect_setequal(gintervals.ls(), c("tss", "exon", "blacklist"))
+
+    testthat::local_mocked_bindings(
+        .ucsc_fetch_assets = function(recipe, sets, workdir, verbose = TRUE) stop("no fetch expected"),
+        .package = "misha"
+    )
+    expect_error(
+        gdb.install_intervals(groot, list(source = "ucsc", assembly = "hg38"), sets = "genes", gene_sets = NULL, overwrite = TRUE, verbose = FALSE),
+        "`gene_sets` must be a character vector"
+    )
+    expect_error(
+        gdb.install_intervals(groot, list(source = "ucsc", assembly = "hg38"), sets = "genes", gene_sets = c(tss = "t", exons = "e", utr3 = "u3"), overwrite = TRUE, verbose = FALSE),
+        "`gene_sets` must be a character vector"
+    )
+    # without the genes set, gene_sets = NULL is not used
+    suppressMessages(gdb.install_intervals(groot, list(source = "manual", assembly = "hg38", fasta = "file:///x.fa"),
+        sets = "blacklist", blacklist = bed, verbose = FALSE, overwrite = TRUE, gene_sets = NULL
+    ))
+    expect_true("blacklist" %in% gintervals.ls())
+})
+
 test_that("gdb.build_genome checks naming, prefix, gene_sets and blacklist before building", {
     dir <- withr::local_tempdir()
     calls <- new.env()
@@ -275,4 +305,6 @@ test_that("gdb.build_genome checks naming, prefix, gene_sets and blacklist befor
     expect_error(build(sets = "blacklist", blacklist = c("a", "b")), "`blacklist` must be NULL")
     expect_equal(calls$n, 0)
     expect_false(dir.exists(root))
+    # an NA gene set passes the checks
+    expect_error(build(gene_sets = c(tss = "tss", exons = "exon", utr3 = NA, utr5 = NA)), "no build expected")
 })
