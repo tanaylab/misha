@@ -68,7 +68,7 @@ options(gmax.processes = 2)
 }
 
 gdb.init_examples()
-dest <- file.path(tempdir(), "subset")
+dest <- tempfile("subset")
 gdb.subset(dest,
     tracks = c("dense_*", "sparse_track"), chroms = c("chr1", "chrX"),
     verbose = FALSE

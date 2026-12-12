@@ -212,3 +212,49 @@ test_that("gdb.subset copies a track of a loaded dataset into the subset", {
     expect_true(dir.exists(file.path(sub, "tracks", "ds_track.track")))
     check_subset(sub, before, "ds_track", "chr1")
 })
+
+test_that("gdb.subset leaves the random number stream alone and returns the absolute path", {
+    db <- make_subset_db("indexed")
+    set.seed(60427)
+    state <- .Random.seed
+    withr::with_dir(db$base, sub <- gdb.subset("rel_sub", tracks = "dense", verbose = FALSE))
+    expect_identical(.Random.seed, state)
+    expect_equal(sub, file.path(db$base, "rel_sub"))
+    withr::with_dir(db$base, sub2 <- gdb.subset("x/../nested/sub", tracks = "dense", verbose = FALSE))
+    expect_equal(sub2, file.path(db$base, "nested", "sub"))
+    withr::with_envvar(c(HOME = db$base), sub3 <- gdb.subset("~/home_sub", verbose = FALSE))
+    expect_equal(sub3, file.path(db$base, "home_sub"))
+    expect_message(gdb.subset(file.path(db$base, "loud"), tracks = "dense"), file.path(db$base, "loud"), fixed = TRUE)
+    expect_identical(.Random.seed, state)
+})
+
+test_that("gdb.subset copies chrom_aliases.tsv, cut to the kept chromosomes, and pssms/", {
+    for (format in c("per-chromosome", "indexed")) {
+        db <- make_subset_db(format)
+        writeLines(c(
+            "canonical\talias\tsource",
+            "chr1\tNC_000001\trefseq",
+            "chr2\tNC_000002\trefseq",
+            "chr3\tNC_000003\trefseq"
+        ), file.path(db$root, "chrom_aliases.tsv"))
+        dir.create(file.path(db$root, "pssms"), showWarnings = FALSE)
+        writeLines("key\tdata", file.path(db$root, "pssms", "motifs.key"))
+        writeLines("1\t2", file.path(db$root, "pssms", "motifs.data"))
+        gdb.init(db$root)
+        want <- gextract("dense", gintervals("NC_000001", 0, 100))$dense
+
+        all_sub <- gdb.subset(file.path(db$base, "all"), tracks = "dense", verbose = FALSE)
+        expect_equal(readLines(file.path(all_sub, "chrom_aliases.tsv")), readLines(file.path(db$root, "chrom_aliases.tsv")))
+        expect_setequal(list.files(file.path(all_sub, "pssms")), c("motifs.key", "motifs.data"))
+        expect_equal(readLines(file.path(all_sub, "pssms", "motifs.data")), "1\t2")
+        expect_equal(gwith.db(all_sub, gextract("dense", gintervals("NC_000001", 0, 100))$dense), want)
+
+        cut_sub <- gdb.subset(file.path(db$base, "cut"), tracks = "dense", chroms = c("chr1", "chr3"), verbose = FALSE)
+        expect_equal(readLines(file.path(cut_sub, "chrom_aliases.tsv")), c("canonical\talias\tsource", "chr1\tNC_000001\trefseq", "chr3\tNC_000003\trefseq"))
+        expect_setequal(list.files(file.path(cut_sub, "pssms")), c("motifs.key", "motifs.data"))
+        gwith.db(cut_sub, {
+            expect_equal(gextract("dense", gintervals("NC_000001", 0, 100))$dense, want)
+            expect_error(gintervals("NC_000002", 0, 100))
+        })
+    }
+})
