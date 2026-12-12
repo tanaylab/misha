@@ -1246,7 +1246,7 @@ gsynth.train <- function(...,
         dim_sizes <- integer(0)
         total_bins <- 1L
         exprs <- "1"
-        to_flat <- function(data) rep(1L, nrow(data))
+        to_flat <- function(track_data) rep(1L, nrow(track_data))
         message("Setting up iterator positions...")
     } else {
         n_dims <- length(dim_specs)

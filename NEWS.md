@@ -20,7 +20,10 @@
 * `gsynth.train()` and `gsynth.sample()` work on scopes with more iterator bins than `gmax.data.size`: they process the intervals in chunks of whole rows, one after the other or in parallel, set by the new arguments `max_chunk_size`, `allow_parallel` and `num_cores`. A trained model does not depend on the chunks. A sample of several chunks draws each chunk from a seed of its own, drawn from `seed`, so it does not depend on the number of processes; calls that fit in one chunk, which includes every call that worked before, return the same sequences as before.
 * **Behavior fix:** `gsynth.sample()` keeps the CDF that `gsynth.forbid_kmer()` rebuilt for a sparse bin (fewer than `min_obs` k-mers) instead of sampling it uniformly, so the forbidden k-mer no longer appears there. A sparse bin used only as a `cell_merge` target is now sampled uniformly too.
 * `gvtrack.create()` accepts `func = "mean"` for `"avg"` and `func = "std"` for `"stddev"`.
-* `gtrack.rm()` and `gintervals.rm()` with `force = TRUE` on a name that does not exist do nothing; on a read-only database they warned about the cache.
+* `gtrack.writer()`: closing a writer after `gdir.cd()` to another directory creates the tracks it named, with their attributes, in the directory it was created in. A writer whose directory was removed can only be aborted.
+* `gsynth.sample()` in chunks leaves the same random state whatever `allow_parallel` and `num_cores` are, reports a failed chunk by its number either way, and checks the output path before sampling. Chunk workers of `gsynth.train()` and `gsynth.sample()` run with multitasking off, and with `options(gmultitasking = FALSE)` the chunks run one after the other.
+* The blacklist BED of `gdb.install_intervals()` may have a header, track and browser lines and comments; a line that cannot be parsed stops the call before anything is downloaded or installed. `gene_sets = NULL` is refused before any download when the genes set is installed.
+* `gwith.db()` on exit restores the session it found: it reopens the database when its track or interval lists may have changed, and warns about a dataset or working directory that is gone.
 
 # misha 5.22.1
 
