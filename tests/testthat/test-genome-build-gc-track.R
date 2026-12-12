@@ -78,3 +78,22 @@ test_that("gdb.build_genome(gc_track = TRUE) creates seq.G_or_C", {
     suppressMessages(gdb.build_genome("fixture", path = root, sets = character(0), gc_track = TRUE, verbose = FALSE))
     expect_equal(gextract("seq.G_or_C", gintervals.all())$start, c(1, 2, 5, 6))
 })
+
+test_that("gdb.install_gc_track writes positions of 2^31 and more as 64-bit integers", {
+    small <- c(0, 5, 2^31 - 2)
+    expect_identical(.gc_track_records(small), as.vector(rbind(as.integer(small), 0L, as.integer(small) + 1L, 0L, 1065353216L)))
+    bytes <- function(pos) writeBin(.gc_track_records(pos), raw(), size = 4L, endian = "little")
+    int64 <- function(x) {
+        out <- raw(8)
+        for (i in 1:8) {
+            out[i] <- as.raw(x %% 256)
+            x <- x %/% 256
+        }
+        out
+    }
+    one <- as.raw(c(0x00, 0x00, 0x80, 0x3f))
+    for (pos in c(2^31 - 2, 2^31 - 1, 2^31, 2^32 - 1, 2^32 + 7, 3e9 + 11, 2^40 + 3)) {
+        expect_identical(bytes(pos), c(int64(pos), int64(pos + 1), one))
+    }
+    expect_identical(bytes(c(2^31, 5)), c(bytes(2^31), bytes(5)))
+})

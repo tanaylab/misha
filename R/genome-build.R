@@ -1912,6 +1912,29 @@ gdb.install_intervals <- function(groot,
 # Bases gdb.install_gc_track() reads at a time
 .gc_track_step <- function() 2^24
 
+# The Sparse track records (int64 start, int64 end, float value 1) of the 1 bp intervals at the
+# positions `pos` (doubles), as the 32-bit words writeBin(size = 4, endian = "little") writes: each
+# int64 as its low and high words, which R integers hold as signed values (the word 2^31, -2^31
+# signed, as NA_integer_, whose bits it is)
+.gc_track_records <- function(pos) {
+    one <- 1065353216L # the bits of the float 1.0
+    if (!length(pos) || max(pos) < 2^31 - 1) {
+        p <- as.integer(pos)
+        return(as.vector(rbind(p, 0L, p + 1L, 0L, one)))
+    }
+    word <- function(x) {
+        x <- x %% 2^32
+        big <- x >= 2^31
+        x[big] <- x[big] - 2^32
+        out <- rep(NA_integer_, length(x))
+        ok <- x != -2^31
+        out[ok] <- as.integer(x[ok])
+        out
+    }
+    end <- pos + 1
+    as.vector(rbind(word(pos), word(pos %/% 2^32), word(end), word(end %/% 2^32), one))
+}
+
 #' Create the G or C track of a database from its sequence
 #'
 #' Creates a Sparse track with one 1 bp interval of value 1 at every G or C
@@ -1964,7 +1987,6 @@ gdb.install_gc_track <- function(groot, track = "seq.G_or_C", overwrite = FALSE)
 
     chroms <- gintervals.all()
     step <- .gc_track_step()
-    one <- 1065353216L # the bits of the float 1.0
     total <- 0
     .gtrack.create_atomic(track, function() {
         # the staging directory of the creation (.gtrack.create_atomic), which the C++ writers read
@@ -1985,9 +2007,9 @@ gdb.install_gc_track <- function(groot, track = "seq.G_or_C", overwrite = FALSE)
                             end <- min(start + step, size)
                             bases <- as.integer(charToRaw(gseq.extract(gintervals(chrom, start, end))))
                             # G, C, g, c
-                            pos <- as.integer(start + which(bases == 71L | bases == 67L | bases == 103L | bases == 99L) - 1)
+                            pos <- start + which(bases == 71L | bases == 67L | bases == 103L | bases == 99L) - 1
                             if (length(pos)) {
-                                writeBin(as.vector(rbind(pos, 0L, pos + 1L, 0L, one)), con, size = 4L, endian = "little")
+                                writeBin(.gc_track_records(pos), con, size = 4L, endian = "little")
                                 total <<- total + length(pos)
                             }
                         }
