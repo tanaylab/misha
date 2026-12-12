@@ -36,6 +36,11 @@
 #' database they stop with an error and keep what was written, so that the
 #' writer can be closed once its database is set again.
 #'
+#' The track names are relative to the directory (\code{\link{gdir.cd}}) the
+#' writer was created in, whatever the working directory is when \code{write},
+#' \code{close} or \code{abort} run. If that directory is removed, only
+#' \code{abort} works.
+#'
 #' The data files of a track are those \code{\link{gtrack.create_dense}} writes
 #' for the same intervals and values. The attributes are those
 #' \code{\link{gtrack.import}} sets (\code{created.by}, \code{created.date},
@@ -175,6 +180,7 @@ gtrack.writer <- function(tracks = NULL, binsize = NULL, description = "", overw
     w <- new.env(parent = emptyenv())
     state <- new.env(parent = emptyenv())
     state$root <- get("GROOT", envir = .misha)
+    state$gwd <- get("GWD", envir = .misha)
     state$tracks <- tracks
     state$finals <- finals
     state$staging <- staging
@@ -271,6 +277,17 @@ print.gtrack.writer <- function(x, ...) {
     invisible()
 }
 
+# Stops if the directory the writer was created in (the one its track names are relative to) was removed
+.gtrack.writer.check_dir <- function(state) {
+    if (!dir.exists(state$gwd)) {
+        stop(sprintf(
+            "The directory %s that the writer was created in no longer exists: the writer can only be aborted",
+            state$gwd
+        ), call. = FALSE)
+    }
+    invisible()
+}
+
 # The attributes of one track: a value that has names is looked up by the track's name
 .gtrack.writer.track_attrs <- function(attrs, track) {
     res <- list()
@@ -295,6 +312,7 @@ print.gtrack.writer <- function(x, ...) {
         stop("The writer is closed", call. = FALSE)
     }
     .gtrack.writer.check_root(state)
+    .gtrack.writer.check_dir(state)
     if (length(chrom) != 1 || is.na(chrom)) {
         stop("chrom must be one chromosome name", call. = FALSE)
     }
@@ -377,6 +395,7 @@ print.gtrack.writer <- function(x, ...) {
         stop("The writer is closed", call. = FALSE)
     }
     .gtrack.writer.check_root(state)
+    .gtrack.writer.check_dir(state)
     .gtrack.writer.check_attrs(attrs)
     all_attrs <- as.list(state$attrs)
     for (name in names(attrs)) {
@@ -387,6 +406,14 @@ print.gtrack.writer <- function(x, ...) {
     staging <- state$staging
     asides <- vapply(finals, .gtrack.writer.aside, character(1), USE.NAMES = FALSE)
     track_attrs <- lapply(tracks, function(track) .gtrack.writer.track_attrs(all_attrs, track))
+
+    # The track names are relative to the directory the writer was created in: the tracks are created,
+    # listed and given their attributes there, and the user's directory is restored afterwards
+    user_gwd <- get("GWD", envir = .misha)
+    if (!identical(user_gwd, state$gwd)) {
+        on.exit(.gdir.cd(user_gwd, FALSE), add = TRUE)
+        .gdir.cd(state$gwd, FALSE)
+    }
 
     state$closed <- TRUE
     swapped <- rep(FALSE, length(tracks))

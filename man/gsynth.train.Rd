@@ -80,7 +80,9 @@ pass \code{prior = NULL, pseudocount = 4}.}
 
 \item{allow_parallel}{Whether several chunks (see \code{max_chunk_size})
 are trained in parallel processes. When \code{FALSE} they are trained
-one after the other in this process. The model is the same either way.}
+one after the other in this process. The model is the same either way.
+With \code{options(gmultitasking = FALSE)} the chunks are always
+trained one after the other in this process.}
 
 \item{num_cores}{The most chunks trained at once. Defaults to
 \code{getOption("gmax.processes")}.}
