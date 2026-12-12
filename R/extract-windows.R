@@ -38,7 +38,8 @@
 #' 'start' and 'end' columns) whose bases read as N (all four channels 0), for
 #' example held-out regions a model must not see. On a strand -1 row the masked
 #' bases are the same genome positions, reverse complemented with the rest.
-#' Only for intervals.
+#' Only for intervals. A row with an NA start or end is an error;
+#' \code{end = Inf} masks to the chromosome end.
 #' @return An array of dimensions \code{c(N, 4, L)}.
 #' @seealso \code{\link{gseq.extract}}, \code{\link{gextract.windows}}
 #' @keywords ~extract ~DNA ~sequence

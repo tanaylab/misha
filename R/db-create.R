@@ -374,7 +374,11 @@ gdb.get_readonly_attrs <- function() {
 #' are the sequences of the index, in its order, and every sequence function
 #' (\code{\link{gseq.extract}}, \code{\link{gseq.onehot}}, the sequence
 #' virtual tracks such as "kmer.count", "pwm" and "masked.count", ...) reads it
-#' through the index. A private root in \code{tempdir()} holds its
+#' through the index. The chromosomes keep the names and the order of the
+#' '.fai', while \code{\link{gdb.create}} sorts and sanitizes the names, so
+#' the row order of \code{\link{gintervals.all}} and the intervals that a
+#' seeded \code{\link{gintervals.random}} draws can differ from those of a
+#' database made from the same FASTA. A private root in \code{tempdir()} holds its
 #' 'chrom_sizes.txt' and a link to the FASTA, and is removed when the R session
 #' ends. Nothing can be written to such a genome: creating tracks, interval
 #' sets or directories, or converting it, stops with an error and leaves the
