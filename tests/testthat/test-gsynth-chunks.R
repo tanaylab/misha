@@ -618,31 +618,37 @@ test_that("chunked gsynth.sample writes to a FIFO", {
     skip_if(Sys.which("mkfifo") == "" || Sys.which("timeout") == "", "mkfifo or timeout not found")
     gdb.init_examples()
     d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
-    sc <- gintervals(c(1, 2), 0, 30000)
+    # more than a pipe buffer of output, in 6 chunks
+    sc <- gintervals(c(1, 2), 0, c(400000, 200000))
     model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2))
     dir <- withr::local_tempdir()
     for (format in c("fasta", "misha")) {
         ref <- file.path(dir, paste0("ref_", format))
-        quiet(gsynth.sample(model, ref, format, intervals = sc, seed = 60427, max_chunk_size = 10000))
-        fifo <- file.path(dir, paste0("fifo_", format))
-        got <- file.path(dir, paste0("got_", format))
-        expect_identical(system2("mkfifo", fifo), 0L)
-        # a reader in the background, and the sampling in a forked process, both with a time limit, so
-        # that a hang fails the test
-        system2("timeout", c("60", "cat", shQuote(fifo)), stdout = got, wait = FALSE)
-        job <- parallel::mcparallel(quiet(gsynth.sample(model, fifo, format, intervals = sc, seed = 60427, max_chunk_size = 10000)))
-        res <- parallel::mccollect(job, wait = FALSE, timeout = 60)
-        if (is.null(res)) {
-            tools::pskill(job$pid, tools::SIGKILL)
-            parallel::mccollect(job, wait = FALSE)
+        quiet(gsynth.sample(model, ref, format, intervals = sc, seed = 60427, max_chunk_size = 100000))
+        ref_bytes <- readBin(ref, "raw", file.size(ref))
+        # a reader that stops at the first end of file: opening the FIFO twice loses the output or hangs,
+        # depending on timing, hence several tries
+        for (try in 1:4) {
+            fifo <- file.path(dir, sprintf("fifo_%s_%d", format, try))
+            got <- file.path(dir, sprintf("got_%s_%d", format, try))
+            expect_identical(system2("mkfifo", fifo), 0L)
+            # the reader in the background and the sampling in a forked process, both with a time
+            # limit, so that a hang fails the test
+            system2("timeout", c("30", "cat", shQuote(fifo)), stdout = got, wait = FALSE)
+            job <- parallel::mcparallel(quiet(gsynth.sample(model, fifo, format, intervals = sc, seed = 60427, max_chunk_size = 100000)))
+            res <- parallel::mccollect(job, wait = FALSE, timeout = 30)
+            if (is.null(res)) {
+                tools::pskill(job$pid, tools::SIGKILL)
+                parallel::mccollect(job, wait = FALSE)
+            }
+            expect_false(is.null(res))
+            expect_false(inherits(res[[1]], "try-error"))
+            # the reader has written what it read once the writer closed the FIFO
+            for (i in 1:100) {
+                if (file.exists(got) && file.size(got) >= length(ref_bytes)) break
+                Sys.sleep(0.1)
+            }
+            expect_identical(readBin(got, "raw", length(ref_bytes) + 1), ref_bytes)
         }
-        expect_false(is.null(res))
-        expect_false(inherits(res[[1]], "try-error"))
-        # the reader has seen the end of the FIFO once the writer closed it
-        for (i in 1:100) {
-            if (file.exists(got) && file.size(got) == file.size(ref)) break
-            Sys.sleep(0.1)
-        }
-        expect_identical(readBin(got, "raw", file.size(ref) + 1), readBin(ref, "raw", file.size(ref)))
     }
 })
