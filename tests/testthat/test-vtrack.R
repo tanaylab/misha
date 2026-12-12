@@ -1036,3 +1036,16 @@ test_that("gvtrack.create accepts mean for avg and std for stddev", {
     expect_identical(res$alias_v, res$canon_v)
     expect_true(any(!is.na(res$canon_v)))
 })
+
+test_that("gvtrack.create resolves mean and std in any case", {
+    withr::defer(gvtrack.rm("alias_v"))
+    withr::defer(gvtrack.rm("canon_v"))
+    iv <- gintervals(c(1, 2), 0, 500000)
+    for (alias in list(c("Mean", "avg"), c("MEAN", "avg"), c("Std", "stddev"), c("STD", "stddev"))) {
+        gvtrack.create("alias_v", "test.fixedbin", func = alias[1])
+        gvtrack.create("canon_v", "test.fixedbin", func = alias[2])
+        expect_identical(gvtrack.info("alias_v")$func, alias[2])
+        res <- gextract("alias_v", "canon_v", intervals = iv, iterator = 50000)
+        expect_identical(res$alias_v, res$canon_v)
+    }
+})

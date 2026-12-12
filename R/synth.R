@@ -129,18 +129,25 @@
 
 # fn(item) for each of items, in order: one after the other in this process, or in at most
 # n_workers forked processes
-.gsynth_map_chunks <- function(items, fn, n_workers) {
+# n_workers forked processes. An item that fails is reported as chunk i when numbered, and by the
+# message of its error alone otherwise (fn then names the chunk itself).
+.gsynth_map_chunks <- function(items, fn, n_workers, numbered = TRUE) {
     if (n_workers <= 1) {
         return(lapply(items, fn))
     }
     res <- parallel::mclapply(items, fn, mc.cores = n_workers, mc.preschedule = FALSE)
     for (i in seq_along(res)) {
         if (inherits(res[[i]], "try-error") || is.null(res[[i]])) {
-            why <- if (inherits(res[[i]], "try-error")) paste(":", conditionMessage(attr(res[[i]], "condition"))) else ""
-            stop(sprintf("Failed to process chunk %d%s", i, why), call. = FALSE)
+            why <- if (inherits(res[[i]], "try-error")) conditionMessage(attr(res[[i]], "condition")) else "the process returned no result"
+            stop(if (numbered) sprintf("Failed to process chunk %d: %s", i, why) else why, call. = FALSE)
         }
     }
     res
+}
+
+# The bins of .gsynth_extract_bins for rows without iterator intervals
+.gsynth_no_bins <- function() {
+    list(flat = integer(0), chromid = integer(0), start = integer(0), end = integer(0), ivid = integer(0))
 }
 
 # The flat bin of each iterator bin of the rows of intervals: gextract of exprs, in calls of at most
@@ -1239,22 +1246,27 @@ gsynth.train <- function(...,
     # that sort earlier in the chromkey
     chrom_key <- levels(gintervals.chrom_sizes(intervals)$chrom)
 
-    # The counts of the rows of chunk_intervals, and their model with the given prior
-    train_chunk <- function(chunk_intervals, prior_mode, prior_matrix) {
+    no_bins_error <- if (zero_dim_model) {
+        "No positions extracted. Check that intervals and iterator are valid."
+    } else {
+        "No track data extracted. Check that intervals and iterator are valid."
+    }
+    # The counts of the rows of chunk_intervals, and their model with the given prior. Rows without
+    # iterator intervals add nothing; a chunk without any is an error when it is the whole scope.
+    train_chunk <- function(chunk_intervals, prior_mode, prior_matrix, whole_scope = FALSE) {
         bins <- .gsynth_extract_bins(exprs, chunk_intervals, .iterator, binsize, to_flat, chrom_key)
         if (is.null(bins)) {
-            stop(if (zero_dim_model) {
-                "No positions extracted. Check that intervals and iterator are valid."
-            } else {
-                "No track data extracted. Check that intervals and iterator are valid."
-            }, call. = FALSE)
+            if (whole_scope) {
+                stop(no_bins_error, call. = FALSE)
+            }
+            bins <- .gsynth_no_bins()
         }
         flat_indices <- bins$flat
         # Handle NA flat indices (convert to -1 for C++)
         flat_indices[is.na(flat_indices)] <- 0L
         flat_indices <- as.integer(flat_indices) - 1L
 
-        .gcall(
+        res <- .gcall(
             "C_gsynth_train",
             as.integer(match(as.character(chunk_intervals$chrom), chrom_key) - 1L),
             as.integer(chunk_intervals$start),
@@ -1272,6 +1284,8 @@ gsynth.train <- function(...,
             prior_matrix,
             .misha_env()
         )
+        res$n_bins <- length(flat_indices)
+        res
     }
 
     # Chunks of whole rows: a (k+1)-mer never crosses from one interval into the next, so the
@@ -1284,7 +1298,8 @@ gsynth.train <- function(...,
 
     if (length(chunks) == 1) {
         message("Training Markov model...")
-        result <- train_chunk(intervals, prior_resolved$mode, prior_resolved$matrix)
+        result <- train_chunk(intervals, prior_resolved$mode, prior_resolved$matrix, whole_scope = TRUE)
+        result$n_bins <- NULL
     } else {
         message(sprintf(
             "Training Markov model on %s bases in %d chunks, %d at a time...",
@@ -1295,20 +1310,27 @@ gsynth.train <- function(...,
         sums <- .gsynth_map_chunks(groups, function(group) {
             total <- NULL
             for (ci in group) {
-                res <- train_chunk(intervals[chunks[[ci]], , drop = FALSE], "uniform", NULL)
-                part <- list(counts = res$model_data$counts, total_masked = res$total_masked, total_n = res$total_n)
+                res <- tryCatch(
+                    train_chunk(intervals[chunks[[ci]], , drop = FALSE], "uniform", NULL),
+                    error = function(e) stop(sprintf("Failed to process chunk %d: %s", ci, conditionMessage(e)), call. = FALSE)
+                )
+                part <- list(counts = res$model_data$counts, total_masked = res$total_masked, total_n = res$total_n, n_bins = res$n_bins)
                 total <- if (is.null(total)) {
                     part
                 } else {
                     list(
                         counts = Map(`+`, total$counts, part$counts),
                         total_masked = total$total_masked + part$total_masked,
-                        total_n = total$total_n + part$total_n
+                        total_n = total$total_n + part$total_n,
+                        n_bins = total$n_bins + part$n_bins
                     )
                 }
             }
             total
-        }, n_workers)
+        }, n_workers, numbered = FALSE)
+        if (sum(vapply(sums, `[[`, numeric(1), "n_bins")) == 0) {
+            stop(no_bins_error, call. = FALSE)
+        }
         counts <- Reduce(function(x, y) Map(`+`, x, y), lapply(sums, `[[`, "counts"))
         result <- .gcall(
             "C_gsynth_train_from_counts",
@@ -2147,8 +2169,10 @@ gsynth.sample <- function(model,
 
     # The flat bins (0-based, -1 outside the bins) and the iterator intervals of the rows of
     # chunk_intervals, each with the row it belongs to (0-based): a position takes its bin from
-    # its own interval's iterator intervals only
-    chunk_bins <- function(chunk_intervals) {
+    # its own interval's iterator intervals only. Rows without iterator intervals have no bins; a
+    # chunk without any is an error when it is the whole scope.
+    no_bins_error <- "No track data extracted. Check that intervals are valid."
+    chunk_bins <- function(chunk_intervals, whole_scope = FALSE) {
         if (n_dims == 0) {
             # Zero-dimensional model: every position is in the single bin, whatever the
             # iterator, so each interval is one bin (index 1 in R, 0-based for C++)
@@ -2179,7 +2203,10 @@ gsynth.sample <- function(model,
             .compute_flat_indices(per_dim_indices, dim_sizes)
         })
         if (is.null(bins)) {
-            stop("No track data extracted. Check that intervals are valid.", call. = FALSE)
+            if (whole_scope) {
+                stop(no_bins_error, call. = FALSE)
+            }
+            bins <- .gsynth_no_bins()
         }
         # Handle NA flat indices (convert to -1 for C++)
         flat_indices <- bins$flat
@@ -2324,7 +2351,7 @@ gsynth.sample <- function(model,
             set.seed(seed)
         }
         message("Extracting track values for sampling...")
-        bins <- chunk_bins(intervals)
+        bins <- chunk_bins(intervals, whole_scope = TRUE)
         warn_sparse_used(bins$flat)
 
         # Use empty string for output_path if vector mode
@@ -2342,6 +2369,15 @@ gsynth.sample <- function(model,
             set.seed(seed)
         }
         chunk_seeds <- sample.int(.Machine$integer.max, length(chunks))
+        # the chunk files (and the .fai index the FASTA writer puts next to each) are removed
+        # however this ends
+        chunk_paths <- character(0)
+        if (output_format != "vector") {
+            chunk_paths <- vapply(seq_along(chunks), function(ci) {
+                tempfile(sprintf("gsynth_chunk%d_", ci), fileext = if (output_format == "fasta") ".fa" else ".seq")
+            }, character(1))
+            on.exit(unlink(c(chunk_paths, paste0(chunk_paths, ".fai"))), add = TRUE)
+        }
         chunk_results <- .gsynth_map_chunks(seq_along(chunks), function(ci) {
             chunk_intervals <- intervals[chunks[[ci]], , drop = FALSE]
             set.seed(chunk_seeds[ci])
@@ -2349,12 +2385,14 @@ gsynth.sample <- function(model,
             out <- if (output_format == "vector") {
                 sample_chunk(chunk_intervals, bins, "", output_format_int)
             } else {
-                path <- tempfile(sprintf("gsynth_chunk%d_", ci), fileext = if (output_format == "fasta") ".fa" else ".seq")
-                sample_chunk(chunk_intervals, bins, path, output_format_int)
-                path
+                sample_chunk(chunk_intervals, bins, chunk_paths[ci], output_format_int)
+                chunk_paths[ci]
             }
-            list(out = out, used = unique(bins$flat))
+            list(out = out, used = unique(bins$flat), n_bins = length(bins$flat))
         }, n_workers)
+        if (sum(vapply(chunk_results, `[[`, numeric(1), "n_bins")) == 0) {
+            stop(no_bins_error, call. = FALSE)
+        }
         warn_sparse_used(unique(unlist(lapply(chunk_results, `[[`, "used"))))
 
         if (output_format == "vector") {

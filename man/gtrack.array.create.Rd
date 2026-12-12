@@ -20,7 +20,8 @@ gtrack.array.create(
 \item{intervals}{a set of one-dimensional intervals}
 
 \item{values}{a numeric matrix (or data frame) with a row per interval and a
-column per array column; a numeric vector for a track of one column}
+column per array column (at least one); a numeric vector for a track of one
+column}
 
 \item{colnames}{the names of the array columns, one per column of 'values'.
 Defaults to the column names of 'values'.}

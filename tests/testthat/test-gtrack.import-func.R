@@ -33,6 +33,7 @@ test_that("gtrack.import(func) needs a positive binsize and a known func", {
     expect_error(gtrack.import("imp_bad", "", bed, binsize = 0, func = "coverage"), "binsize")
     expect_error(gtrack.import("imp_bad", "", bed, func = "coverage"), "binsize")
     expect_error(gtrack.import("imp_bad", "", bed, binsize = 10, func = "bogus"), "Invalid 'func'")
+    expect_error(gtrack.import("imp_bad", "", bed, binsize = 10, func = "bogus"), "\"weighted.mean\", \"weighted.sum\"", fixed = TRUE)
     expect_false(gtrack.exists("imp_bad"))
 })
 

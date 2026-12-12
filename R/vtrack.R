@@ -1380,9 +1380,9 @@ gvtrack.create <- function(vtrack = NULL, src = NULL, func = NULL, params = NULL
     if (is.null(substitute(vtrack))) {
         stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ...)", call. = FALSE)
     }
-    # aliases: "mean" for "avg", "std" for "stddev"
-    if (is.character(func) && length(func) == 1 && func %in% c("mean", "std")) {
-        func <- c(mean = "avg", std = "stddev")[[func]]
+    # aliases: "mean" for "avg", "std" for "stddev", in any case, as the function names are
+    if (is.character(func) && length(func) == 1 && !is.na(func) && tolower(func) %in% c("mean", "std")) {
+        func <- c(mean = "avg", std = "stddev")[[tolower(func)]]
     }
     if (is.null(substitute(src)) && !(func %in% .VTRACK_SOURCELESS_FUNCS)) {
         stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ...)", call. = FALSE)

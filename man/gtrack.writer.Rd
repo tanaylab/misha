@@ -47,8 +47,9 @@ The writer has three functions:
     where no value covers it). 'values' has a row per interval and a column per
     track, in the order of 'tracks'; a writer of one track also takes a vector.
     \code{NaN} and \code{NA} are missing values; infinite values are written as
-    missing values. An interval that runs past the end of the chromosome is
-    clipped to it, and an empty one is dropped. Chromosome aliases are resolved
+    missing values. An interval whose start is greater than its end is an
+    error. An interval that runs past the end of the chromosome is clipped
+    to it, and an empty one (zero length, or wholly past the end) is dropped. Chromosome aliases are resolved
     (\code{1} for \code{chr1}); a chromosome the database does not have is
     skipped with a warning. Writing a chromosome twice is an error.}
   \item{\code{close(attrs = NULL)}}{creates the tracks. A chromosome that was
@@ -63,11 +64,26 @@ The writer has three functions:
     leave nothing behind when the code that writes fails.}
 }
 
+\code{write} and \code{close} work only while the database the writer was
+created in is the working one: after \code{\link{gsetroot}} to another
+database they stop with an error and keep what was written, so that the
+writer can be closed once its database is set again.
+
+The data files of a track are those \code{\link{gtrack.create_dense}} writes
+for the same intervals and values. The attributes are those
+\code{\link{gtrack.import}} sets (\code{created.by}, \code{created.date},
+\code{created.user} and \code{description}) and 'attrs'; unlike
+\code{gtrack.create_dense}, the writer does not set the \code{type} and
+\code{binsize} attributes (\code{\link{gtrack.info}} reads both from the
+track itself).
+
 The tracks are written into hidden directories next to the tracks they will
 become, and renamed into place by \code{close}. A writer that is neither
 closed nor aborted leaves them behind until it is garbage collected or the
-session ends; \code{\link{gdb.init}} also removes the leftovers of writers
-that are gone.
+session ends. Directories left by a process that is gone (on the same host)
+or older than a day are removed by \code{\link{gdb.init}} when they are in
+the top-level tracks directory, and by the next track created in their
+directory otherwise.
 
 With \code{overwrite = TRUE} a track that is replaced is kept under a hidden
 name until the new one is in place; if the process is killed at that moment,
