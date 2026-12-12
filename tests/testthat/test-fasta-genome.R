@@ -532,3 +532,56 @@ test_that("gsetroot and the sequence reader read the lines of a FASTA index alik
         gdb.init_examples()
     }
 })
+
+test_that("gsetroot and gwith.db open the private root of an unchanged FASTA again instead of making one", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- write_fasta_with_index(file.path(dir, "g.fa"), list(chr1 = "ACGTACGTAC"))
+    roots_of <- function() {
+        Filter(function(r) identical(get(r, envir = .gfasta_roots)$files[1], normalizePath(fa)), ls(.gfasta_roots))
+    }
+    dirs <- function() list.files(tempdir(), "^misha-fasta-")
+    gdb.init_examples()
+    before <- dirs()
+    for (i in 1:10) {
+        gsetroot(fa)
+        expect_equal(gwith.db(.misha$GROOT, 1), 1)
+        gdb.init_examples()
+        expect_equal(gwith.db(fa, gseq.extract(gintervals("chr1", 0, 4))), "ACGT")
+    }
+    expect_length(roots_of(), 1)
+    expect_length(setdiff(dirs(), before), 1)
+    r1 <- roots_of()
+
+    # the .fai changed: a new root, the old one removed
+    gsetroot(fa)
+    Sys.setFileTime(paste0(fa, ".fai"), Sys.time() + 10)
+    gsetroot(fa)
+    expect_false(dir.exists(r1))
+    expect_length(roots_of(), 1)
+    expect_equal(gseq.extract(gintervals("chr1", 0, 4)), "ACGT")
+    r2 <- .misha$GROOT
+
+    # a root that an outer gwith.db opens again is kept while it runs
+    gdb.init_examples()
+    gsetroot(fa)
+    expect_equal(.misha$GROOT, r2)
+    other <- file.path(dir, "o.fa")
+    write_fasta_with_index(other, list(chrO = "GGGG"))
+    write_fasta_with_index(fa, list(chr1 = "TTTTACGTAC"))
+    Sys.setFileTime(c(fa, paste0(fa, ".fai")), Sys.time() + 20)
+    gwith.db(other, {
+        gsetroot(fa)
+        expect_equal(gseq.extract(gintervals("chr1", 0, 4)), "TTTT")
+        expect_true(dir.exists(r2))
+    })
+    expect_equal(.misha$GROOT, r2)
+    expect_true(dir.exists(r2))
+    expect_length(roots_of(), 2)
+    # once nothing opens it again, the next new root of the FASTA removes it
+    gdb.init_examples()
+    Sys.setFileTime(paste0(fa, ".fai"), Sys.time() + 30)
+    gsetroot(fa)
+    expect_length(roots_of(), 1)
+    expect_false(dir.exists(r2))
+})

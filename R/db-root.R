@@ -50,8 +50,34 @@
 }
 
 # The roots of the FASTA genomes this session opened (gsetroot() on a FASTA file), removed when
-# the session ends
+# the session ends. Each holds the FASTA and the .fai it was made from (`files`), their sizes and
+# times then (`stamp`), and how many saved sessions (.gdb.session_reopener(),
+# .gdb.session_restorer()) will open it again (`pins`).
 .gfasta_roots <- new.env(parent = emptyenv())
+
+# The size and time of each file, NA for one that is gone
+.gfasta_stamp <- function(files) {
+    info <- file.info(files, extra_cols = FALSE)
+    c(info$size, as.numeric(info$mtime))
+}
+
+# Adds `by` to the pins of the FASTA genome root `groot`; nothing for another root
+.gfasta_pin <- function(groot, by) {
+    holder <- if (is.character(groot) && length(groot) == 1) get0(groot, envir = .gfasta_roots, inherits = FALSE)
+    if (is.environment(holder)) {
+        holder$pins <- holder$pins + by
+    }
+    invisible()
+}
+
+# Removes the FASTA genome root `root`
+.gfasta_remove_root <- function(root) {
+    if (exists(root, envir = .gfasta_roots, inherits = FALSE)) {
+        rm(list = root, envir = .gfasta_roots)
+    }
+    Sys.chmod(c(root, file.path(root, "tracks")), "0700", use_umask = FALSE)
+    unlink(root, recursive = TRUE, force = TRUE)
+}
 
 # Reads chrom_sizes.txt as gsetroot() does: a data frame of chrom (character) and size
 .gdb.read_chrom_sizes <- function(path) {
@@ -125,7 +151,9 @@
 # (from the .fai), an empty read-only tracks/, seq/genome.fa linked to the FASTA, which the
 # sequence readers read through its index, and seq/fasta_genome, which marks the root as a FASTA
 # genome. The .fai is the one next to the path as given (a link), else the one next to the file it
-# points to.
+# points to. The root made before for the same FASTA and .fai is opened again when neither has
+# changed (size and time) since; otherwise a new one is made, and the earlier ones of that FASTA
+# are removed unless one is the current root or a saved session will open it again.
 .gsetroot_fasta <- function(path) {
     given <- if (startsWith(path.expand(path), "/")) path.expand(path) else file.path(getwd(), path)
     fasta <- normalizePath(path, mustWork = TRUE)
@@ -144,6 +172,16 @@
     if (is.na(fai)) {
         stop(sprintf("%s has no index %s.fai; make one with 'samtools faidx %s'", given, basename(given), given), call. = FALSE)
     }
+    files <- c(fasta, normalizePath(fai))
+    stamp <- .gfasta_stamp(files)
+    for (root in ls(.gfasta_roots)) {
+        holder <- get(root, envir = .gfasta_roots)
+        if (identical(holder$files, files) && identical(holder$stamp, stamp) && dir.exists(root)) {
+            gsetroot(root)
+            assign("FASTA", fasta, envir = .misha)
+            return(invisible())
+        }
+    }
     contigs <- .gfasta_read_fai(fai, fasta)
     # chrom_sizes.txt must give back each name as it is in the index
     sizes <- tempfile("chrom_sizes")
@@ -160,6 +198,9 @@
     dir.create(file.path(root, "seq"), recursive = TRUE)
     dir.create(file.path(root, "tracks"))
     holder <- new.env(parent = emptyenv())
+    holder$files <- files
+    holder$stamp <- stamp
+    holder$pins <- 0
     reg.finalizer(holder, function(e) {
         Sys.chmod(c(root, file.path(root, "tracks")), "0700", use_umask = FALSE)
         unlink(root, recursive = TRUE, force = TRUE)
@@ -167,13 +208,22 @@
     assign(root, holder, envir = .gfasta_roots)
     file.copy(sizes, file.path(root, "chrom_sizes.txt"))
     file.symlink(fasta, file.path(root, "seq", "genome.fa"))
-    file.symlink(normalizePath(fai), file.path(root, "seq", "genome.fa.fai"))
+    file.symlink(files[2], file.path(root, "seq", "genome.fa.fai"))
     writeLines(fasta, file.path(root, "seq", "fasta_genome"))
     # nothing is written here: refused with a message first (.gcheck_writable())
     Sys.chmod(c(file.path(root, "tracks"), root), "0500", use_umask = FALSE)
 
-    gsetroot(root)
+    tryCatch(gsetroot(root), error = function(e) {
+        .gfasta_remove_root(root)
+        stop(e)
+    })
     assign("FASTA", fasta, envir = .misha)
+    for (old in setdiff(ls(.gfasta_roots), root)) {
+        holder <- get(old, envir = .gfasta_roots)
+        if (identical(holder$files[1], fasta) && holder$pins == 0) {
+            .gfasta_remove_root(old)
+        }
+    }
     invisible()
 }
 
@@ -567,12 +617,15 @@ gwith.db <- function(groot, code) {
 # with a warning.
 .gdb.session_reopener <- function() {
     saved <- as.list(.misha, all.names = TRUE)
+    # its root is not removed while the session is saved (.gsetroot_fasta())
+    .gfasta_pin(saved$GROOT, 1)
     function() {
         if (is.null(saved)) {
             return(invisible())
         }
         snapshot <- saved
         saved <<- NULL
+        .gfasta_pin(snapshot$GROOT, -1)
         put_back <- function() {
             rm(list = ls(.misha, all.names = TRUE), envir = .misha)
             list2env(snapshot, envir = .misha)
@@ -617,10 +670,13 @@ gwith.db <- function(groot, code) {
 # later calls do nothing.
 .gdb.session_restorer <- function() {
     saved <- as.list(.misha, all.names = TRUE)
+    # its root is not removed while the session is saved (.gsetroot_fasta())
+    .gfasta_pin(saved$GROOT, 1)
     function() {
         if (is.null(saved)) {
             return(invisible())
         }
+        .gfasta_pin(saved$GROOT, -1)
         rm(list = ls(.misha, all.names = TRUE), envir = .misha)
         list2env(saved, envir = .misha)
         saved <<- NULL
