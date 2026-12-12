@@ -446,6 +446,29 @@ test_that(".db.cache keeps the tracks and interval sets another session created 
     expect_setequal(read_cache(db)[[1]], c("t1", "t3", "t4"))
 })
 
+test_that("gtrack.rm and gintervals.rm with force remove a name another session cached whose files are gone", {
+    skip_on_os("windows")
+    local_db_state()
+    db <- review_db(withr::local_tempdir())
+    in_other_session({
+        gtrack.create_sparse("t3", "", gintervals("chr1", 0, 10), 3)
+        gintervals.save("s3", gintervals("chr1", 0, 10))
+    })
+    unlink(file.path(db, "tracks", "t3.track"), recursive = TRUE)
+    unlink(file.path(db, "tracks", "s3.interv"))
+    expect_true("t3" %in% read_cache(db)[[1]])
+    expect_true("s3" %in% read_cache(db)[[2]])
+    expect_false("t3" %in% gtrack.ls())
+
+    expect_silent(gtrack.rm("t3", force = TRUE))
+    expect_silent(gintervals.rm("s3", force = TRUE))
+    expect_false("t3" %in% read_cache(db)[[1]])
+    expect_false("s3" %in% read_cache(db)[[2]])
+    suppressMessages(gsetroot(db))
+    expect_false("t3" %in% gtrack.ls())
+    expect_false("s3" %in% gintervals.ls())
+})
+
 test_that("a write leaves a .db.cache that another session marked dirty dirty, and a rescan clears it", {
     local_db_state()
     db <- review_db(withr::local_tempdir())
@@ -459,14 +482,13 @@ test_that("a write leaves a .db.cache that another session marked dirty dirty, a
     expect_true(file.exists(dirty))
     expect_length(flags(), 2)
     expect_false(.gdb.cache_clear_dirty(db, "set by another session"))
-    gintervals.save("i6", gintervals("chr1", 0, 10))
+    gintervals.rm("nothing_here", force = TRUE)
     expect_length(flags(), 3)
 
     # a rescan removes the flags that were there when it started
     suppressMessages(gdb.reload())
     expect_length(flags(), 0)
     expect_true("t5" %in% read_cache(db)[[1]])
-    expect_true("i6" %in% read_cache(db)[[2]])
 })
 
 test_that("a forced re-conversion of an indexed set refuses to drop what is only in its index", {
