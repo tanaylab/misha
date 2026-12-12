@@ -898,6 +898,8 @@ double PottsScorer::score_interval(const GInterval &interval, const GenomeChromK
         // that fails on one interval reports NaN rather than aborting the scan,
         // but nothing wider than a TGLException is swallowed.
         invalidate_cache();
+        if (GenomeSeqFetch::is_fasta_read_error(e))
+            throw;
         return std::numeric_limits<float>::quiet_NaN();
     }
 }

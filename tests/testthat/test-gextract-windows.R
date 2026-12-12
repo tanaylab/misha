@@ -249,7 +249,7 @@ test_that("gseq.onehot leaves the lifetime counters balanced, on errors too", {
     expect_identical(.glifetime_counters(), c(ref_count = 0L, protect_count = 0L))
     expect_error(gseq.onehot(c("ACGT", "AC")), "same length")
     expect_identical(.glifetime_counters(), c(ref_count = 0L, protect_count = 0L))
-    expect_error(.gcall("C_gseq_onehot", "chrNope", 0, 10, FALSE, FALSE, 0L, .misha_env()), "does not exist")
+    expect_error(.gcall("C_gseq_onehot", "chrNope", 0, 10, FALSE, FALSE, 0L, NULL, NULL, NULL, .misha_env()), "does not exist")
     expect_identical(.glifetime_counters(), c(ref_count = 0L, protect_count = 0L))
 })
 
@@ -359,6 +359,59 @@ test_that("mask on a strand -1 row masks the same genome positions before the re
     x <- gseq.onehot(iv, mask = mask, dtype = "integer")
     expect_true(all(x[1, , 3:5] == 0) && all(x[2, , 16:18] == 0))
     expect_identical(unname(x[2, , ]), unname(x[1, 4:1, 20:1]))
+})
+
+test_that("mask: fractional coordinates are rounded down, a negative start is 0, on both strands", {
+    iv <- data.frame(chrom = "chr1", start = 10000, end = 10020, strand = c(1, -1))
+    ref <- gseq.extract(iv)
+    # the genome positions [from, to) masked on each strand
+    check <- function(mask, from, to) {
+        s <- gseq.extract(iv, mask = mask)
+        expect_identical(s, masked_ref(iv, ref, data.frame(chrom = "chr1", start = from, end = to)))
+        x <- gseq.onehot(iv, mask = mask, dtype = "integer")
+        expect_identical(x, .gonehot_dimnames(onehot_ref(s)))
+    }
+    check(data.frame(chrom = "chr1", start = 10005.5, end = 10006), 10005, 10006)
+    check(data.frame(chrom = "chr1", start = 10005, end = 10010.5), 10005, 10010)
+    check(data.frame(chrom = "chr1", start = 10005.9, end = 10006.2), 10005, 10006)
+    check(data.frame(chrom = "chr1", start = 10019.5, end = Inf), 10019, 10020)
+    check(data.frame(chrom = "chr1", start = 10003.2, end = 10003.7), 10003, 10003)
+    s <- gseq.extract(iv, mask = data.frame(chrom = "chr1", start = 10005, end = 10010.5))
+    expect_identical(s[2], revcomp_str(s[1]))
+    expect_identical(sum(strsplit(s[1], "")[[1]] == "N"), 5L)
+    # a negative start is 0
+    head_iv <- gintervals(1, 0, 10)
+    expect_identical(
+        gseq.extract(head_iv, mask = data.frame(chrom = "chr1", start = -2.5, end = 3.5)),
+        gseq.extract(head_iv, mask = gintervals(1, 0, 3))
+    )
+    expect_identical(
+        gseq.extract(head_iv, mask = data.frame(chrom = "chr1", start = -Inf, end = 3)),
+        gseq.extract(head_iv, mask = gintervals(1, 0, 3))
+    )
+    expect_error(gseq.extract(iv, mask = data.frame(chrom = "chr1", start = NaN, end = 10010)), "mask row 1 has no start or end")
+})
+
+test_that("gseq.onehot(mask = ) masks the array it makes without a copy", {
+    set.seed(60427)
+    size <- gintervals.all()$end[1]
+    st <- sample(0:(size - 1000), 2000, TRUE)
+    x <- data.frame(chrom = "chr1", start = st, end = st + 1000)
+    ms <- sample(0:(size - 50), 2000, TRUE)
+    mask <- data.frame(chrom = "chr1", start = ms, end = ms + 20)
+    # the most memory R used for the vectors while the array was made, in MB
+    peak <- function(m) {
+        gc(reset = TRUE)
+        r <- gseq.onehot(x, dtype = "double", mask = m)
+        g <- gc()
+        g["Vcells", ncol(g)]
+    }
+    array_mb <- 2000 * 4 * 1000 * 8 / 2^20
+    expect_lt(peak(mask) - peak(NULL), array_mb / 4)
+    expect_identical(
+        gseq.onehot(x, dtype = "double", mask = mask),
+        .gonehot_dimnames(onehot_ref(gseq.extract(x, mask = mask)) * 1)
+    )
 })
 
 test_that("mask chromosome names are resolved as elsewhere", {

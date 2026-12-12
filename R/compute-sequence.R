@@ -202,6 +202,7 @@
 #' are the same genome positions, reverse complemented with the rest.
 #' Chromosome names are resolved as elsewhere ("1" for "chr1"). A row with an
 #' NA start or end is an error; \code{end = Inf} masks to the chromosome end.
+#' Fractional coordinates are rounded down and a negative one is 0.
 #' @return An array of character strings representing DNA sequence.
 #' @seealso \code{\link{gextract}}
 #' @keywords ~extract ~DNA ~sequence
@@ -295,8 +296,10 @@ gseq.extract <- function(intervals = NULL, pad = FALSE, mask = NULL) {
     }
     mchrom <- canonical(mask$chrom, "mask intervals")
     rchrom <- canonical(chrom, "intervals")
-    mstart <- as.numeric(mask$start)
-    mend <- as.numeric(mask$end)
+    # whole genome positions, as the C++ code reads coordinates: fractions are rounded down and a
+    # negative coordinate is 0
+    mstart <- floor(pmax(as.numeric(mask$start), 0))
+    mend <- floor(pmax(as.numeric(mask$end), 0))
     lo <- ifelse(minus, end - len, start) # the genome positions [lo, hi) of each sequence
     hi <- lo + len
     out <- list()

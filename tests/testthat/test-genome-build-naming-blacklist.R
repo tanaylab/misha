@@ -264,12 +264,57 @@ test_that("a blacklist header, track and browser lines and comments are skipped;
         expect_length(gintervals.ls(), 0)
         expect_equal(recorded_sets(groot), character(0))
     }
-    writeLines(c("# only a comment", "chrom\tstart\tend"), bed)
+    writeLines("# only a comment", bed)
     expect_error(
         suppressMessages(gdb.install_intervals(groot, src, sets = c("cytoband", "blacklist"), blacklist = bed, verbose = FALSE)),
         "has no intervals"
     )
     expect_length(gintervals.ls(), 0)
+
+    # the line named: a first line is a header only when the next line is a BED line; a negative
+    # start is not a BED line
+    bad <- list(
+        list(c("chr1 100 200", "chr2 10 50"), 1),
+        list(c("# a comment", "chrom\tstart\tend"), 2),
+        list(c("chrom\tstart\tend", "chr1 100 200"), 1),
+        list(c("chr1\t-5\t200", blacklist_bed[2]), 1),
+        list(c("chrom\tstart\tend", blacklist_bed[1], "chr2\t-1\t50"), 3)
+    )
+    for (case in bad) {
+        writeLines(case[[1]], bed)
+        expect_error(
+            suppressMessages(gdb.install_intervals(groot, src, sets = c("cytoband", "blacklist"), blacklist = bed, verbose = FALSE)),
+            sprintf("Line %d of the blacklist .* is not a BED line", case[[2]])
+        )
+        expect_length(gintervals.ls(), 0)
+    }
+})
+
+test_that("prefix and gene_sets are accepted in every form gdb.install_intervals accepted before they were checked", {
+    local_fake_ucsc()
+    src <- list(source = "ucsc", assembly = "hg38")
+    install <- function(...) {
+        groot <- make_tiny_groot_for_naming(parent.frame())
+        suppressMessages(gdb.install_intervals(groot, src, overwrite = TRUE, verbose = FALSE, ...))
+        sort(gintervals.ls())
+    }
+    expect_equal(install(sets = "cytoband", prefix = NULL), "cytoband")
+    expect_equal(install(sets = "cytoband", prefix = character(0)), "cytoband")
+    want <- sort(c("cytoband", "t", "e"))
+    expect_equal(install(sets = c("genes", "cytoband"), gene_sets = list(tss = "t", exons = "e", utr3 = NA, utr5 = NA)), want)
+    expect_equal(install(sets = c("genes", "cytoband"), gene_sets = factor(c(tss = "t", exons = "e", utr3 = NA, utr5 = NA))), want)
+    # gene_sets is not used without the genes set
+    for (gs in list("x", c(tss = "t"), list(tss = 1:2), 5)) {
+        expect_equal(install(sets = "cytoband", gene_sets = gs), "cytoband")
+    }
+    groot <- make_tiny_groot_for_naming()
+    for (gs in list(list(tss = c("a", "b"), exons = "e", utr3 = "u3", utr5 = "u5"), list(tss = NULL, exons = "e", utr3 = "u3", utr5 = "u5"))) {
+        expect_error(gdb.install_intervals(groot, src, sets = "genes", gene_sets = gs, verbose = FALSE), "`gene_sets` must be")
+    }
+    expect_error(gdb.install_intervals(groot, src, sets = "cytoband", prefix = c("a", "b"), verbose = FALSE), "`prefix` must be")
+    expect_error(gdb.install_intervals(groot, src, sets = "cytoband", prefix = NA, verbose = FALSE), "`prefix` must be")
+    expect_error(gdb.install_intervals(groot, src, sets = "cytoband", prefix = 1, verbose = FALSE), "`prefix` must be")
+    expect_length(list.files(file.path(groot, "tracks")), 0)
 })
 
 test_that("genome_info.yaml records the names the sets were installed under", {
@@ -334,6 +379,8 @@ test_that("gdb.build_genome checks naming, prefix, gene_sets and blacklist befor
     expect_error(build(naming = "tgdb", prefix = "x."), "fixes the set names")
     expect_error(build(naming = "lab"), "`naming` must be NULL")
     expect_error(build(prefix = 1), "`prefix` must be a single character string")
+    expect_error(build(prefix = NA), "`prefix` must be a single character string")
+    expect_error(build(prefix = c("a", "b")), "`prefix` must be a single character string")
     expect_error(build(gene_sets = c(tss = "t")), "`gene_sets` must be a character vector")
     expect_error(build(sets = "blacklist", blacklist = file.path(dir, "missing.bed")), "Blacklist file .*missing.bed does not exist")
     expect_error(build(sets = "blacklist", blacklist = c("a", "b")), "`blacklist` must be NULL")
@@ -341,4 +388,7 @@ test_that("gdb.build_genome checks naming, prefix, gene_sets and blacklist befor
     expect_false(dir.exists(root))
     # an NA gene set passes the checks
     expect_error(build(gene_sets = c(tss = "tss", exons = "exon", utr3 = NA, utr5 = NA)), "no build expected")
+    # without sets, prefix and gene_sets are not used
+    expect_error(build(sets = character(0), prefix = c("a", "b"), gene_sets = "x"), "no build expected")
+    expect_error(build(sets = "cytoband", prefix = NULL, gene_sets = "x"), "no build expected")
 })

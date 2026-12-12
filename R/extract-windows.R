@@ -39,7 +39,8 @@
 #' example held-out regions a model must not see. On a strand -1 row the masked
 #' bases are the same genome positions, reverse complemented with the rest.
 #' Only for intervals. A row with an NA start or end is an error;
-#' \code{end = Inf} masks to the chromosome end.
+#' \code{end = Inf} masks to the chromosome end. Fractional coordinates are
+#' rounded down and a negative one is 0.
 #' @return An array of dimensions \code{c(N, 4, L)}.
 #' @seealso \code{\link{gseq.extract}}, \code{\link{gextract.windows}}
 #' @keywords ~extract ~DNA ~sequence
@@ -89,17 +90,17 @@ gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "doub
     w <- .gonehot_width(x$start, x$end)
     chroms <- as.character(.gchroms(as.character(x$chrom)))
     minus <- .gonehot_minus(x$strand, nrow(x))
+    # the masked cells are set to 0 by the C++ code in the array it makes
+    spans <- if (!is.null(mask)) .gseq_mask_spans(chroms, x$start, x$end, rep(w, nrow(x)), minus, mask)
+    if (is.null(spans) || !nrow(spans)) {
+        spans <- list(row = NULL, from = NULL, to = NULL)
+    } else {
+        spans <- list(row = as.integer(spans$row), from = as.numeric(spans$from), to = as.numeric(spans$to))
+    }
     res <- .gcall(
         "C_gseq_onehot", chroms, as.numeric(x$start), as.numeric(w), minus,
-        pad, dtype, .misha_env()
+        pad, dtype, spans$row, spans$from, spans$to, .misha_env()
     )
-    if (!is.null(mask)) {
-        spans <- .gseq_mask_spans(chroms, x$start, x$end, rep(w, nrow(x)), minus, mask)
-        if (nrow(spans)) {
-            # res[row, , from:to] set to 0 for every span, in place (.Call, as .gcall would share res)
-            res <- .Call("C_gseq_onehot_zero_spans", res, as.integer(spans$row), as.numeric(spans$from), as.numeric(spans$to))
-        }
-    }
     .gonehot_dimnames(res)
 }
 
@@ -407,7 +408,7 @@ gextract.windows <- function(intervals = NULL,
     if (sequence) {
         x <- .gcall(
             "C_gseq_onehot", chroms[keep], as.numeric(seq_start[keep]), win_len,
-            .gonehot_minus(if (use_strand) intervals$strand else NULL, n0)[keep], FALSE, dtype, .misha_env()
+            .gonehot_minus(if (use_strand) intervals$strand else NULL, n0)[keep], FALSE, dtype, NULL, NULL, NULL, .misha_env()
         )
         x <- .gonehot_dimnames(x)
     }

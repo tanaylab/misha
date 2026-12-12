@@ -265,10 +265,25 @@ test_that("gsetroot refuses a FASTA path with a newline or carriage return and k
         unlink(c(link, paste0(link, ".fai")))
         file.symlink(fa, link)
         expect_error(gsetroot(link), "contains a newline or carriage return")
+        # the message names the file, not the link
+        expect_error(gsetroot(link), encodeString(normalizePath(fa)), fixed = TRUE)
     }
     expect_equal(.misha$GROOT, groot)
     expect_null(.misha$FASTA)
     expect_length(ls(.gfasta_roots), n_roots)
+
+    # a link with one in its name to a file without one is read, with the index of the file or of the link
+    fa <- write_fasta_with_index(file.path(dir, "plain.fa"), list(chr1 = "ACGTACGT"))
+    for (name in c("l\nk.fa", "l\rk.fa")) {
+        link <- file.path(dir, name)
+        file.symlink(fa, link)
+        gsetroot(link)
+        expect_equal(.misha$FASTA, normalizePath(fa))
+        expect_equal(gseq.extract(gintervals("chr1", 0, 8)), "ACGTACGT")
+        file.copy(paste0(fa, ".fai"), paste0(link, ".fai"))
+        gsetroot(link)
+        expect_equal(gseq.extract(gintervals("chr1", 2, 6)), "GTAC")
+    }
 })
 
 test_that("mask counts the bytes of a FASTA with non-ASCII bytes, one byte a position", {
@@ -406,4 +421,167 @@ test_that("gwith.db accepts a FASTA genome and comes back to it", {
     expect_equal(.misha$GROOT, root)
     expect_equal(.misha$FASTA, normalizePath(fa))
     expect_error(gtrack.create("t", "", "1", iterator = 100), "no tracks directory")
+})
+
+test_that("every sequence virtual track raises the error of gseq.extract when the FASTA cannot be read", {
+    local_db_state()
+    remove_all_vtracks()
+    withr::defer(remove_all_vtracks())
+    dir <- withr::local_tempdir()
+    set.seed(60427)
+    rs <- function(n) paste(sample(c("A", "C", "G", "T", "a", "c", "g", "t"), n, TRUE), collapse = "")
+    fa <- write_fasta_with_index(file.path(dir, "x.fa"), list(chrA = rs(2000), chrB = rs(2000)))
+    gsetroot(fa)
+    pssm <- test_pssm()
+    potts <- potts_ref_model(W = 4L, npair_mode = "full", seed = 103L)
+    vts <- list(
+        k_count = list("kmer.count", kmer = "ACG"),
+        k_frac = list("kmer.frac", kmer = "AC", strand = 0),
+        p_lse = list("pwm", pssm = pssm, bidirect = TRUE, prior = 0.01),
+        p_max = list("pwm.max", pssm = pssm, bidirect = TRUE, prior = 0.01),
+        p_pos = list("pwm.max.pos", pssm = pssm, bidirect = TRUE, prior = 0.01),
+        p_count = list("pwm.count", pssm = pssm, score.thresh = -3, prior = 0.01),
+        p_ed = list("pwm.edit_distance", pssm = pssm, score.thresh = -2, prior = 0.01),
+        p_ed_indel = list("pwm.edit_distance", pssm = pssm, score.thresh = -2, max_indels = 1, prior = 0.01),
+        p_lse_ed = list("pwm.edit_distance.lse", pssm = pssm, score.thresh = -1, prior = 0.01),
+        p_mut = list("pwm.n_mutations", pssm = pssm, score.thresh = -2, prior = 0.01),
+        m_count = list("masked.count"),
+        m_frac = list("masked.frac"),
+        po_lse = list("potts", params = c(potts, list(bidirect = TRUE))),
+        po_max = list("potts.max", params = c(potts, list(bidirect = TRUE))),
+        po_pos = list("potts.max.pos", params = c(potts, list(bidirect = TRUE)))
+    )
+    for (v in names(vts)) {
+        do.call(gvtrack.create, c(list(vtrack = v, src = NULL, func = vts[[v]][[1]]), vts[[v]][-1]))
+    }
+    a <- gintervals("chrA", 0, 2000)
+    b <- gintervals("chrB", 0, 2000)
+    before_a <- gextract(names(vts), a, iterator = 100)
+    expect_false(anyNA(before_a))
+    expect_false(anyNA(gextract(names(vts), b, iterator = 100)))
+
+    # chrB is cut short after gsetroot()
+    x <- readBin(fa, "raw", file.size(fa))
+    writeBin(x[seq_len(length(x) - 1000)], fa)
+    msg <- tryCatch(gseq.extract(b), error = conditionMessage)
+    expect_match(msg, "short read; the FASTA index may not match the file")
+    for (v in names(vts)) {
+        expect_error(gextract(v, b, iterator = 100), msg, fixed = TRUE, info = v)
+        expect_error(gextract(v, b, iterator = b), msg, fixed = TRUE, info = v)
+    }
+    expect_identical(gextract(names(vts), a, iterator = 100), before_a)
+})
+
+test_that("gsetroot and the sequence reader read the lines of a FASTA index alike", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa1 <- ">chrA\nACGTACGTAC\n"
+    fa2 <- ">chrA\nACGTACGTAC\n>chrB\nGGGG\n"
+    row <- "chrA\t10\t6\t10\t11"
+    # FASTA, .fai and the bases of each contig, or NULL when gsetroot refuses the index (the cases
+    # of pymisha's test_fai_lines_read_alike_by_gsetroot_cpu_and_device)
+    cases <- list(
+        space_line = list(fa1, paste0(row, "\n \n"), "ACGTACGTAC"),
+        tab_line = list(fa1, paste0(row, "\n\t\t\n"), "ACGTACGTAC"),
+        crlf = list(fa1, paste0(row, "\r\n"), "ACGTACGTAC"),
+        blank_crlf = list(fa1, paste0(row, "\n\r\n"), "ACGTACGTAC"),
+        space_cr_line = list(fa1, paste0(row, "\n \r\n"), "ACGTACGTAC"),
+        lone_cr_end = list(fa1, paste0(row, "\r"), "ACGTACGTAC"),
+        cr_first = list(fa1, paste0("\r\n", row, "\n"), "ACGTACGTAC"),
+        empty_lines = list(fa1, paste0(row, "\n\n\n"), "ACGTACGTAC"),
+        no_final_newline = list(fa1, row, "ACGTACGTAC"),
+        two_by_lone_cr = list(fa2, paste0(row, "\rchrB\t4\t23\t4\t5\n"), c("ACGTACGTAC", "GGGG")),
+        trailing_space = list(fa1, paste0(row, " \n"), NULL),
+        six_columns = list(fa1, paste0(row, "\t\n"), NULL),
+        vtab_line = list(fa1, paste0(row, "\n\v\n"), NULL),
+        formfeed_line = list(fa1, paste0(row, "\n\f\n"), NULL),
+        spaces_not_tabs = list(fa1, "chrA 10 6 10 11\n", NULL),
+        only_blank = list(fa1, " \n\n", NULL),
+        # names that misha could not read back
+        lead_space = list(">c1\nACGTACGTAC\n", " c1\t10\t4\t10\t11\n", NULL),
+        trail_space = list(">c1\nACGTACGTAC\n", "c1 \t10\t4\t10\t11\n", NULL),
+        inner_space = list(">c1\nACGTACGTAC\n", "c 1\t10\t4\t10\t11\n", NULL),
+        vtab_name = list(">c1\nACGTACGTAC\n", "c\v1\t10\t4\t10\t11\n", NULL),
+        empty_name = list(">c1\nACGTACGTAC\n", "\t10\t4\t10\t11\n", NULL),
+        quote_name = list(">c1\nACGTACGTAC\n", "a\"b\t10\t4\t10\t11\n", NULL),
+        na_name = list(">NA\nACGTACGTAC\n", "NA\t10\t4\t10\t11\n", NULL),
+        signed = list(fa1, "chrA\t+10\t6\t10\t11\n", NULL)
+    )
+    gdb.init_examples()
+    for (case in names(cases)) {
+        d <- file.path(dir, case)
+        dir.create(d)
+        fa <- file.path(d, "a.fa")
+        writeBin(charToRaw(cases[[case]][[1]]), fa)
+        writeBin(charToRaw(cases[[case]][[2]]), paste0(fa, ".fai"))
+        want <- cases[[case]][[3]]
+        if (is.null(want)) {
+            groot <- .misha$GROOT
+            expect_error(gsetroot(fa), "FASTA index", info = case)
+            expect_identical(.misha$GROOT, groot, info = case)
+            next
+        }
+        gsetroot(fa)
+        chroms <- c("chrA", "chrB")[seq_along(want)]
+        expect_identical(as.character(gintervals.all()$chrom), chroms, info = case)
+        iv <- gintervals(chroms, 0, nchar(want))
+        expect_identical(gseq.extract(iv), want, info = case)
+        gvtrack.create("fai_g", NULL, "kmer.count", kmer = "G", strand = 1)
+        expect_identical(gextract("fai_g", iv, iterator = iv)$fai_g, as.numeric(lengths(regmatches(want, gregexpr("G", want)))), info = case)
+        gvtrack.rm("fai_g")
+        gdb.init_examples()
+    }
+})
+
+test_that("gsetroot and gwith.db open the private root of an unchanged FASTA again instead of making one", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- write_fasta_with_index(file.path(dir, "g.fa"), list(chr1 = "ACGTACGTAC"))
+    roots_of <- function() {
+        Filter(function(r) identical(get(r, envir = .gfasta_roots)$files[1], normalizePath(fa)), ls(.gfasta_roots))
+    }
+    dirs <- function() list.files(tempdir(), "^misha-fasta-")
+    gdb.init_examples()
+    before <- dirs()
+    for (i in 1:10) {
+        gsetroot(fa)
+        expect_equal(gwith.db(.misha$GROOT, 1), 1)
+        gdb.init_examples()
+        expect_equal(gwith.db(fa, gseq.extract(gintervals("chr1", 0, 4))), "ACGT")
+    }
+    expect_length(roots_of(), 1)
+    expect_length(setdiff(dirs(), before), 1)
+    r1 <- roots_of()
+
+    # the .fai changed: a new root, the old one removed
+    gsetroot(fa)
+    Sys.setFileTime(paste0(fa, ".fai"), Sys.time() + 10)
+    gsetroot(fa)
+    expect_false(dir.exists(r1))
+    expect_length(roots_of(), 1)
+    expect_equal(gseq.extract(gintervals("chr1", 0, 4)), "ACGT")
+    r2 <- .misha$GROOT
+
+    # a root that an outer gwith.db opens again is kept while it runs
+    gdb.init_examples()
+    gsetroot(fa)
+    expect_equal(.misha$GROOT, r2)
+    other <- file.path(dir, "o.fa")
+    write_fasta_with_index(other, list(chrO = "GGGG"))
+    write_fasta_with_index(fa, list(chr1 = "TTTTACGTAC"))
+    Sys.setFileTime(c(fa, paste0(fa, ".fai")), Sys.time() + 20)
+    gwith.db(other, {
+        gsetroot(fa)
+        expect_equal(gseq.extract(gintervals("chr1", 0, 4)), "TTTT")
+        expect_true(dir.exists(r2))
+    })
+    expect_equal(.misha$GROOT, r2)
+    expect_true(dir.exists(r2))
+    expect_length(roots_of(), 2)
+    # once nothing opens it again, the next new root of the FASTA removes it
+    gdb.init_examples()
+    Sys.setFileTime(paste0(fa, ".fai"), Sys.time() + 30)
+    gsetroot(fa)
+    expect_length(roots_of(), 1)
+    expect_false(dir.exists(r2))
 })

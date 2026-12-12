@@ -18,7 +18,8 @@ past a chromosome end is an error.}
 held-out regions a model must not see. On a strand -1 row the masked bases
 are the same genome positions, reverse complemented with the rest.
 Chromosome names are resolved as elsewhere ("1" for "chr1"). A row with an
-NA start or end is an error; \code{end = Inf} masks to the chromosome end.}
+NA start or end is an error; \code{end = Inf} masks to the chromosome end.
+Fractional coordinates are rounded down and a negative one is 0.}
 }
 \value{
 An array of character strings representing DNA sequence.

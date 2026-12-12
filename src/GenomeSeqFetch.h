@@ -9,6 +9,7 @@
 #define GENOMESEQFETCH_H_
 
 #include <string>
+#include <typeinfo>
 #include <unordered_map>
 #include <vector>
 
@@ -16,6 +17,7 @@
 #include "GenomeChromKey.h"
 #include "GenomeUtils.h"
 #include "GInterval.h"
+#include "TGLException.h"
 
 // Forward declaration
 class GenomeIndex;
@@ -45,7 +47,14 @@ struct SeqSubstitution {
 
 class GenomeSeqFetch {
 public:
-	enum Errors { FILE_READ_FAILED, INVALID_INTERVAL };
+	// FASTA_READ_FAILED: the FASTA of a FASTA genome or its index cannot be read as the index says
+	enum Errors { FILE_READ_FAILED, INVALID_INTERVAL, FASTA_READ_FAILED };
+
+	// Whether e is a failed read of the FASTA of a FASTA genome. The sequence virtual tracks give 0
+	// or NaN for an interval whose sequence cannot be read, except for this, which they raise.
+	static bool is_fasta_read_error(const TGLException &e) {
+		return e.type() == typeid(GenomeSeqFetch) && e.code() == FASTA_READ_FAILED;
+	}
 
 	GenomeSeqFetch();
 	~GenomeSeqFetch();
@@ -91,6 +100,7 @@ private:
 	std::string                               m_fasta_name;
 	std::unordered_map<std::string, FaiEntry> m_fai;
 	void read_fasta(const GInterval &interval, const GenomeChromKey &chromkey, std::vector<char> &result);
+	void load_fai(const std::string &fai_path);
 };
 
 #endif /* GENOMESEQFETCH_H_ */

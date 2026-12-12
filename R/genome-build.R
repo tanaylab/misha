@@ -1760,23 +1760,29 @@ gdb.install_intervals <- function(groot,
 
 # Checks the arguments that name the interval sets of gdb.install_intervals() and
 # gdb.build_genome() (naming, prefix, gene_sets) and the blacklist file or URL; returns tgdb
-# (naming = "tgdb") and the prefix and gene_sets to use
+# (naming = "tgdb") and the prefix and gene_sets to use. The prefix and gene_sets are checked only
+# when sets are installed, and gene_sets only with the genes set, as they are used only then.
 .check_set_naming_args <- function(naming, prefix, gene_sets, blacklist, sets) {
     if (!is.null(naming) && !identical(naming, "tgdb")) {
         stop("`naming` must be NULL or \"tgdb\".", call. = FALSE)
     }
-    if (!is.character(prefix) || length(prefix) != 1L || is.na(prefix)) {
+    # (pasted before each set name: NULL is no prefix)
+    if (!length(prefix)) {
+        prefix <- ""
+    }
+    if (length(sets) && (!is.character(prefix) || length(prefix) != 1L || is.na(prefix))) {
         stop("`prefix` must be a single character string.", call. = FALSE)
     }
-    # (NA skips a role; the genes set needs the four names)
-    gene_sets_ok <- (is.character(gene_sets) || (is.logical(gene_sets) && all(is.na(gene_sets)))) &&
-        all(c("tss", "exons", "utr3", "utr5") %in% names(gene_sets))
-    if (!gene_sets_ok && (!is.null(gene_sets) || "genes" %in% sets)) {
+    # each role (tss, exons, utr3, utr5) is named by one value, NA to skip it
+    roles <- c("tss", "exons", "utr3", "utr5")
+    gene_sets_ok <- all(roles %in% names(gene_sets)) &&
+        all(vapply(roles, function(r) is.atomic(gene_sets[[r]]) && length(gene_sets[[r]]) == 1L, TRUE))
+    if (!gene_sets_ok && "genes" %in% sets) {
         stop("`gene_sets` must be a character vector with the names tss, exons, utr3 and utr5 (NA skips a role).", call. = FALSE)
     }
     tgdb <- identical(naming, "tgdb")
     if (tgdb) {
-        if (nzchar(prefix) || !identical(gene_sets, .DEFAULT_GENE_SETS)) {
+        if (!identical(prefix, "") || !identical(gene_sets, .DEFAULT_GENE_SETS)) {
             stop("naming = \"tgdb\" fixes the set names; do not pass `prefix` or `gene_sets`.", call. = FALSE)
         }
         prefix <- "intervs.global."
@@ -1862,7 +1868,8 @@ gdb.install_intervals <- function(groot,
 
 # A BED file (gzip allowed) as chrom, start, end and, with a fourth column, type. Empty lines,
 # "#" comments, track and browser lines and a header line (a first line whose start and end are not
-# numbers) are skipped; any other line whose start or end is not a number is an error.
+# numbers, followed by a line whose are) are skipped; any other line whose start or end is not a
+# number, or whose start is negative, is an error.
 .parse_blacklist_bed <- function(file) {
     # (gzfile reads an uncompressed file as it is)
     con <- gzfile(file, "rt")
@@ -1875,14 +1882,16 @@ gdb.install_intervals <- function(groot,
     fields <- strsplit(lines, "\t")
     field <- function(i) vapply(fields, function(f) if (length(f) >= i) f[[i]] else NA_character_, "")
     as_coord <- function(x) suppressWarnings(as.numeric(x))
-    if (length(fields) && is.na(as_coord(field(2)[1])) && is.na(as_coord(field(3)[1]))) {
+    start <- as_coord(field(2))
+    end <- as_coord(field(3))
+    if (length(fields) > 1 && is.na(start[1]) && is.na(end[1]) && !is.na(start[2]) && !is.na(end[2])) {
         fields <- fields[-1]
         lines <- lines[-1]
         line_no <- line_no[-1]
+        start <- start[-1]
+        end <- end[-1]
     }
-    start <- as_coord(field(2))
-    end <- as_coord(field(3))
-    bad <- is.na(start) | is.na(end)
+    bad <- is.na(start) | is.na(end) | start < 0
     if (any(bad)) {
         stop(sprintf(
             "Line %d of the blacklist %s is not a BED line (chrom, start, end separated by tabs): %s",
