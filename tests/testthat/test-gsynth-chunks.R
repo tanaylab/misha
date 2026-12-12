@@ -221,3 +221,72 @@ test_that("a chunk of many short rows with more bins than gmax.data.size is extr
     # one chunk (max_chunk_size above gmax.data.size bins) of rows shorter than a part
     expect_identical(quiet(gsynth.train(spec, intervals = short, iterator = 200, max_chunk_size = 1e9)), ref)
 })
+
+test_that("a chunk without iterator intervals adds nothing to gsynth.train", {
+    gdb.init_examples()
+    # chr1:6400-9900 has no sparse_track rows
+    sc <- rbind(gintervals(1, 0, 1000), gintervals(1, 6400, 9900), gintervals(2, 0, 3000))
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    ref <- quiet(gsynth.train(d, intervals = sc, iterator = "sparse_track", k = 2))
+    for (run in list(list(FALSE, NULL), list(TRUE, 3))) {
+        model <- quiet(gsynth.train(d,
+            intervals = sc, iterator = "sparse_track", k = 2, max_chunk_size = 2000,
+            allow_parallel = run[[1]], num_cores = run[[2]]
+        ))
+        expect_identical(model, ref)
+    }
+    # a scope without iterator intervals at all is an error, in one chunk or in several
+    empty <- gintervals(1, c(4800, 6400), c(6350, 9900))
+    expect_error(quiet(gsynth.train(d, intervals = empty, iterator = "sparse_track", k = 2)), "No track data extracted")
+    for (allow_parallel in c(FALSE, TRUE)) {
+        expect_error(
+            quiet(gsynth.train(d, intervals = empty, iterator = "sparse_track", k = 2, max_chunk_size = 2000, allow_parallel = allow_parallel, num_cores = 2)),
+            "No track data extracted"
+        )
+    }
+})
+
+test_that("a chunk without iterator intervals is sampled as a row without bins", {
+    gdb.init_examples()
+    sc <- rbind(gintervals(1, 0, 1000), gintervals(1, 6400, 9900), gintervals(2, 0, 3000))
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    model <- quiet(gsynth.train(d, intervals = sc, iterator = "sparse_track", k = 2))
+    chunks <- .gsynth_chunk_rows(.gsynth_row_bases(sc), 2000)
+    expect_length(chunks, 3)
+    set.seed(60427)
+    chunk_seeds <- sample.int(.Machine$integer.max, length(chunks))
+    # in a call of one chunk, the row without bins comes first: its draws start from the seed
+    alone <- quiet(gsynth.sample(model, output_format = "vector", intervals = sc[2:3, ], seed = chunk_seeds[2]))
+    for (run in list(list(FALSE, NULL), list(TRUE, 3))) {
+        seqs <- quiet(gsynth.sample(model,
+            output_format = "vector", intervals = sc, seed = 60427, max_chunk_size = 2000,
+            allow_parallel = run[[1]], num_cores = run[[2]]
+        ))
+        expect_equal(nchar(seqs), c(1000, 3500, 3000))
+        expect_identical(seqs[2], alone[1])
+    }
+    empty <- gintervals(1, c(4800, 6400), c(6350, 9900))
+    expect_error(quiet(gsynth.sample(model, output_format = "vector", intervals = empty, seed = 60427)), "No track data extracted")
+    for (allow_parallel in c(FALSE, TRUE)) {
+        expect_error(
+            quiet(gsynth.sample(model, output_format = "vector", intervals = empty, seed = 60427, max_chunk_size = 2000, allow_parallel = allow_parallel, num_cores = 2)),
+            "No track data extracted"
+        )
+    }
+})
+
+test_that("the chunk number of a failed gsynth.train chunk is reported", {
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    sc <- gintervals(c(1, 1, 1, 2), c(0, 2000, 4000, 0), c(1000, 3000, 5000, 1000))
+    local_mocked_bindings(.gsynth_extract_bins = function(exprs, intervals, ...) {
+        if (any(as.character(intervals$chrom) == "chr2")) stop("forced failure", call. = FALSE)
+        list(flat = integer(0), chromid = integer(0), start = integer(0), end = integer(0), ivid = integer(0))
+    })
+    for (allow_parallel in c(FALSE, TRUE)) {
+        expect_error(
+            quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2, max_chunk_size = 1000, allow_parallel = allow_parallel, num_cores = 2)),
+            "chunk 4: forced failure"
+        )
+    }
+})
