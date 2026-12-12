@@ -407,3 +407,52 @@ test_that("gwith.db accepts a FASTA genome and comes back to it", {
     expect_equal(.misha$FASTA, normalizePath(fa))
     expect_error(gtrack.create("t", "", "1", iterator = 100), "no tracks directory")
 })
+
+test_that("every sequence virtual track raises the error of gseq.extract when the FASTA cannot be read", {
+    local_db_state()
+    remove_all_vtracks()
+    withr::defer(remove_all_vtracks())
+    dir <- withr::local_tempdir()
+    set.seed(60427)
+    rs <- function(n) paste(sample(c("A", "C", "G", "T", "a", "c", "g", "t"), n, TRUE), collapse = "")
+    fa <- write_fasta_with_index(file.path(dir, "x.fa"), list(chrA = rs(2000), chrB = rs(2000)))
+    gsetroot(fa)
+    pssm <- test_pssm()
+    potts <- potts_ref_model(W = 4L, npair_mode = "full", seed = 103L)
+    vts <- list(
+        k_count = list("kmer.count", kmer = "ACG"),
+        k_frac = list("kmer.frac", kmer = "AC", strand = 0),
+        p_lse = list("pwm", pssm = pssm, bidirect = TRUE, prior = 0.01),
+        p_max = list("pwm.max", pssm = pssm, bidirect = TRUE, prior = 0.01),
+        p_pos = list("pwm.max.pos", pssm = pssm, bidirect = TRUE, prior = 0.01),
+        p_count = list("pwm.count", pssm = pssm, score.thresh = -3, prior = 0.01),
+        p_ed = list("pwm.edit_distance", pssm = pssm, score.thresh = -2, prior = 0.01),
+        p_ed_indel = list("pwm.edit_distance", pssm = pssm, score.thresh = -2, max_indels = 1, prior = 0.01),
+        p_lse_ed = list("pwm.edit_distance.lse", pssm = pssm, score.thresh = -1, prior = 0.01),
+        p_mut = list("pwm.n_mutations", pssm = pssm, score.thresh = -2, prior = 0.01),
+        m_count = list("masked.count"),
+        m_frac = list("masked.frac"),
+        po_lse = list("potts", params = c(potts, list(bidirect = TRUE))),
+        po_max = list("potts.max", params = c(potts, list(bidirect = TRUE))),
+        po_pos = list("potts.max.pos", params = c(potts, list(bidirect = TRUE)))
+    )
+    for (v in names(vts)) {
+        do.call(gvtrack.create, c(list(vtrack = v, src = NULL, func = vts[[v]][[1]]), vts[[v]][-1]))
+    }
+    a <- gintervals("chrA", 0, 2000)
+    b <- gintervals("chrB", 0, 2000)
+    before_a <- gextract(names(vts), a, iterator = 100)
+    expect_false(anyNA(before_a))
+    expect_false(anyNA(gextract(names(vts), b, iterator = 100)))
+
+    # chrB is cut short after gsetroot()
+    x <- readBin(fa, "raw", file.size(fa))
+    writeBin(x[seq_len(length(x) - 1000)], fa)
+    msg <- tryCatch(gseq.extract(b), error = conditionMessage)
+    expect_match(msg, "short read; the FASTA index may not match the file")
+    for (v in names(vts)) {
+        expect_error(gextract(v, b, iterator = 100), msg, fixed = TRUE, info = v)
+        expect_error(gextract(v, b, iterator = b), msg, fixed = TRUE, info = v)
+    }
+    expect_identical(gextract(names(vts), a, iterator = 100), before_a)
+})

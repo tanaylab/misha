@@ -1639,6 +1639,8 @@ double PWMScorer::score_interval(const GInterval& interval, const GenomeChromKey
         }
 
     } catch (TGLException &e) {
+        if (GenomeSeqFetch::is_fasta_read_error(e))
+            throw;
         return std::numeric_limits<float>::quiet_NaN();
     }
 }

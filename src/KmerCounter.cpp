@@ -157,6 +157,8 @@ void KmerCounter::count_in_interval(const GInterval &fetch_interval, const Genom
     }
     catch (TGLException &e)
     {
+        if (GenomeSeqFetch::is_fasta_read_error(e))
+            throw;
         count = 0;
     }
     catch (std::exception &e)
