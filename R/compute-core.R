@@ -545,9 +545,11 @@ gsummary <- function(expr = NULL, intervals = NULL, iterator = NULL, band = NULL
 #' one iterator, every pair is computed over it in one scan, so a pair whose
 #' two expressions imply no iterator of their own (such as two sequence virtual
 #' tracks) is computed over the iterator the other expressions imply.
-#' Otherwise each pair gets the iterator its own two expressions imply, so
-#' different pairs may use tracks of different bin sizes or formats; a pair
-#' whose two expressions do not imply an iterator then raises an error.
+#' Otherwise, when the expressions are one-dimensional, each pair gets the
+#' iterator its own two expressions imply, so different pairs may use tracks of
+#' different bin sizes or formats; a pair whose two expressions do not imply an
+#' iterator then raises an error. A call with a 2D track, a 2D scope or a band
+#' uses one iterator for all the pairs, as before.
 #' @param band track expression band. If 'NULL' no band is used.
 #' @param method correlation method to use. One of 'pearson' (default),
 #' 'spearman' (approximate, memory-efficient), or 'spearman.exact' (exact,
@@ -659,13 +661,15 @@ gcor <- function(expr1 = NULL, expr2 = NULL, ..., intervals = NULL, iterator = N
         if (is.null(dim(res))) matrix(res, nrow = 1, dimnames = list(NULL, names(res))) else res
     }
 
-    # Without an iterator each pair gets the iterator its own two expressions imply. Pairs that
-    # imply the same iterator are scanned together, and when all of them do that is one scan
-    # over all the expressions.
+    # Without an iterator each pair of 1D expressions gets the iterator its own two expressions
+    # imply. Pairs that imply the same iterator are scanned together, and when all of them do that
+    # is one scan over all the expressions. A call with a band, a 2D track or a 2D scope is one
+    # scan over the iterator all its expressions imply.
     pair_groups <- list(seq_len(num_pairs))
-    if (is.null(.iterator) && num_pairs > 1) {
+    if (is.null(.iterator) && is.null(band) && num_pairs > 1) {
         shared <- tryCatch(.gcall("gcor_implicit_iterator", exprs, intervals, .misha_env()), error = function(e) NULL)
-        if (is.null(shared)) {
+        is_2d <- is.null(shared) && isTRUE(tryCatch(.gcall("gcor_is_2d", exprs, intervals, .misha_env()), error = function(e) FALSE))
+        if (is.null(shared) && !is_2d) {
             pair_iterators <- vapply(seq_len(num_pairs), function(i) {
                 it <- .gcall("gcor_implicit_iterator", exprs[c(2 * i - 1, 2 * i)], intervals, .misha_env())
                 paste(class(it), it)
