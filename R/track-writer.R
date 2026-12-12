@@ -14,8 +14,9 @@
 #'     where no value covers it). 'values' has a row per interval and a column per
 #'     track, in the order of 'tracks'; a writer of one track also takes a vector.
 #'     \code{NaN} and \code{NA} are missing values; infinite values are written as
-#'     missing values. An interval that runs past the end of the chromosome is
-#'     clipped to it, and an empty one is dropped. Chromosome aliases are resolved
+#'     missing values. An interval whose start is greater than its end is an
+#'     error. An interval that runs past the end of the chromosome is clipped
+#'     to it, and an empty one (zero length, or wholly past the end) is dropped. Chromosome aliases are resolved
 #'     (\code{1} for \code{chr1}); a chromosome the database does not have is
 #'     skipped with a warning. Writing a chromosome twice is an error.}
 #'   \item{\code{close(attrs = NULL)}}{creates the tracks. A chromosome that was
@@ -300,6 +301,15 @@ print.gtrack.writer <- function(x, ...) {
     if (length(starts) && min(starts) < 0) {
         stop("starts must not be negative", call. = FALSE)
     }
+    reversed <- which(starts > ends)
+    if (length(reversed)) {
+        i <- reversed[1]
+        stop(sprintf(
+            "Interval (%s, %s, %s): start coordinate must not be greater than end coordinate",
+            name, format(starts[i], scientific = FALSE), format(ends[i], scientific = FALSE)
+        ), call. = FALSE)
+    }
+
 
     size <- state$chrom_sizes[[name]]
     ends <- pmin(ends, size)

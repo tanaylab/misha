@@ -265,3 +265,14 @@ test_that("gtrack.writer refuses bad input", {
     expect_null(gtrack.ls())
     expect_equal(hidden_files(db), character(0))
 })
+
+test_that("gtrack.writer refuses an interval whose start is past its end and drops empty ones", {
+    db <- local_two_chrom_db()
+    w <- gtrack.writer("rev", binsize = 100)
+    expect_error(w$write("chr2", 100, 50, 1), "start")
+    expect_error(w$write("chr2", c(0, 300), c(100, 200), c(1, 2)), "chr2, 300, 200")
+    # the chromosome is still unwritten; an empty interval is dropped
+    w$write("chr2", c(0, 100), c(100, 100), c(1, 2))
+    w$close()
+    expect_equal(track_values("rev", "chr2", 100), c(1, NaN, NaN, NaN))
+})
