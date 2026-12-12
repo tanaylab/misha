@@ -312,3 +312,150 @@ test_that("gsynth.sample removes the chunk files when a chunk fails", {
         expect_identical(list.files(tempdir(), pattern = "^gsynth_chunk"), before)
     }
 })
+
+test_that("the random state after gsynth.sample in chunks does not depend on the workers", {
+    gdb.init_examples()
+    old_kind <- RNGkind()[1]
+    withr::defer(RNGkind(old_kind))
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    model <- quiet(gsynth.train(d, k = 2))
+    iv <- gintervals(c(1, 1, 2), c(0, 10000, 0), c(5000, 15000, 5000))
+    n_chunks <- length(.gsynth_chunk_rows(.gsynth_row_bases(iv, model$iterator), 6000))
+    expect_equal(n_chunks, 3)
+    runs <- list(list(FALSE, NULL), list(TRUE, 1), list(TRUE, 2), list(TRUE, 3))
+    for (kind in c("Mersenne-Twister", "L'Ecuyer-CMRG")) {
+        RNGkind(kind)
+        for (seed in list(60427, NULL)) {
+            after <- lapply(runs, function(run) {
+                set.seed(1)
+                quiet(gsynth.sample(model,
+                    output_format = "vector", intervals = iv, seed = seed, max_chunk_size = 6000,
+                    allow_parallel = run[[1]], num_cores = run[[2]]
+                ))
+                .Random.seed
+            })
+            # the state right after the chunk seeds are drawn
+            set.seed(1)
+            if (!is.null(seed)) {
+                set.seed(seed)
+            }
+            sample.int(.Machine$integer.max, n_chunks)
+            for (a in after) expect_identical(a, .Random.seed)
+        }
+    }
+})
+
+test_that("gsynth.train in chunks leaves the random state as it was", {
+    gdb.init_examples()
+    old_kind <- RNGkind()[1]
+    withr::defer(RNGkind(old_kind))
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    iv <- gintervals(c(1, 1, 2), c(0, 10000, 0), c(5000, 15000, 5000))
+    for (kind in c("Mersenne-Twister", "L'Ecuyer-CMRG")) {
+        RNGkind(kind)
+        for (run in list(list(FALSE, NULL), list(TRUE, 3))) {
+            set.seed(1)
+            before <- .Random.seed
+            quiet(gsynth.train(d, intervals = iv, k = 2, max_chunk_size = 6000, allow_parallel = run[[1]], num_cores = run[[2]]))
+            expect_identical(.Random.seed, before)
+        }
+    }
+})
+
+test_that("a failed gsynth.sample chunk is reported by its number with and without workers", {
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    sc <- gintervals(c(1, 1, 2), c(0, 20000, 0), c(10000, 30000, 10000))
+    model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2))
+    real <- .gsynth_extract_bins
+    local_mocked_bindings(.gsynth_extract_bins = function(exprs, intervals, ...) {
+        if (any(as.character(intervals$chrom) == "chr2")) stop("forced failure", call. = FALSE)
+        real(exprs, intervals, ...)
+    })
+    for (allow_parallel in c(FALSE, TRUE)) {
+        expect_error(
+            quiet(gsynth.sample(model,
+                intervals = sc, output_format = "vector", seed = 60427,
+                max_chunk_size = 10000, allow_parallel = allow_parallel, num_cores = 3
+            )),
+            "^Failed to process chunk 3: forced failure$"
+        )
+    }
+})
+
+test_that("a gsynth.train worker that dies is reported by its chunks", {
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    sc <- gintervals(c(1, 1, 1, 2), c(0, 2000, 4000, 0), c(1000, 3000, 5000, 1000))
+    parent <- Sys.getpid()
+    local_mocked_bindings(.gsynth_extract_bins = function(exprs, intervals, ...) {
+        if (Sys.getpid() != parent && any(as.character(intervals$chrom) == "chr2")) {
+            tools::pskill(Sys.getpid(), tools::SIGKILL)
+        }
+        list(flat = integer(0), chromid = integer(0), start = integer(0), end = integer(0), ivid = integer(0))
+    })
+    train <- function(num_cores) {
+        quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2, max_chunk_size = 1000, num_cores = num_cores))
+    }
+    expect_error(train(4), "^Failed to process chunk 4: the process returned no result$")
+    expect_error(train(2), "^Failed to process chunks 2, 4: the process returned no result$")
+})
+
+test_that("chunked gsynth.sample checks the output path before sampling", {
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    sc <- gintervals(c(1, 1, 2), c(0, 20000, 0), c(10000, 30000, 10000))
+    model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2))
+    dir <- withr::local_tempdir()
+    ro <- file.path(dir, "ro")
+    dir.create(ro)
+    Sys.chmod(ro, "0555")
+    withr::defer(Sys.chmod(ro, "0755"))
+    skip_if(file.access(ro, 2) == 0, "the directory is writable (running as root)")
+    for (out in c(file.path(ro, "x.fa"), file.path(dir, "nodir", "x.fa"), dir)) {
+        one <- tryCatch(quiet(gsynth.sample(model, out, "fasta", intervals = sc, seed = 60427)), error = conditionMessage)
+        expect_identical(one, sprintf("Failed to open output file: %s", out))
+        # nothing is sampled
+        with_mocked_bindings(
+            expect_error(
+                quiet(gsynth.sample(model, out, "fasta", intervals = sc, seed = 60427, max_chunk_size = 10000)),
+                sprintf("Failed to open output file: %s", out),
+                fixed = TRUE
+            ),
+            .gsynth_extract_bins = function(...) stop("sampled", call. = FALSE)
+        )
+    }
+    expect_identical(list.files(dir, recursive = TRUE, all.files = TRUE), character(0))
+})
+
+test_that("chunk workers run with multitasking off, and no workers are forked without multitasking", {
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    sc <- gintervals(c(1, 1, 2), c(0, 20000, 0), c(10000, 30000, 10000))
+    model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2))
+    ref <- quiet(gsynth.sample(model, intervals = sc, output_format = "vector", seed = 60427, max_chunk_size = 10000, allow_parallel = FALSE))
+    ref_model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2, max_chunk_size = 10000, allow_parallel = FALSE))
+    parent <- Sys.getpid()
+    real <- .gsynth_extract_bins
+    local_mocked_bindings(.gsynth_extract_bins = function(...) {
+        if (Sys.getpid() != parent && !identical(getOption("gmultitasking"), FALSE)) {
+            stop("multitasking is on in a worker", call. = FALSE)
+        }
+        real(...)
+    })
+    run <- function() {
+        list(
+            quiet(gsynth.sample(model, intervals = sc, output_format = "vector", seed = 60427, max_chunk_size = 10000, num_cores = 3)),
+            quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2, max_chunk_size = 10000, num_cores = 3))
+        )
+    }
+    expect_identical(run(), list(ref, ref_model))
+
+    withr::local_options(gmultitasking = FALSE)
+    expect_identical(.gsynth_num_workers(TRUE, 4, 10), 1L)
+    local_mocked_bindings(.gsynth_extract_bins = function(...) {
+        if (Sys.getpid() != parent) stop("a worker was forked", call. = FALSE)
+        real(...)
+    })
+    expect_identical(run(), list(ref, ref_model))
+})

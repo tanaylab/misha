@@ -113,9 +113,9 @@
     .gmax_data_size() * binsize
 }
 
-# The number of processes that run n_chunks chunks
+# The number of processes that run n_chunks chunks: one when multitasking is off
 .gsynth_num_workers <- function(allow_parallel, num_cores, n_chunks) {
-    if (!isTRUE(allow_parallel) || n_chunks <= 1) {
+    if (!isTRUE(allow_parallel) || n_chunks <= 1 || !isTRUE(.ggetOption("gmultitasking", TRUE))) {
         return(1L)
     }
     if (is.null(num_cores)) {
@@ -128,21 +128,68 @@
 }
 
 # fn(item) for each of items, in order: one after the other in this process, or in at most
-# n_workers forked processes
-# n_workers forked processes. An item that fails is reported as chunk i when numbered, and by the
-# message of its error alone otherwise (fn then names the chunk itself).
-.gsynth_map_chunks <- function(items, fn, n_workers, numbered = TRUE) {
-    if (n_workers <= 1) {
-        return(lapply(items, fn))
+# n_workers forked processes, which run with multitasking off so that their extractions do not fork
+# again. An error of item i is reported as chunk i either way. With chunks_of, fn names the chunk
+# of its errors itself, and a process that returned no result is reported by the chunks of its
+# item, chunks_of(i). The random state is the one fn found: a chunk that sets its seed does not move
+# the caller's stream, whether it runs here or in a forked process.
+.gsynth_map_chunks <- function(items, fn, n_workers, chunks_of = NULL) {
+    had_seed <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
+    if (had_seed) {
+        seed_state <- get(".Random.seed", envir = globalenv(), inherits = FALSE)
     }
-    res <- parallel::mclapply(items, fn, mc.cores = n_workers, mc.preschedule = FALSE)
+    on.exit(
+        if (had_seed) {
+            assign(".Random.seed", seed_state, envir = globalenv())
+        } else if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
+            rm(".Random.seed", envir = globalenv())
+        },
+        add = TRUE
+    )
+    failed <- function(i, why) {
+        chunks <- if (is.null(chunks_of)) i else chunks_of(i)
+        sprintf("Failed to process chunk%s %s: %s", if (length(chunks) > 1) "s" else "", paste(chunks, collapse = ", "), why)
+    }
+    if (n_workers <= 1) {
+        return(lapply(seq_along(items), function(i) {
+            if (!is.null(chunks_of)) {
+                return(fn(items[[i]]))
+            }
+            tryCatch(fn(items[[i]]), error = function(e) stop(failed(i, conditionMessage(e)), call. = FALSE))
+        }))
+    }
+    res <- parallel::mclapply(items, function(item) {
+        options(gmultitasking = FALSE)
+        fn(item)
+    }, mc.cores = n_workers, mc.preschedule = FALSE)
     for (i in seq_along(res)) {
-        if (inherits(res[[i]], "try-error") || is.null(res[[i]])) {
-            why <- if (inherits(res[[i]], "try-error")) conditionMessage(attr(res[[i]], "condition")) else "the process returned no result"
-            stop(if (numbered) sprintf("Failed to process chunk %d: %s", i, why) else why, call. = FALSE)
+        if (inherits(res[[i]], "try-error")) {
+            why <- conditionMessage(attr(res[[i]], "condition"))
+            stop(if (is.null(chunks_of)) failed(i, why) else why, call. = FALSE)
+        }
+        if (is.null(res[[i]])) {
+            stop(failed(i, "the process returned no result"), call. = FALSE)
         }
     }
     res
+}
+
+# Stops, with the error of the sampler, unless output_path can be written: an existing file that is
+# writable, or a new file in an existing writable directory (created and removed to find out)
+.gsynth_check_output_path <- function(output_path) {
+    ok <- if (file.exists(output_path)) {
+        !dir.exists(output_path) && file.access(output_path, 2) == 0
+    } else {
+        created <- suppressWarnings(file.create(output_path))
+        if (created) {
+            unlink(output_path)
+        }
+        created
+    }
+    if (!ok) {
+        stop(sprintf("Failed to open output file: %s", output_path), call. = FALSE)
+    }
+    invisible()
 }
 
 # The bins of .gsynth_extract_bins for rows without iterator intervals
@@ -1022,6 +1069,8 @@ gsynth.forbid_kmer <- function(model, pattern, check = TRUE) {
 #' @param allow_parallel Whether several chunks (see \code{max_chunk_size})
 #'        are trained in parallel processes. When \code{FALSE} they are trained
 #'        one after the other in this process. The model is the same either way.
+#'        With \code{options(gmultitasking = FALSE)} the chunks are always
+#'        trained one after the other in this process.
 #' @param num_cores The most chunks trained at once. Defaults to
 #'        \code{getOption("gmax.processes")}.
 #' @param max_chunk_size The most bases a chunk holds. The intervals (after
@@ -1327,7 +1376,7 @@ gsynth.train <- function(...,
                 }
             }
             total
-        }, n_workers, numbered = FALSE)
+        }, n_workers, chunks_of = function(i) groups[[i]])
         if (sum(vapply(sums, `[[`, numeric(1), "n_bins")) == 0) {
             stop(no_bins_error, call. = FALSE)
         }
@@ -1989,7 +2038,8 @@ gsynth.convert <- function(input_file, output_file, compress = FALSE) {
 #' @param allow_parallel Whether several chunks (see \code{max_chunk_size})
 #'        are sampled in parallel processes. When \code{FALSE} they are sampled
 #'        one after the other in this process. The sequences are the same
-#'        either way.
+#'        either way. With \code{options(gmultitasking = FALSE)} the chunks are
+#'        always sampled one after the other in this process.
 #' @param num_cores The most chunks sampled at once. Defaults to
 #'        \code{getOption("gmax.processes")}. It does not change the sequences.
 #' @param max_chunk_size The most bases a chunk holds. The intervals, in
@@ -2005,7 +2055,9 @@ gsynth.convert <- function(input_file, output_file, compress = FALSE) {
 #'        each chunk draws from a seed of its own, drawn from \code{seed} (or
 #'        from the current random state when \code{seed} is \code{NULL}): the
 #'        sequences do not depend on \code{allow_parallel} and
-#'        \code{num_cores}, but differ from those of one chunk.
+#'        \code{num_cores}, but differ from those of one chunk. Nor does the
+#'        random state the call leaves: it is the state right after the seeds
+#'        of the chunks are drawn.
 #'
 #' @details
 #' \strong{FASTA index (.fai):} When \code{output_format = "fasta"}, the
@@ -2024,6 +2076,11 @@ gsynth.convert <- function(input_file, output_file, compress = FALSE) {
 #' statistics (sparse bin with NA CDF), uniform sampling is used for that
 #' position. Pass \code{preserve_n = FALSE} to recover the pre-5.6.22
 #' behavior of sampling every position regardless of the reference.
+#'
+#' \strong{Positions without a bin:} A position without a bin (in a row
+#' without iterator intervals, or where a track value is \code{NaN} or outside
+#' the breaks) is drawn uniformly from A, C, G and T; with
+#' \code{preserve_n = TRUE} an N in the reference is still kept as N.
 #'
 #' \strong{Sparse bins:} If the model has sparse bins (from \code{min_obs} during
 #' training), a warning is issued when sampling regions that fall into these bins.
@@ -2360,6 +2417,9 @@ gsynth.sample <- function(model,
     } else {
         # Each chunk draws from a seed of its own, drawn from seed: the sequences do not depend on
         # allow_parallel and num_cores
+        if (output_format != "vector") {
+            .gsynth_check_output_path(output_path)
+        }
         n_workers <- .gsynth_num_workers(allow_parallel, num_cores, length(chunks))
         message(sprintf(
             "Sampling %s bases in %d chunks, %d at a time...",
