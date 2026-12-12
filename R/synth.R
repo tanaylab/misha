@@ -230,15 +230,27 @@
     res
 }
 
-# Stops, with the error of the sampler, unless output_path can be written: an existing file that is
-# writable, or a new file in an existing writable directory (created and removed to find out)
+# output_path as the C++ sampler opens it: R's file functions expand a leading "~" (and file()
+# reads "stdin" as the standard input), which the sampler does not, so a relative path is given
+# as "./path"
+.gsynth_literal_path <- function(output_path) {
+    if (startsWith(output_path, "/")) output_path else file.path(".", output_path)
+}
+
+# Stops, with the error of the sampler, unless output_path can be written: an existing file (a
+# FIFO, a device, or what a symbolic link points to) that is writable, or a new file that can be
+# created. Nothing that existed is changed: an existing file is only checked for write
+# permission, and a new file (for a dangling symbolic link, its target) is created to find out
+# and removed.
 .gsynth_check_output_path <- function(output_path) {
-    ok <- if (file.exists(output_path)) {
-        !dir.exists(output_path) && file.access(output_path, 2) == 0
+    path <- .gsynth_literal_path(output_path)
+    ok <- if (file.exists(path)) {
+        !dir.exists(path) && file.access(path, 2) == 0
     } else {
-        created <- suppressWarnings(file.create(output_path))
+        created <- suppressWarnings(file.create(path))
         if (created) {
-            unlink(output_path)
+            # the file the creation made: the target of a symbolic link, not the link
+            unlink(normalizePath(path, mustWork = FALSE))
         }
         created
     }
@@ -302,9 +314,31 @@
     stats::setNames(lapply(fields, function(f) unlist(lapply(parts, `[[`, f), use.names = FALSE)), fields)
 }
 
-# Writes the chunk files of a gsynth output to output_path one after the other, byte for byte (and
-# for FASTA its .fai index, when every chunk wrote one), and removes them. temp_files: the result of
-# each chunk, the path of its file or a try-error.
+# A connection to path opened for writing with the umask of the C++ sampler (07), so that a new file
+# gets the mode it would get from the sampler; NULL when it cannot be opened
+.gsynth_open_output <- function(path, mode) {
+    old <- Sys.umask("007")
+    on.exit(Sys.umask(old), add = TRUE)
+    suppressWarnings(tryCatch(file(path, mode), error = function(e) NULL))
+}
+
+# Closes a connection that this process wrote, and stops naming path if the last write failed
+.gsynth_close_written <- function(con, path) {
+    why <- ""
+    status <- withCallingHandlers(close(con), warning = function(w) {
+        why <<- conditionMessage(w)
+        invokeRestart("muffleWarning")
+    })
+    if (nzchar(why) || (!is.null(status) && status != 0)) {
+        stop(sprintf("Failed to write %s: %s", path, why), call. = FALSE)
+    }
+    invisible()
+}
+
+# Writes the chunk files of a gsynth output to output_path one after the other, byte for byte, through
+# one connection opened once (a FIFO or a device included; a symbolic link is written through), and
+# for FASTA its .fai index, when every chunk wrote one; removes the chunk files. temp_files: the
+# result of each chunk, the path of its file or a try-error.
 .gsynth_combine_chunk_files <- function(temp_files, output_path, output_format) {
     # Remove the chunk files, and the .fai index the FASTA writer puts next to each, however
     # this ends
@@ -321,12 +355,15 @@
 
     # Combine results in order, byte for byte
     message("Combining results...")
-    if (!file.create(output_path)) {
-        stop(sprintf("Failed to create %s", output_path), call. = FALSE)
+    path <- .gsynth_literal_path(output_path)
+    out <- .gsynth_open_output(path, "wb")
+    if (is.null(out)) {
+        stop(sprintf("Failed to open output file: %s", output_path), call. = FALSE)
     }
+    out_open <- TRUE
+    on.exit(if (out_open) close(out), add = TRUE)
     fai_lines <- character(0)
     has_fai <- output_format == "fasta"
-    unlink(paste0(output_path, ".fai"))
     offset <- 0
     for (temp_file in chunk_files) {
         if (has_fai) {
@@ -341,13 +378,38 @@
                 has_fai <- FALSE
             }
         }
-        if (!file.append(output_path, temp_file)) {
-            stop(sprintf("Failed to append chunk %s to %s", temp_file, output_path), call. = FALSE)
-        }
+        input <- file(temp_file, "rb")
+        tryCatch(
+            repeat {
+                bytes <- readBin(input, "raw", 1048576L)
+                if (!length(bytes)) {
+                    break
+                }
+                # a short write is only a warning of writeBin
+                withCallingHandlers(writeBin(bytes, out), warning = function(w) {
+                    stop(sprintf("Failed to write %s: %s", output_path, conditionMessage(w)), call. = FALSE)
+                })
+            },
+            finally = close(input)
+        )
         offset <- offset + file.size(temp_file)
     }
-    if (has_fai) {
-        writeLines(fai_lines, paste0(output_path, ".fai"))
+    out_open <- FALSE
+    .gsynth_close_written(out, output_path)
+
+    if (output_format == "fasta") {
+        fai_path <- paste0(path, ".fai")
+        if (has_fai) {
+            fai <- .gsynth_open_output(fai_path, "w")
+            if (is.null(fai)) {
+                stop(sprintf("Failed to open .fai file for writing: %s.fai", output_path), call. = FALSE)
+            }
+            writeLines(fai_lines, fai)
+            .gsynth_close_written(fai, paste0(output_path, ".fai"))
+        } else {
+            # an index of an earlier file would not match this one
+            unlink(fai_path)
+        }
     }
 
     invisible(NULL)

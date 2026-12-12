@@ -529,3 +529,120 @@ test_that("an interrupt in a chunk is not reported as a failed chunk, and the ch
         "^Command interrupted!$"
     )
 })
+
+test_that("checking the output path of chunked gsynth.sample leaves what exists as it is", {
+    skip_on_os("windows")
+    dir <- withr::local_tempdir()
+    old <- file.path(dir, "old.fa")
+    writeLines("old", old)
+    Sys.chmod(old, "0600")
+    Sys.setFileTime(old, as.POSIXct("2020-01-01 00:00:00", tz = "UTC"))
+    info <- file.info(old)[, c("size", "mode", "mtime")]
+    .gsynth_check_output_path(old)
+    expect_identical(file.info(old)[, c("size", "mode", "mtime")], info)
+    expect_identical(readLines(old), "old")
+    # a symbolic link to a file stays a link to the file as it was
+    link <- file.path(dir, "link.fa")
+    file.symlink(old, link)
+    .gsynth_check_output_path(link)
+    expect_identical(Sys.readlink(link), old)
+    expect_identical(file.info(old)[, c("size", "mode", "mtime")], info)
+    # a dangling link stays dangling, its target is not created
+    dangling <- file.path(dir, "dangling.fa")
+    file.symlink(file.path(dir, "target.fa"), dangling)
+    .gsynth_check_output_path(dangling)
+    expect_identical(Sys.readlink(dangling), file.path(dir, "target.fa"))
+    expect_false(file.exists(file.path(dir, "target.fa")))
+    # a new file is not left behind
+    .gsynth_check_output_path(file.path(dir, "new.fa"))
+    expect_setequal(list.files(dir, all.files = TRUE, no.. = TRUE), c("old.fa", "link.fa", "dangling.fa"))
+    # a leading ~ is not expanded, as the sampler does not
+    expect_error(.gsynth_check_output_path("~/gsynth_no_such_dir_60427/x.fa"), "^Failed to open output file: ~/gsynth_no_such_dir_60427/x\\.fa$")
+})
+
+test_that("chunked gsynth.sample writes where one chunk writes", {
+    skip_on_os("windows")
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    sc <- gintervals(c(1, 2), 0, 30000)
+    model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2))
+    dir <- withr::local_tempdir()
+    sample_to <- function(path, format, chunked) {
+        args <- list(model, path, format, intervals = sc, seed = 60427)
+        if (chunked) {
+            args$max_chunk_size <- 10000
+        }
+        tryCatch(
+            {
+                quiet(do.call(gsynth.sample, args))
+                "ok"
+            },
+            error = conditionMessage
+        )
+    }
+    paths <- c("new", "existing", "link", "dangling", "rel/new", "~/gsynth_no_such_dir_60427/x", "/dev/null")
+    for (format in c("fasta", "misha")) {
+        seen <- list()
+        for (chunked in c(FALSE, TRUE)) {
+            sub <- file.path(dir, paste(format, chunked, sep = "_"))
+            dir.create(sub)
+            ref <- file.path(dir, paste(format, chunked, "ref", sep = "_"))
+            expect_identical(sample_to(ref, format, chunked), "ok")
+            withr::with_dir(sub, {
+                writeLines("old", "existing")
+                Sys.chmod("existing", "0600")
+                writeLines("old", "target_of_link")
+                file.symlink(file.path(sub, "target_of_link"), "link")
+                file.symlink(file.path(sub, "dangling_target"), "dangling")
+                dir.create("rel")
+                res <- vapply(paths, sample_to, character(1), format = format, chunked = chunked)
+                files <- sort(list.files(".", recursive = TRUE, all.files = TRUE))
+                links <- vapply(c("link", "dangling"), function(f) basename(Sys.readlink(f)), character(1))
+                regular <- setdiff(files, c("link", "dangling"))
+                modes <- format(file.info(regular)$mode)
+                # every file written holds the output of the reference call (or its index)
+                same <- vapply(regular, function(f) {
+                    r <- if (endsWith(f, ".fai")) paste0(ref, ".fai") else ref
+                    identical(readBin(f, "raw", file.size(f) + 1), readBin(r, "raw", file.size(r)))
+                }, logical(1))
+            })
+            seen[[length(seen) + 1]] <- list(res = res, files = files, links = links, modes = modes, same = same)
+        }
+        expect_identical(seen[[2]], seen[[1]])
+        expect_identical(names(which(seen[[2]]$same)), setdiff(seen[[2]]$files, c("link", "dangling", "rel")))
+    }
+})
+
+test_that("chunked gsynth.sample writes to a FIFO", {
+    skip_on_os("windows")
+    skip_if(Sys.which("mkfifo") == "" || Sys.which("timeout") == "", "mkfifo or timeout not found")
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    sc <- gintervals(c(1, 2), 0, 30000)
+    model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2))
+    dir <- withr::local_tempdir()
+    for (format in c("fasta", "misha")) {
+        ref <- file.path(dir, paste0("ref_", format))
+        quiet(gsynth.sample(model, ref, format, intervals = sc, seed = 60427, max_chunk_size = 10000))
+        fifo <- file.path(dir, paste0("fifo_", format))
+        got <- file.path(dir, paste0("got_", format))
+        expect_identical(system2("mkfifo", fifo), 0L)
+        # a reader in the background, and the sampling in a forked process, both with a time limit, so
+        # that a hang fails the test
+        system2("timeout", c("60", "cat", shQuote(fifo)), stdout = got, wait = FALSE)
+        job <- parallel::mcparallel(quiet(gsynth.sample(model, fifo, format, intervals = sc, seed = 60427, max_chunk_size = 10000)))
+        res <- parallel::mccollect(job, wait = FALSE, timeout = 60)
+        if (is.null(res)) {
+            tools::pskill(job$pid, tools::SIGKILL)
+            parallel::mccollect(job, wait = FALSE)
+        }
+        expect_false(is.null(res))
+        expect_false(inherits(res[[1]], "try-error"))
+        # the reader has seen the end of the FIFO once the writer closed it
+        for (i in 1:100) {
+            if (file.exists(got) && file.size(got) == file.size(ref)) break
+            Sys.sleep(0.1)
+        }
+        expect_identical(readBin(got, "raw", file.size(ref) + 1), readBin(ref, "raw", file.size(ref)))
+    }
+})
