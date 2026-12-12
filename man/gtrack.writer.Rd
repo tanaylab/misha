@@ -69,6 +69,11 @@ created in is the working one: after \code{\link{gsetroot}} to another
 database they stop with an error and keep what was written, so that the
 writer can be closed once its database is set again.
 
+The track names are relative to the directory (\code{\link{gdir.cd}}) the
+writer was created in, whatever the working directory is when \code{write},
+\code{close} or \code{abort} run. If that directory is removed, only
+\code{abort} works.
+
 The data files of a track are those \code{\link{gtrack.create_dense}} writes
 for the same intervals and values. The attributes are those
 \code{\link{gtrack.import}} sets (\code{created.by}, \code{created.date},
