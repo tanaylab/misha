@@ -540,9 +540,15 @@ gwith.db <- function(groot, code) {
 # directory and the virtual tracks; once, later calls do nothing. If the database cannot be opened
 # again, the session is put back as it was saved; a dataset that cannot be loaded again is left
 # out, and a working directory that is gone is replaced by the database's tracks directory, each
-# with a warning.
+# with a warning. When the database and every dataset would read the same lists as when the session
+# was saved (.gdb.lists_source()), the session is put back as it was saved, without reading them.
 .gdb.session_reopener <- function() {
     saved <- as.list(.misha, all.names = TRUE)
+    roots <- c(saved$GROOT, saved$GDATASETS)
+    # (gdb.reload() rescans the working directory when it is not the tracks directory of a root)
+    sources <- if (identical(saved$GTRACKS_SRC, roots) && !is.null(saved$GWD) && any(saved$GWD == file.path(roots, "tracks"))) {
+        lapply(roots, .gdb.lists_source)
+    }
     function() {
         if (is.null(saved)) {
             return(invisible())
@@ -554,6 +560,9 @@ gwith.db <- function(groot, code) {
             list2env(snapshot, envir = .misha)
             .gdb.clear_all_dir_caches()
             invisible()
+        }
+        if (!is.null(sources) && !any(vapply(sources, is.null, TRUE)) && identical(lapply(roots, .gdb.lists_source), sources)) {
+            return(put_back())
         }
         reopened <- tryCatch(
             {
@@ -586,6 +595,27 @@ gwith.db <- function(groot, code) {
         }
         invisible()
     }
+}
+
+# What gdb.reload() reads the track and interval lists of the database at `groot` from when it does
+# not rescan: the bytes of its .db.cache, which every writer rewrites or marks dirty, with the
+# size and time of its chrom_sizes.txt. NULL when the lists would be rescanned from disk instead
+# (the cache is dirty or cannot be read).
+.gdb.lists_source <- function(groot) {
+    if (length(.gdb.cache_dirty_files(groot))) {
+        return(NULL)
+    }
+    cache <- file.path(groot, ".db.cache")
+    size <- file.size(cache)
+    if (is.na(size) || size == 0) {
+        return(NULL)
+    }
+    bytes <- tryCatch(readBin(cache, "raw", size + 1), error = function(e) NULL)
+    if (is.null(bytes)) {
+        return(NULL)
+    }
+    sizes <- file.info(file.path(groot, "chrom_sizes.txt"), extra_cols = FALSE)
+    list(bytes, sizes$size, as.numeric(sizes$mtime))
 }
 
 # The session as it is now (its database, datasets, working directory, virtual tracks), for a
