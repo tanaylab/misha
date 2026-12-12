@@ -39,7 +39,9 @@
 #' The track names are relative to the directory (\code{\link{gdir.cd}}) the
 #' writer was created in, whatever the working directory is when \code{write},
 #' \code{close} or \code{abort} run. If that directory is removed, only
-#' \code{abort} works.
+#' \code{abort} works; if it was renamed, \code{abort} cannot find the
+#' hidden directory the tracks are written into (see below) and warns, naming
+#' it.
 #'
 #' \code{write}, \code{close} and \code{abort} work only in the process that
 #' created the writer: called from another process, such as a process forked
@@ -410,8 +412,16 @@ print.gtrack.writer <- function(x, ...) {
         return(invisible(FALSE))
     }
     state$closed <- TRUE
-    for (stage_dir in state$staging[dir.exists(state$staging)]) {
+    found <- dir.exists(state$staging)
+    for (stage_dir in state$staging[found]) {
         .gdb.trash(stage_dir)
+    }
+    # the directory of the staging was renamed or removed: under a new name the staging is still there
+    for (stage_dir in state$staging[!found & !dir.exists(dirname(state$staging))]) {
+        warning(sprintf(
+            "Could not remove the staging directory %s: %s no longer exists (if it was renamed, remove the hidden directory under its new name)",
+            stage_dir, dirname(stage_dir)
+        ), call. = FALSE)
     }
     invisible(TRUE)
 }

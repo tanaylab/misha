@@ -407,8 +407,30 @@ test_that("a writer whose directory was removed fails to close and can be aborte
     expect_error(w$close(), "no longer exists")
     expect_equal(gdir.cwd(), file.path(db, "tracks"))
     expect_false(gtrack.exists("gone.lost"))
-    expect_true(w$abort())
+    expect_warning(expect_true(w$abort()), "Could not remove the staging directory .*gone/\\.lost\\.track\\.tmp\\..*no longer exists")
     expect_equal(hidden_files(db), character(0))
+})
+
+test_that("a writer whose directory was renamed warns that abort could not remove its staging", {
+    db <- local_two_chrom_db()
+    gdir.create("old")
+    gdir.cd("old")
+    w <- gtrack.writer("moved", binsize = 10)
+    w$write("chr1", 0, 10, 1)
+    gdir.cd("..")
+    expect_true(file.rename(file.path(db, "tracks", "old"), file.path(db, "tracks", "new")))
+    expect_error(w$close(), "no longer exists")
+    staging <- list.files(file.path(db, "tracks", "new"), all.files = TRUE, no.. = TRUE)
+    expect_length(staging, 1)
+    expect_warning(
+        expect_true(w$abort()),
+        sprintf("Could not remove the staging directory %s", file.path(db, "tracks", "old", staging)),
+        fixed = TRUE
+    )
+    # the staging left under the new name is not a track
+    gdb.reload()
+    expect_false(any(grepl("moved", gtrack.ls())))
+    expect_false(any(grepl("^new", gtrack.ls())))
 })
 
 test_that("a writer works only in the process that created it", {
