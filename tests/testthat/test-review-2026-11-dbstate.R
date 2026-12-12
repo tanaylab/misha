@@ -459,13 +459,14 @@ test_that("a write leaves a .db.cache that another session marked dirty dirty, a
     expect_true(file.exists(dirty))
     expect_length(flags(), 2)
     expect_false(.gdb.cache_clear_dirty(db, "set by another session"))
-    gintervals.rm("nothing_here", force = TRUE)
+    gintervals.save("i6", gintervals("chr1", 0, 10))
     expect_length(flags(), 3)
 
     # a rescan removes the flags that were there when it started
     suppressMessages(gdb.reload())
     expect_length(flags(), 0)
     expect_true("t5" %in% read_cache(db)[[1]])
+    expect_true("i6" %in% read_cache(db)[[2]])
 })
 
 test_that("a forced re-conversion of an indexed set refuses to drop what is only in its index", {
