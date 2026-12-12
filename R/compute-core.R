@@ -20,6 +20,20 @@
     invisible()
 }
 
+# Whether the track expressions use a virtual track with a dimension projection
+# (gvtrack.iterator(dim = 1 or 2)): such a virtual track expects 2D iterators
+.gcor_has_dim_projection <- function(exprs) {
+    vtracks <- gvtrack.ls()
+    if (!length(vtracks)) {
+        return(FALSE)
+    }
+    names_used <- unlist(lapply(exprs, function(expr) tryCatch(all.names(parse(text = expr)), error = function(e) character(0))))
+    any(vapply(intersect(vtracks, names_used), function(vtrack) {
+        itr <- .gvtrack.get(vtrack)$itr
+        identical(tolower(as.character(itr$type)), "1d") && is.numeric(itr$dim) && length(itr$dim) == 1 && !is.na(itr$dim) && itr$dim != 0
+    }, logical(1)))
+}
+
 #' Returns evaluated track expression
 #'
 #' Returns the result of track expressions evaluation for each of the iterator
@@ -666,12 +680,14 @@ gcor <- function(expr1 = NULL, expr2 = NULL, ..., intervals = NULL, iterator = N
 
     # Without an iterator each pair of 1D expressions gets the iterator its own two expressions
     # imply. Pairs that imply the same iterator are scanned together, and when all of them do that
-    # is one scan over all the expressions. A call with a band, a 2D track or a 2D scope is one
-    # scan over the iterator all its expressions imply.
+    # is one scan over all the expressions. A call with a band, a 2D track, a virtual track with a
+    # dimension projection (which expects 2D iterators) or a 2D scope is one scan over the iterator
+    # all its expressions imply.
     pair_groups <- list(seq_len(num_pairs))
     if (is.null(.iterator) && is.null(band) && num_pairs > 1) {
         shared <- tryCatch(.gcall("gcor_implicit_iterator", exprs, intervals, .misha_env()), error = function(e) NULL)
-        is_2d <- is.null(shared) && isTRUE(tryCatch(.gcall("gcor_is_2d", exprs, intervals, .misha_env()), error = function(e) FALSE))
+        is_2d <- is.null(shared) && (isTRUE(tryCatch(.gcall("gcor_is_2d", exprs, intervals, .misha_env()), error = function(e) FALSE)) ||
+            .gcor_has_dim_projection(exprs))
         if (is.null(shared) && !is_2d) {
             pair_iterators <- vapply(seq_len(num_pairs), function(i) {
                 it <- .gcall("gcor_implicit_iterator", exprs[c(2 * i - 1, 2 * i)], intervals, .misha_env())

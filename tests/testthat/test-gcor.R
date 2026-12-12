@@ -376,6 +376,26 @@ test_that("gcor raises the iterator error for a pair whose expressions cannot sh
     )
 })
 
+test_that("gcor with a virtual track that has a dimension projection scans all pairs together", {
+    gdb.init_examples()
+    gtrack.create("gcor_dense200", "", "dense_track", iterator = 200)
+    gtrack.create("gcor_dense50", "", "dense_track", iterator = 50)
+    gvtrack.create("gcor_vdim", "gcor_dense200", "max")
+    gvtrack.iterator("gcor_vdim", dim = 1)
+    withr::defer(gvtrack.rm("gcor_vdim"))
+    # one scan over all the expressions, whose bin sizes differ, not the pair of gcor_vdim alone
+    expect_error(
+        gcor("gcor_vdim", "gcor_vdim", "dense_track", "gcor_dense50"),
+        "tracks with different bin sizes"
+    )
+    expect_error(
+        gcor("gcor_vdim", "gcor_vdim", "dense_track", "gcor_dense50", intervals = gintervals.2d(1, 0, 1e5, 1, 0, 1e5)),
+        "tracks with different bin sizes"
+    )
+    expect_true(.gcor_has_dim_projection(c("gcor_vdim * 2", "dense_track")))
+    expect_false(.gcor_has_dim_projection(c("dense_track", "gcor_dense50")))
+})
+
 test_that("gcor with an explicit iterator scans all pairs over it", {
     gdb.init_examples()
     gtrack.create("gcor_dense100", "", "dense_track", iterator = 100)
