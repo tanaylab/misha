@@ -1,9 +1,12 @@
-# Explicit column names must not repeat each other or the names of the columns gextract adds
-# (the coordinates, the joined intervals' coordinates, intervalID): the result would have two
-# columns of one name, and `$` would return the first.
+# Explicit column names must be strings, and must not repeat each other or the names of the
+# columns gextract adds (the coordinates, the joined intervals' coordinates, intervalID): the
+# result would have two columns of one name, and `$` would return the first.
 .gextract_check_colnames <- function(colnames) {
     if (is.null(colnames)) {
         return(invisible())
+    }
+    if (!is.character(colnames)) {
+        stop("Column names argument must be a vector of strings", call. = FALSE)
     }
     reserved <- c("chrom", "start", "end", "chrom1", "start1", "end1", "chrom2", "start2", "end2", "intervalID")
     bad <- intersect(colnames, reserved)

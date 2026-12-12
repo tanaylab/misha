@@ -118,6 +118,13 @@ test_that("gextract rejects colnames that repeat a column it adds or each other"
             expect_error(gextract("test.fixedbin", iv, colnames = name), sprintf("value column named \"%s\"", name))
         }
         expect_error(gextract("test.fixedbin", "test.fixedbin * 2", iv, colnames = c("v", "v")), "two columns named \"v\"")
+        # names that are not strings get the type error, before the check of repeated names
+        for (bad in list(c(NA, NA), NA, c(1, 1), factor(c("v", "v")))) {
+            expect_error(
+                gextract("test.fixedbin", "test.fixedbin * 2", iv, colnames = bad),
+                "^Column names argument must be a vector of strings$"
+            )
+        }
         res <- gextract("test.fixedbin", iv, colnames = "value")
         expect_identical(names(res), c("chrom", "start", "end", "value", "intervalID"))
     }
