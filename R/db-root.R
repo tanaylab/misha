@@ -53,18 +53,35 @@
 # the session ends
 .gfasta_roots <- new.env(parent = emptyenv())
 
+# Reads chrom_sizes.txt as gsetroot() does: a data frame of chrom (character) and size
+.gdb.read_chrom_sizes <- function(path) {
+    read.csv(
+        path,
+        sep = "\t",
+        header = FALSE,
+        col.names = c("chrom", "size"),
+        colClasses = c("character", "numeric")
+    )
+}
+
 # Reads and checks the FASTA index `fai` of the FASTA file `fasta`: 5 tab-separated columns (name,
-# length, offset, line bases, line bytes) of non-negative integers, unique names, and for each
-# record with bases a line layout and an extent that fit in the file. Returns the names and the
-# lengths.
+# length, offset, line bases, line bytes) of non-negative integers, unique names without
+# whitespace, and for each record with bases a line layout and an extent that fit in the file.
+# Lines end at LF, CRLF or a lone CR, and lines of only spaces and tabs are skipped; the sequence
+# reader (GenomeSeqFetch.cpp) reads the index the same way. Returns the names and the lengths.
 .gfasta_read_fai <- function(fai, fasta) {
     lines <- readLines(fai, warn = FALSE)
-    rows <- strsplit(lines[nzchar(trimws(lines))], "\t", fixed = TRUE)
+    # (strsplit drops an empty last field; the tab added keeps it, so a trailing tab is a 6th column)
+    rows <- strsplit(paste0(lines[nzchar(trimws(lines))], "\t"), "\t", fixed = TRUE)
     if (!length(rows) || any(lengths(rows) != 5)) {
         stop(sprintf("%s is not a FASTA index (name, length, offset, line bases, line bytes)", fai), call. = FALSE)
     }
     m <- matrix(unlist(rows), ncol = 5, byrow = TRUE)
     name <- m[, 1]
+    bad <- which(!nzchar(name) | grepl("[[:space:]]", name))
+    if (length(bad)) {
+        stop(sprintf("FASTA index %s: the chromosome name %s is empty or has whitespace", fai, encodeString(name[bad[1]], quote = "'")), call. = FALSE)
+    }
     dup <- name[duplicated(name)]
     if (length(dup)) {
         stop(sprintf("FASTA index %s: chromosome %s appears more than once", fai, dup[1]), call. = FALSE)
@@ -127,6 +144,16 @@
         stop(sprintf("%s has no index %s.fai; make one with 'samtools faidx %s'", given, basename(given), given), call. = FALSE)
     }
     contigs <- .gfasta_read_fai(fai, fasta)
+    # chrom_sizes.txt must give back each name as it is in the index
+    sizes <- tempfile("chrom_sizes")
+    on.exit(unlink(sizes), add = TRUE)
+    writeLines(sprintf("%s\t%.0f", contigs$name, contigs$length), sizes)
+    back <- tryCatch(suppressWarnings(.gdb.read_chrom_sizes(sizes)$chrom), error = function(e) character(0))
+    length(back) <- nrow(contigs)
+    bad <- which(is.na(back) | back != contigs$name)
+    if (length(bad)) {
+        stop(sprintf("FASTA index %s: the chromosome name %s cannot be used by misha (it is read back as another name)", fai, encodeString(contigs$name[bad[1]], quote = "'")), call. = FALSE)
+    }
 
     root <- tempfile("misha-fasta-")
     dir.create(file.path(root, "seq"), recursive = TRUE)
@@ -137,7 +164,7 @@
         unlink(root, recursive = TRUE, force = TRUE)
     }, onexit = TRUE)
     assign(root, holder, envir = .gfasta_roots)
-    writeLines(sprintf("%s\t%.0f", contigs$name, contigs$length), file.path(root, "chrom_sizes.txt"))
+    file.copy(sizes, file.path(root, "chrom_sizes.txt"))
     file.symlink(fasta, file.path(root, "seq", "genome.fa"))
     file.symlink(normalizePath(fai), file.path(root, "seq", "genome.fa.fai"))
     writeLines(fasta, file.path(root, "seq", "fasta_genome"))
@@ -231,13 +258,7 @@ gsetroot <- function(groot = NULL, dir = NULL, rescan = FALSE) {
     }
 
     chromsizes <- tryCatch(
-        read.csv(
-            chrom_sizes_path,
-            sep = "\t",
-            header = FALSE,
-            col.names = c("chrom", "size"),
-            colClasses = c("character", "numeric")
-        ),
+        .gdb.read_chrom_sizes(chrom_sizes_path),
         error = function(e) {
             stop(sprintf("Failed to read chrom_sizes.txt from '%s': %s", groot, e$message), call. = FALSE)
         }

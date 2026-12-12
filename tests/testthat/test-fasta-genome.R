@@ -456,3 +456,64 @@ test_that("every sequence virtual track raises the error of gseq.extract when th
     }
     expect_identical(gextract(names(vts), a, iterator = 100), before_a)
 })
+
+test_that("gsetroot and the sequence reader read the lines of a FASTA index alike", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa1 <- ">chrA\nACGTACGTAC\n"
+    fa2 <- ">chrA\nACGTACGTAC\n>chrB\nGGGG\n"
+    row <- "chrA\t10\t6\t10\t11"
+    # FASTA, .fai and the bases of each contig, or NULL when gsetroot refuses the index (the cases
+    # of pymisha's test_fai_lines_read_alike_by_gsetroot_cpu_and_device)
+    cases <- list(
+        space_line = list(fa1, paste0(row, "\n \n"), "ACGTACGTAC"),
+        tab_line = list(fa1, paste0(row, "\n\t\t\n"), "ACGTACGTAC"),
+        crlf = list(fa1, paste0(row, "\r\n"), "ACGTACGTAC"),
+        blank_crlf = list(fa1, paste0(row, "\n\r\n"), "ACGTACGTAC"),
+        space_cr_line = list(fa1, paste0(row, "\n \r\n"), "ACGTACGTAC"),
+        lone_cr_end = list(fa1, paste0(row, "\r"), "ACGTACGTAC"),
+        cr_first = list(fa1, paste0("\r\n", row, "\n"), "ACGTACGTAC"),
+        empty_lines = list(fa1, paste0(row, "\n\n\n"), "ACGTACGTAC"),
+        no_final_newline = list(fa1, row, "ACGTACGTAC"),
+        two_by_lone_cr = list(fa2, paste0(row, "\rchrB\t4\t23\t4\t5\n"), c("ACGTACGTAC", "GGGG")),
+        trailing_space = list(fa1, paste0(row, " \n"), NULL),
+        six_columns = list(fa1, paste0(row, "\t\n"), NULL),
+        vtab_line = list(fa1, paste0(row, "\n\v\n"), NULL),
+        formfeed_line = list(fa1, paste0(row, "\n\f\n"), NULL),
+        spaces_not_tabs = list(fa1, "chrA 10 6 10 11\n", NULL),
+        only_blank = list(fa1, " \n\n", NULL),
+        # names that misha could not read back
+        lead_space = list(">c1\nACGTACGTAC\n", " c1\t10\t4\t10\t11\n", NULL),
+        trail_space = list(">c1\nACGTACGTAC\n", "c1 \t10\t4\t10\t11\n", NULL),
+        inner_space = list(">c1\nACGTACGTAC\n", "c 1\t10\t4\t10\t11\n", NULL),
+        vtab_name = list(">c1\nACGTACGTAC\n", "c\v1\t10\t4\t10\t11\n", NULL),
+        empty_name = list(">c1\nACGTACGTAC\n", "\t10\t4\t10\t11\n", NULL),
+        quote_name = list(">c1\nACGTACGTAC\n", "a\"b\t10\t4\t10\t11\n", NULL),
+        na_name = list(">NA\nACGTACGTAC\n", "NA\t10\t4\t10\t11\n", NULL),
+        signed = list(fa1, "chrA\t+10\t6\t10\t11\n", NULL)
+    )
+    gdb.init_examples()
+    for (case in names(cases)) {
+        d <- file.path(dir, case)
+        dir.create(d)
+        fa <- file.path(d, "a.fa")
+        writeBin(charToRaw(cases[[case]][[1]]), fa)
+        writeBin(charToRaw(cases[[case]][[2]]), paste0(fa, ".fai"))
+        want <- cases[[case]][[3]]
+        if (is.null(want)) {
+            groot <- .misha$GROOT
+            expect_error(gsetroot(fa), "FASTA index", info = case)
+            expect_identical(.misha$GROOT, groot, info = case)
+            next
+        }
+        gsetroot(fa)
+        chroms <- c("chrA", "chrB")[seq_along(want)]
+        expect_identical(as.character(gintervals.all()$chrom), chroms, info = case)
+        iv <- gintervals(chroms, 0, nchar(want))
+        expect_identical(gseq.extract(iv), want, info = case)
+        gvtrack.create("fai_g", NULL, "kmer.count", kmer = "G", strand = 1)
+        expect_identical(gextract("fai_g", iv, iterator = iv)$fai_g, as.numeric(lengths(regmatches(want, gregexpr("G", want)))), info = case)
+        gvtrack.rm("fai_g")
+        gdb.init_examples()
+    }
+})
