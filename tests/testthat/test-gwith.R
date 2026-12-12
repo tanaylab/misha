@@ -178,24 +178,22 @@ test_that("gwith.db reopens the database when only a dataset or the working dire
     expect_equal(gdataset.ls(), c(normalizePath(a), normalizePath(ds2)))
 })
 
-test_that("gwith.db opens the database again only when its lists or a dataset's may have changed", {
+test_that("gwith.db leaves the session as opening the database again would, also when its lists were older than the cache on entry", {
     skip_on_os("windows")
-    a <- make_other_db()
-    b <- make_other_db()
-    ds <- make_other_db()
-    gsetroot(ds)
-    gtrack.create("ds_t", "", "3", iterator = 100)
-    gsetroot(a)
-    gtrack.create("a_t", "", "2", iterator = 100)
-    gdataset.load(ds)
-    gvtrack.create("v", "a_t", "avg")
-    withr::defer(gvtrack.clear())
-    reopened <- 0
-    real_gsetroot <- gsetroot
-    testthat::local_mocked_bindings(gsetroot = function(groot = NULL, ...) {
-        if (identical(groot, normalizePath(a))) reopened <<- reopened + 1
-        real_gsetroot(groot, ...)
-    }, .package = "misha")
+    # what the session holds that opening the database again sets
+    state <- function() {
+        list(
+            tracks = gtrack.ls(), intervals = gintervals.ls(), allgenome = .misha$ALLGENOME,
+            alias = .misha$CHROM_ALIAS, chroms = as.character(gintervals.all()$chrom), vtracks = gvtrack.ls()
+        )
+    }
+    reopened_state <- function() {
+        groot <- .misha$GROOT
+        vt <- .misha$GVTRACKS
+        gsetroot(groot)
+        assign("GVTRACKS", vt, envir = .misha)
+        state()
+    }
     other_session <- function(expr) {
         job <- parallel::mcparallel(withr::with_options(list(gmultitasking = FALSE), {
             expr
@@ -203,42 +201,47 @@ test_that("gwith.db opens the database again only when its lists or a dataset's 
         }))
         expect_true(isTRUE(parallel::mccollect(job)[[1]]))
     }
-    tracks <- gtrack.ls()
+    withr::defer(gvtrack.clear())
 
-    # nothing changed: the saved session is put back
-    gwith.db(b, gtrack.create("b_t", "", "4", iterator = 100))
-    expect_equal(reopened, 0)
-    expect_equal(gtrack.ls(), tracks)
-    expect_equal(gvtrack.ls(), "v")
-    expect_equal(gextract("v", gintervals("c1", 0, 100))$v, 2)
-
-    # another session creates a track in the database, then one in the dataset
-    gwith.db(b, other_session({
+    # another session created a track after this one opened the database
+    a <- make_other_db()
+    b <- make_other_db()
+    gsetroot(a)
+    gvtrack.create("v", "DNA", "kmer.count", kmer = "A")
+    other_session({
         gsetroot(a)
-        gtrack.create("a_t2", "", "5", iterator = 100)
-    }))
-    expect_equal(reopened, 1)
-    expect_true("a_t2" %in% gtrack.ls())
-    gwith.db(b, other_session({
-        gsetroot(ds)
-        gtrack.create("ds_t2", "", "6", iterator = 100)
-    }))
-    expect_equal(reopened, 2)
-    expect_true("ds_t2" %in% gtrack.ls())
-    expect_equal(gvtrack.ls(), "v")
-
-    # a track copied in by hand with the cache marked dirty is found by the rescan
-    gwith.db(b, {
-        dir.create(file.path(a, "tracks", "copied.track"))
-        file.copy(list.files(file.path(a, "tracks", "a_t.track"), full.names = TRUE, all.files = TRUE, no.. = TRUE), file.path(a, "tracks", "copied.track"), recursive = TRUE)
-        writeLines("x", file.path(a, ".db.cache.dirty"))
+        gtrack.create("ext1", "", "5", iterator = 100)
     })
-    expect_equal(reopened, 3)
-    expect_true("copied" %in% gtrack.ls())
-
-    # in a subdirectory, the lists are read from the directory itself
-    gdir.create("sub")
-    gdir.cd("sub")
+    expect_false("ext1" %in% gtrack.ls())
     gwith.db(b, 1)
-    expect_equal(reopened, 4)
+    expect_true("ext1" %in% gtrack.ls())
+    expect_identical(state(), reopened_state())
+
+    # gmulticontig.2d.threshold changed inside the block
+    withr::with_options(list(gmulticontig.2d.threshold = NULL), {
+        gsetroot(a)
+        expect_true(is.data.frame(.misha$ALLGENOME[[2]]))
+        gwith.db(b, options(gmulticontig.2d.threshold = 0))
+        expect_false(is.data.frame(.misha$ALLGENOME[[2]]))
+        expect_identical(state(), reopened_state())
+    })
+
+    # chrom_sizes.txt rewritten with the same size and time: its chromosome renamed
+    dir <- withr::local_tempdir()
+    writeLines(c(">c1", strrep("ACGT", 250)), file.path(dir, "g.fa"))
+    p <- file.path(dir, "db")
+    gdb.create(groot = p, fasta = file.path(dir, "g.fa"), format = "per-chromosome")
+    gsetroot(p)
+    f <- file.path(p, "chrom_sizes.txt")
+    chrom <- strsplit(readLines(f), "\t")[[1]][1]
+    renamed <- paste0(substr(chrom, 1, nchar(chrom) - 1), "z")
+    gwith.db(b, {
+        mt <- file.mtime(f)
+        seqf <- list.files(file.path(p, "seq"), pattern = paste0(chrom, "\\.seq$"), full.names = TRUE)
+        file.rename(seqf, sub(paste0(chrom, "\\.seq$"), paste0(renamed, ".seq"), seqf))
+        writeLines(sub(chrom, renamed, readLines(f), fixed = TRUE), f)
+        Sys.setFileTime(f, mt)
+    })
+    expect_true(any(grepl("z$", as.character(gintervals.all()$chrom))))
+    expect_identical(state(), reopened_state())
 })
