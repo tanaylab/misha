@@ -429,7 +429,8 @@ gtrack.array.import <- function(track = NULL, description = NULL, ...) {
 #' @param description a character string description
 #' @param intervals a set of one-dimensional intervals
 #' @param values a numeric matrix (or data frame) with a row per interval and a
-#' column per array column; a numeric vector for a track of one column
+#' column per array column (at least one); a numeric vector for a track of one
+#' column
 #' @param colnames the names of the array columns, one per column of 'values'.
 #' Defaults to the column names of 'values'.
 #' @return None.
@@ -464,6 +465,9 @@ gtrack.array.create <- function(track = NULL, description = NULL, intervals = NU
     }
     if (!is.numeric(values) && !is.logical(values) || length(dim(values)) != 2) {
         stop("values must be a numeric matrix with a row per interval and a column per array column", call. = FALSE)
+    }
+    if (!ncol(values)) {
+        stop("values has no columns: an array track needs at least one column", call. = FALSE)
     }
     storage.mode(values) <- "double"
 

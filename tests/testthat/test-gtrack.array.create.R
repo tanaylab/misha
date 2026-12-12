@@ -89,6 +89,10 @@ test_that("gtrack.array.create refuses bad input and leaves no track", {
     expect_error(gtrack.array.create("bad", "", gintervals("chr1", 0, 100), cbind(a = 1, a = 2)), "more than once")
     expect_error(gtrack.array.create("bad", "", gintervals("chr1", c(0, 200), c(100, 300)), cbind(a = 1)), "number of rows")
     expect_error(gtrack.array.create("bad", "", gintervals("chr1", 0, 2000), cbind(a = 1)))
+    expect_error(
+        gtrack.array.create("bad", "", gintervals("chr1", 0, 100), matrix(numeric(0), 1, 0), colnames = character(0)),
+        "no columns"
+    )
     expect_false(gtrack.exists("bad"))
     expect_equal(list.files(file.path(.misha$GROOT, "tracks"), all.files = TRUE, no.. = TRUE), character(0))
 
