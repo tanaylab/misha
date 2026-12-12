@@ -249,7 +249,7 @@ test_that("gseq.onehot leaves the lifetime counters balanced, on errors too", {
     expect_identical(.glifetime_counters(), c(ref_count = 0L, protect_count = 0L))
     expect_error(gseq.onehot(c("ACGT", "AC")), "same length")
     expect_identical(.glifetime_counters(), c(ref_count = 0L, protect_count = 0L))
-    expect_error(.gcall("C_gseq_onehot", "chrNope", 0, 10, FALSE, FALSE, 0L, .misha_env()), "does not exist")
+    expect_error(.gcall("C_gseq_onehot", "chrNope", 0, 10, FALSE, FALSE, 0L, NULL, NULL, NULL, .misha_env()), "does not exist")
     expect_identical(.glifetime_counters(), c(ref_count = 0L, protect_count = 0L))
 })
 
@@ -390,6 +390,28 @@ test_that("mask: fractional coordinates are rounded down, a negative start is 0,
         gseq.extract(head_iv, mask = gintervals(1, 0, 3))
     )
     expect_error(gseq.extract(iv, mask = data.frame(chrom = "chr1", start = NaN, end = 10010)), "mask row 1 has no start or end")
+})
+
+test_that("gseq.onehot(mask = ) masks the array it makes without a copy", {
+    set.seed(60427)
+    size <- gintervals.all()$end[1]
+    st <- sample(0:(size - 1000), 2000, TRUE)
+    x <- data.frame(chrom = "chr1", start = st, end = st + 1000)
+    ms <- sample(0:(size - 50), 2000, TRUE)
+    mask <- data.frame(chrom = "chr1", start = ms, end = ms + 20)
+    # the most memory R used for the vectors while the array was made, in MB
+    peak <- function(m) {
+        gc(reset = TRUE)
+        r <- gseq.onehot(x, dtype = "double", mask = m)
+        g <- gc()
+        g["Vcells", ncol(g)]
+    }
+    array_mb <- 2000 * 4 * 1000 * 8 / 2^20
+    expect_lt(peak(mask) - peak(NULL), array_mb / 4)
+    expect_identical(
+        gseq.onehot(x, dtype = "double", mask = mask),
+        .gonehot_dimnames(onehot_ref(gseq.extract(x, mask = mask)) * 1)
+    )
 })
 
 test_that("mask chromosome names are resolved as elsewhere", {

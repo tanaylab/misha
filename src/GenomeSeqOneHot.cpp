@@ -54,12 +54,51 @@ static SEXP alloc_onehot(SEXPTYPE type, int64_t num, int64_t width)
 	return answer;
 }
 
+// The spans of gseq.onehot(mask = ) and gseq.extract(mask = ): _rows (integer, 1-based), _from and
+// _to (numeric, 1-based, inclusive), checked against num rows of len positions (len < 0: the length
+// of each row is checked by the caller).
+static void check_mask_spans(SEXP _rows, SEXP _from, SEXP _to, int64_t num, int64_t len)
+{
+	if (!Rf_isInteger(_rows) || !Rf_isReal(_from) || !Rf_isReal(_to))
+		verror("rows must be integer, from and to numeric");
+	int64_t nspans = Rf_xlength(_rows);
+	if (Rf_xlength(_from) != nspans || Rf_xlength(_to) != nspans)
+		verror("rows, from and to must have the same length");
+	for (int64_t i = 0; i < nspans; ++i) {
+		int row = INTEGER(_rows)[i];
+		double from = REAL(_from)[i];
+		double to = REAL(_to)[i];
+		if (row == NA_INTEGER || row < 1 || row > num || !R_FINITE(from) || !R_FINITE(to) || from < 1 || to < from ||
+			(len >= 0 && to > len))
+			verror("Mask span %lld (row %d, %g to %g) is outside the sequences", (long long)(i + 1), row, from, to);
+	}
+}
+
+template <typename T>
+static void zero_spans(T *x, SEXP _rows, SEXP _from, SEXP _to, int64_t num)
+{
+	int64_t nspans = Rf_xlength(_rows);
+	for (int64_t i = 0; i < nspans; ++i) {
+		int64_t row = INTEGER(_rows)[i] - 1;
+		int64_t to = (int64_t)REAL(_to)[i];
+		for (int64_t pos = (int64_t)REAL(_from)[i] - 1; pos < to; ++pos) {
+			T *cell = x + row + pos * 4 * num;
+			cell[0] = cell[num] = cell[2 * num] = cell[3 * num] = 0;
+		}
+		if (!(i % 65536))
+			check_interrupt();
+	}
+}
+
 // _chroms: character (normalized chromosome names), _starts: numeric window starts, _width: the
 // window width, _revcomp: logical (one per window), _pad: TRUE lets a window run past the ends of
-// its chromosome (the outside positions are all zero), _dtype: see OneHotType.
+// its chromosome (the outside positions are all zero), _dtype: see OneHotType. _mrows, _mfrom, _mto:
+// the spans of mask = (see check_mask_spans), whose four channels are set to 0 in the new array, or
+// NULL for none.
 extern "C" {
 
-SEXP C_gseq_onehot(SEXP _chroms, SEXP _starts, SEXP _width, SEXP _revcomp, SEXP _pad, SEXP _dtype, SEXP _envir)
+SEXP C_gseq_onehot(SEXP _chroms, SEXP _starts, SEXP _width, SEXP _revcomp, SEXP _pad, SEXP _dtype, SEXP _mrows, SEXP _mfrom,
+				   SEXP _mto, SEXP _envir)
 {
 	try {
 		RdbInitializer rdb_init;
@@ -104,6 +143,10 @@ SEXP C_gseq_onehot(SEXP _chroms, SEXP _starts, SEXP _width, SEXP _revcomp, SEXP 
 			revcomp[i] = LOGICAL(_revcomp)[i] == TRUE;
 		}
 
+		bool masked = !Rf_isNull(_mrows);
+		if (masked)
+			check_mask_spans(_mrows, _mfrom, _mto, num, width);
+
 		iu.verify_max_data_size((uint64_t)num * width, "Result one-hot array");
 
 		SEXP answer = alloc_onehot(type, num, width);
@@ -119,6 +162,15 @@ SEXP C_gseq_onehot(SEXP _chroms, SEXP _starts, SEXP _width, SEXP _revcomp, SEXP 
 			seqonehot::encode_windows(seqfetch, chromkey, chromids.data(), starts.data(), revcomp.data(), num, width, 0, INTEGER(answer), s, interrupt);
 		else
 			seqonehot::encode_windows(seqfetch, chromkey, chromids.data(), starts.data(), revcomp.data(), num, width, 0, REAL(answer), s, interrupt);
+
+		if (masked) {
+			if (type == RAWSXP)
+				zero_spans(RAW(answer), _mrows, _mfrom, _mto, num);
+			else if (type == INTSXP)
+				zero_spans(INTEGER(answer), _mrows, _mfrom, _mto, num);
+			else
+				zero_spans(REAL(answer), _mrows, _mfrom, _mto, num);
+		}
 
 		// still protected: ~RdbInitializer unprotects it on the way out
 		return answer;
@@ -188,77 +240,7 @@ SEXP C_gseq_onehot_strings(SEXP _seqs, SEXP _revcomp, SEXP _dtype)
 
 }
 
-// The spans of gseq.onehot(mask = ) and gseq.extract(mask = ): _rows (integer, 1-based), _from and
-// _to (numeric, 1-based, inclusive), checked against num rows of len positions (len < 0: the length
-// of each row is checked by the caller).
-static void check_mask_spans(SEXP _rows, SEXP _from, SEXP _to, int64_t num, int64_t len)
-{
-	if (!Rf_isInteger(_rows) || !Rf_isReal(_from) || !Rf_isReal(_to))
-		verror("rows must be integer, from and to numeric");
-	int64_t nspans = Rf_xlength(_rows);
-	if (Rf_xlength(_from) != nspans || Rf_xlength(_to) != nspans)
-		verror("rows, from and to must have the same length");
-	for (int64_t i = 0; i < nspans; ++i) {
-		int row = INTEGER(_rows)[i];
-		double from = REAL(_from)[i];
-		double to = REAL(_to)[i];
-		if (row == NA_INTEGER || row < 1 || row > num || !R_FINITE(from) || !R_FINITE(to) || from < 1 || to < from ||
-			(len >= 0 && to > len))
-			verror("Mask span %lld (row %d, %g to %g) is outside the sequences", (long long)(i + 1), row, from, to);
-	}
-}
-
-template <typename T>
-static void zero_spans(T *x, SEXP _rows, SEXP _from, SEXP _to, int64_t num)
-{
-	int64_t nspans = Rf_xlength(_rows);
-	for (int64_t i = 0; i < nspans; ++i) {
-		int64_t row = INTEGER(_rows)[i] - 1;
-		int64_t to = (int64_t)REAL(_to)[i];
-		for (int64_t pos = (int64_t)REAL(_from)[i] - 1; pos < to; ++pos) {
-			T *cell = x + row + pos * 4 * num;
-			cell[0] = cell[num] = cell[2 * num] = cell[3 * num] = 0;
-		}
-		if (!(i % 65536))
-			check_interrupt();
-	}
-}
-
 extern "C" {
-
-// The one-hot array _x (dim c(N, 4, L)) with the four channels of positions from..to of row `row`
-// set to 0 for every span (_rows, _from, _to: 1-based, inclusive). _x is changed in place unless it
-// is shared, when a copy is changed.
-SEXP C_gseq_onehot_zero_spans(SEXP _x, SEXP _rows, SEXP _from, SEXP _to)
-{
-	try {
-		RdbInitializer rdb_init;
-
-		SEXP dim = Rf_getAttrib(_x, R_DimSymbol);
-		if ((TYPEOF(_x) != RAWSXP && TYPEOF(_x) != INTSXP && TYPEOF(_x) != REALSXP) || !Rf_isInteger(dim) ||
-			Rf_length(dim) != 3 || INTEGER(dim)[1] != 4)
-			verror("x must be a one-hot array of dimensions c(N, 4, L)");
-		int64_t num = INTEGER(dim)[0];
-		int64_t len = INTEGER(dim)[2];
-		check_mask_spans(_rows, _from, _to, num, len);
-
-		SEXP answer = _x;
-		if (MAYBE_SHARED(_x))
-			rprotect(answer = Rf_duplicate(_x));
-		if (TYPEOF(answer) == RAWSXP)
-			zero_spans(RAW(answer), _rows, _from, _to, num);
-		else if (TYPEOF(answer) == INTSXP)
-			zero_spans(INTEGER(answer), _rows, _from, _to, num);
-		else
-			zero_spans(REAL(answer), _rows, _from, _to, num);
-		return answer;
-	} catch (TGLException &e) {
-		rerror("%s", e.msg());
-	} catch (const bad_alloc &e) {
-		rerror("Out of memory");
-	}
-	return R_NilValue;
-}
 
 // The strings _seqs with bytes from..to of string `row` set to 'N' for every span (_rows, _from,
 // _to: 1-based, inclusive; bytes, as the sequences hold one byte a position). The strings without
