@@ -316,3 +316,15 @@ test_that("gsetroot refuses a gzip FASTA whatever its suffix", {
     }
     expect_equal(.misha$GROOT, groot)
 })
+
+test_that("gintervals.import_genes works on a FASTA genome", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- write_fasta_with_index(file.path(dir, "g.fa"), list(chr1 = strrep("ACGT", 250)))
+    genes <- file.path(dir, "knownGene.txt")
+    writeLines("tx1\tchr1\t+\t100\t500\t150\t450\t2\t100,300,\t200,500,\tP1\tA1", genes)
+    gsetroot(fa)
+    res <- gintervals.import_genes(genes)
+    expect_equal(res$tss$start, 100)
+    expect_equal(res$exons$start, c(100, 300))
+})

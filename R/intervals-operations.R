@@ -1050,7 +1050,14 @@ gintervals.import_genes <- function(genes.file = NULL, annots.file = NULL, annot
         stop("Usage: gintervals.import_genes(genes.file, annots.file = NULL, annots.names = NULL)", call. = FALSE)
     }
 
-    tmp.dirname <- tempfile(pattern = "", tmpdir = paste(get("GROOT", envir = .misha), "/downloads", sep = ""))
+    # downloads go to <groot>/downloads, or to tempdir() on a FASTA genome or a database that
+    # cannot be written to: the genes are returned, nothing is saved
+    downloads <- file.path(get("GROOT", envir = .misha), "downloads")
+    writable_dir <- if (dir.exists(downloads)) downloads else dirname(downloads)
+    if (!is.null(get0("FASTA", envir = .misha, inherits = FALSE)) || file.access(writable_dir, 2) != 0) {
+        downloads <- tempdir()
+    }
+    tmp.dirname <- tempfile(pattern = "", tmpdir = downloads)
     if (!.gwith_umask(dir.create(tmp.dirname, recursive = TRUE, mode = "0777"))) {
         stop(sprintf("Failed to create a directory %s", tmp.dirname), call. = FALSE)
     }
