@@ -227,3 +227,92 @@ test_that("the private root of a FASTA genome is read-only and removed by its fi
     expect_false(dir.exists(root))
     expect_true(file.exists(fa))
 })
+
+test_that("a database with a genome.fa in seq/ reads its own sequence files", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- write_fasta_with_index(file.path(dir, "g.fa"), list(chrA = "TGTTGGGTAGTGTCTCGGGGACGTACGT", chrB = "ACGTTTGCA"))
+    for (fmt in c("indexed", "per-chromosome")) {
+        db <- file.path(dir, fmt)
+        suppressMessages(gdb.create(db, fasta = fa, format = fmt, verbose = FALSE))
+        # an all-T genome.fa with its index next to the database's own sequence files
+        write_fasta_with_index(file.path(db, "seq", "genome.fa"), list(chrA = strrep("T", 28), chrB = strrep("T", 9)))
+        gsetroot(db)
+        expect_null(.misha$FASTA)
+        expect_equal(gseq.extract(gintervals("chrA", 0, 20)), "TGTTGGGTAGTGTCTCGGGG")
+        out <- file.path(dir, paste0(fmt, ".fa"))
+        gdb.export_fasta(out)
+        expect_equal(readLines(out)[2], "TGTTGGGTAGTGTCTCGGGGACGTACGT")
+        expect_true(suppressMessages(gdb.create_linked(file.path(dir, paste0(fmt, "_linked")), db)))
+    }
+    db <- file.path(dir, "per-chromosome")
+    gdb.convert_to_indexed(groot = db, force = TRUE)
+    expect_true(file.exists(file.path(db, "seq", "genome.idx")))
+    gsetroot(db)
+    expect_equal(gseq.extract(gintervals("chrB", 0, 9)), "ACGTTTGCA")
+})
+
+test_that("gsetroot checks the FASTA index and keeps the loaded database when it is wrong", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    groot <- .misha$GROOT
+    fa <- file.path(dir, "x.fa")
+    writeLines(c(">chrA", "ACGTACGTAC", ">chrB", "GGCC"), fa)
+    try_fai <- function(...) {
+        writeLines(c(...), paste0(fa, ".fai"))
+        gsetroot(fa)
+    }
+    expect_error(try_fai("chrA\t10\t6\t10\t11\textra"), "not a FASTA index")
+    expect_error(try_fai("chrA\t10\t6\t10\t11", "chrA\t4\t23\t4\t5"), "chromosome chrA appears more than once")
+    expect_error(try_fai("chrA\tten\t6\t10\t11"), "the length of chromosome chrA is not a non-negative integer")
+    expect_error(try_fai("chrA\t10\t-6\t10\t11"), "the offset of chromosome chrA is not a non-negative integer")
+    expect_error(try_fai("chrA\t10\t6\t0\t0"), "x.fa.fai: chromosome chrA has 0 line bases")
+    expect_error(try_fai("chrA\t10\t6\t10\t9"), "chromosome chrA has 10 line bases and 9 line bytes")
+    expect_error(try_fai("chrA\t10\t6\t10\t14"), "chromosome chrA has 10 line bases and 14 line bytes")
+    expect_error(try_fai("chrA\t10\t6\t10\t11", "chrB\t6\t23\t4\t5"), "does not match .*chromosome chrB ends at byte 30")
+    expect_equal(.misha$GROOT, groot)
+    expect_null(.misha$FASTA)
+
+    # a record of length 0 is a chromosome of size 0
+    try_fai("chrA\t10\t6\t10\t11", "chrE\t0\t23\t0\t0")
+    expect_equal(gintervals.all()$end, c(10, 0))
+    expect_equal(gseq.extract(gintervals("chrA", 0, 5)), "ACGTA")
+})
+
+test_that("a FASTA index with 0 line bases reaching the sequence reader is an error", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- write_fasta_with_index(file.path(dir, "x.fa"), list(chrA = "ACGTACGTAC"), width = 10)
+    gsetroot(fa)
+    # the index that the private root links to is changed after gsetroot() checked it
+    writeLines("chrA\t10\t6\t0\t0", paste0(fa, ".fai"))
+    gsetroot(.misha$GROOT)
+    expect_error(gseq.extract(gintervals("chrA", 0, 5)), "line bases 0 and line bytes 0 for chromosome chrA")
+})
+
+test_that("a FASTA index whose line width is not the file's is an error, not a read of line ends", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- file.path(dir, "x.fa")
+    writeLines(c(">chrA", "ACGTACGTAC", "ACGTACGTAC", "ACG"), fa)
+    writeLines("chrA\t23\t6\t12\t13", paste0(fa, ".fai"))
+    gsetroot(fa)
+    expect_error(gseq.extract(gintervals("chrA", 0, 23)), "index does not match .*chrA has a line end among its bases")
+    expect_error(gseq.extract(gintervals("chrA", 8, 12)), "index does not match")
+    expect_equal(gseq.extract(gintervals("chrA", 0, 10)), "ACGTACGTAC")
+})
+
+test_that("gsetroot refuses a gzip FASTA whatever its suffix", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    groot <- .misha$GROOT
+    for (name in c("z.fa", "z.FA.GZ", "z.Fa.Bgz")) {
+        f <- file.path(dir, name)
+        con <- gzfile(f, "w")
+        writeLines(c(">chrA", "ACGTACGTAC"), con)
+        close(con)
+        writeLines("chrA\t10\t6\t10\t11", paste0(f, ".fai"))
+        expect_error(gsetroot(f), "is compressed: gsetroot reads an uncompressed FASTA")
+    }
+    expect_equal(.misha$GROOT, groot)
+})

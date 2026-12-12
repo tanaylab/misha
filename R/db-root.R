@@ -53,14 +53,68 @@
 # the session ends
 .gfasta_roots <- new.env(parent = emptyenv())
 
+# Reads and checks the FASTA index `fai` of the FASTA file `fasta`: 5 tab-separated columns (name,
+# length, offset, line bases, line bytes) of non-negative integers, unique names, and for each
+# record with bases a line layout and an extent that fit in the file. Returns the names and the
+# lengths.
+.gfasta_read_fai <- function(fai, fasta) {
+    lines <- readLines(fai, warn = FALSE)
+    rows <- strsplit(lines[nzchar(trimws(lines))], "\t", fixed = TRUE)
+    if (!length(rows) || any(lengths(rows) != 5)) {
+        stop(sprintf("%s is not a FASTA index (name, length, offset, line bases, line bytes)", fai), call. = FALSE)
+    }
+    m <- matrix(unlist(rows), ncol = 5, byrow = TRUE)
+    name <- m[, 1]
+    dup <- name[duplicated(name)]
+    if (length(dup)) {
+        stop(sprintf("FASTA index %s: chromosome %s appears more than once", fai, dup[1]), call. = FALSE)
+    }
+    fields <- c("length", "offset", "line bases", "line bytes")
+    num <- matrix(NA_real_, nrow(m), 4)
+    for (j in 1:4) {
+        bad <- which(!grepl("^[0-9]+$", m[, j + 1]))
+        if (length(bad)) {
+            stop(sprintf("FASTA index %s: the %s of chromosome %s is not a non-negative integer: '%s'", fai, fields[j], name[bad[1]], m[bad[1], j + 1]), call. = FALSE)
+        }
+        num[, j] <- as.numeric(m[, j + 1])
+    }
+    len <- num[, 1]
+    off <- num[, 2]
+    lb <- num[, 3]
+    lby <- num[, 4]
+    has <- len > 0
+    bad <- which(has & (lb <= 0 | lby < lb | lby - lb > 2))
+    if (length(bad)) {
+        i <- bad[1]
+        stop(sprintf(
+            "FASTA index %s: chromosome %s has %.0f line bases and %.0f line bytes; a line needs at least one base and at most 2 line-end bytes",
+            fai, name[i], lb[i], lby[i]
+        ), call. = FALSE)
+    }
+    size <- file.size(fasta)
+    last <- ifelse(has, off + len + (lby - lb) * floor((len - 1) / pmax(lb, 1)), 0)
+    bad <- which(has & last > size)
+    if (length(bad)) {
+        i <- bad[1]
+        stop(sprintf(
+            "FASTA index %s does not match %s: chromosome %s ends at byte %.0f, past the end of the file (%.0f bytes)",
+            fai, fasta, name[i], last[i], size
+        ), call. = FALSE)
+    }
+    data.frame(name = name, length = len, stringsAsFactors = FALSE)
+}
+
 # Opens the FASTA file `path` as the genome: a private root in tempdir() holds chrom_sizes.txt
-# (from the .fai), an empty read-only tracks/ and seq/genome.fa linked to the FASTA, which the
-# sequence readers read through its index. The .fai is the one next to the path as given (a
-# link), else the one next to the file it points to.
+# (from the .fai), an empty read-only tracks/, seq/genome.fa linked to the FASTA, which the
+# sequence readers read through its index, and seq/fasta_genome, which marks the root as a FASTA
+# genome. The .fai is the one next to the path as given (a link), else the one next to the file it
+# points to.
 .gsetroot_fasta <- function(path) {
     given <- if (startsWith(path.expand(path), "/")) path.expand(path) else file.path(getwd(), path)
     fasta <- normalizePath(path, mustWork = TRUE)
-    if (grepl("\\.(gz|bgz|bz2|xz|zst)$", fasta)) {
+    compressed <- grepl("\\.(gz|bgz|bz2|xz|zst)$", fasta, ignore.case = TRUE) ||
+        identical(readBin(fasta, "raw", 2), as.raw(c(0x1f, 0x8b)))
+    if (compressed) {
         stop(sprintf("%s is compressed: gsetroot reads an uncompressed FASTA with a .fai index", fasta), call. = FALSE)
     }
     fai <- c(paste0(given, ".fai"), paste0(fasta, ".fai"))
@@ -68,11 +122,7 @@
     if (is.na(fai)) {
         stop(sprintf("%s has no index %s.fai; make one with 'samtools faidx %s'", given, basename(given), given), call. = FALSE)
     }
-    lines <- readLines(fai, warn = FALSE)
-    rows <- strsplit(lines[nzchar(trimws(lines))], "\t", fixed = TRUE)
-    if (!length(rows) || any(lengths(rows) < 5)) {
-        stop(sprintf("%s is not a FASTA index (name, length, offset, line bases, line bytes)", fai), call. = FALSE)
-    }
+    contigs <- .gfasta_read_fai(fai, fasta)
 
     root <- tempfile("misha-fasta-")
     dir.create(file.path(root, "seq"), recursive = TRUE)
@@ -83,9 +133,10 @@
         unlink(root, recursive = TRUE, force = TRUE)
     }, onexit = TRUE)
     assign(root, holder, envir = .gfasta_roots)
-    writeLines(sprintf("%s\t%s", vapply(rows, `[`, "", 1), vapply(rows, `[`, "", 2)), file.path(root, "chrom_sizes.txt"))
+    writeLines(sprintf("%s\t%.0f", contigs$name, contigs$length), file.path(root, "chrom_sizes.txt"))
     file.symlink(fasta, file.path(root, "seq", "genome.fa"))
     file.symlink(normalizePath(fai), file.path(root, "seq", "genome.fa.fai"))
+    writeLines(fasta, file.path(root, "seq", "fasta_genome"))
     # nothing is written here: refused with a message first (.gcheck_writable())
     Sys.chmod(c(file.path(root, "tracks"), root), "0500", use_umask = FALSE)
 
@@ -106,9 +157,10 @@
     }
 }
 
-# Whether the database at groot is a FASTA genome (gsetroot() on a FASTA file)
+# Whether the database at groot is the root that gsetroot() made for a FASTA file (marked by
+# seq/fasta_genome); a database with a genome.fa among its sequence files is not
 .gdb.is_fasta_root <- function(groot) {
-    file.exists(file.path(groot, "seq", "genome.fa"))
+    file.exists(file.path(groot, "seq", "fasta_genome"))
 }
 
 #' @rdname gdb.init
