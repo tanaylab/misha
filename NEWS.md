@@ -2,7 +2,7 @@
 
 ### Features
 
-* `gsetroot()` and `gdb.init()` open a FASTA file with its `.fai` index as a read-only genome without tracks: sequence functions and sequence virtual tracks read it through the index, and creating tracks, interval sets or directories stops with an error.
+* `gsetroot()` and `gdb.init()` open a FASTA file with its `.fai` index as a read-only genome without tracks: sequence functions and sequence virtual tracks read it through the index, and creating tracks, interval sets or directories stops with an error. Chromosomes keep the names and the order of the `.fai`. The index is checked when the file is opened, and a read whose index does not match the file is an error.
 * `gseq.extract()` and `gseq.onehot()` gain `mask`: bases inside the given genome intervals come back as N (one-hot: all-zero columns), at the same genome positions on strand -1 rows.
 * New `gseq.pwm_sample()` draws sequences from a position weight matrix, each position independently.
 * `gdb.subset()` writes a self-contained database with chosen tracks (names or shell patterns), interval sets and chromosomes, with their sequence, to copy to a machine that cannot see the source. With `chroms`, Dense, Sparse and Array tracks are cut to the kept chromosomes.
@@ -15,11 +15,12 @@
 * `gtrack.export_bedgraph()` gains `header`; `header = FALSE` leaves out the `track type=bedGraph` line.
 * `gintervals.covered_bp()` gains `src`, to count only the bases inside another set of intervals.
 * `gtrack.2d.get_insu_doms()`, `gtrack.2d.get_insu_borders()` and `gintervals.is_indexed()` are exported.
-* `gcor()` without an iterator gives each pair of expressions the iterator its own two expressions imply, so pairs of tracks with different bin sizes or formats can be correlated in one call. Calls that worked before return the same values.
+* `gcor()` without an iterator: when the expressions do not all imply one iterator, each pair gets the iterator its own two expressions imply, so pairs of tracks with different bin sizes or formats can be correlated in one call; a pair that implies no iterator by itself is then an error. When all the expressions imply one iterator, every pair is computed over it, as before. Calls that worked before return the same values.
 * **Behavior fix:** `gextract()` errors when `colnames` repeats a name, or names a column it adds itself (`chrom`, `start`, `end`, `chrom1` ... `end2`, `intervalID`); `colnames = "intervalID"` used to return two columns named `intervalID`.
 * `gsynth.train()` and `gsynth.sample()` work on scopes with more iterator bins than `gmax.data.size`: they process the intervals in chunks of whole rows, one after the other or in parallel, set by the new arguments `max_chunk_size`, `allow_parallel` and `num_cores`. A trained model does not depend on the chunks. A sample of several chunks draws each chunk from a seed of its own, drawn from `seed`, so it does not depend on the number of processes; calls that fit in one chunk, which includes every call that worked before, return the same sequences as before.
 * **Behavior fix:** `gsynth.sample()` keeps the CDF that `gsynth.forbid_kmer()` rebuilt for a sparse bin (fewer than `min_obs` k-mers) instead of sampling it uniformly, so the forbidden k-mer no longer appears there. A sparse bin used only as a `cell_merge` target is now sampled uniformly too.
 * `gvtrack.create()` accepts `func = "mean"` for `"avg"` and `func = "std"` for `"stddev"`.
+* `gtrack.rm()` and `gintervals.rm()` with `force = TRUE` on a name that does not exist do nothing; on a read-only database they warned about the cache.
 
 # misha 5.22.1
 
