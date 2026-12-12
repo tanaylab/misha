@@ -536,9 +536,11 @@ gwith.db <- function(groot, code) {
 
 # The current session (its database, working directory, datasets, virtual tracks), for a function
 # that loads another database for a while. The returned function opens the database again, so its
-# track and interval lists are read as they are then, and puts back the working directory, the
-# datasets and the virtual tracks; once, later calls do nothing. If the database cannot be opened
-# again, the session is put back as it was saved.
+# track and interval lists are read as they are then, and puts back the datasets, the working
+# directory and the virtual tracks; once, later calls do nothing. If the database cannot be opened
+# again, the session is put back as it was saved; a dataset that cannot be loaded again is left
+# out, and a working directory that is gone is replaced by the database's tracks directory, each
+# with a warning.
 .gdb.session_reopener <- function() {
     saved <- as.list(.misha, all.names = TRUE)
     function() {
@@ -547,16 +549,15 @@ gwith.db <- function(groot, code) {
         }
         snapshot <- saved
         saved <<- NULL
+        put_back <- function() {
+            rm(list = ls(.misha, all.names = TRUE), envir = .misha)
+            list2env(snapshot, envir = .misha)
+            .gdb.clear_all_dir_caches()
+            invisible()
+        }
         reopened <- tryCatch(
             {
                 gsetroot(snapshot$GROOT)
-                for (ds in snapshot$GDATASETS) {
-                    gdataset.load(ds, force = TRUE)
-                }
-                tracks_dir <- file.path(snapshot$GROOT, "tracks")
-                if (!is.null(snapshot$GWD) && normalizePath(snapshot$GWD, mustWork = FALSE) != normalizePath(tracks_dir, mustWork = FALSE)) {
-                    .gdir.cd(snapshot$GWD, FALSE)
-                }
                 TRUE
             },
             error = function(e) {
@@ -565,10 +566,18 @@ gwith.db <- function(groot, code) {
             }
         )
         if (!reopened) {
-            rm(list = ls(.misha, all.names = TRUE), envir = .misha)
-            list2env(snapshot, envir = .misha)
-            .gdb.clear_all_dir_caches()
-            return(invisible())
+            return(put_back())
+        }
+        for (ds in snapshot$GDATASETS) {
+            tryCatch(gdataset.load(ds, force = TRUE), error = function(e) {
+                warning(sprintf("Cannot load the dataset %s again (%s); it is not loaded", ds, conditionMessage(e)), call. = FALSE)
+            })
+        }
+        tracks_dir <- file.path(snapshot$GROOT, "tracks")
+        if (!is.null(snapshot$GWD) && normalizePath(snapshot$GWD, mustWork = FALSE) != normalizePath(tracks_dir, mustWork = FALSE)) {
+            tryCatch(.gdir.cd(snapshot$GWD, FALSE), error = function(e) {
+                warning(sprintf("Cannot go back to the directory %s (%s); the working directory is %s", snapshot$GWD, conditionMessage(e), get("GWD", envir = .misha)), call. = FALSE)
+            })
         }
         if (is.null(snapshot$GVTRACKS)) {
             if (exists("GVTRACKS", envir = .misha, inherits = FALSE)) remove(list = "GVTRACKS", envir = .misha)

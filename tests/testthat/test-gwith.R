@@ -145,3 +145,35 @@ test_that("gwith.db puts back the working directory, the datasets and the virtua
     expect_equal(gdataset.ls(), datasets)
     expect_equal(gvtrack.ls(), "v")
 })
+
+test_that("gwith.db reopens the database when only a dataset or the working directory is gone, warning for that piece", {
+    a <- make_other_db()
+    b <- make_other_db()
+    ds1 <- make_other_db()
+    ds2 <- make_other_db()
+    gsetroot(a)
+    gdataset.load(ds1)
+    gdataset.load(ds2)
+    ws <- testthat::capture_warnings(gwith.db(b, {
+        unlink(ds1, recursive = TRUE)
+        gwith.db(a, gtrack.create("fresh", "", "1", iterator = 100))
+    }))
+    expect_length(ws, 1)
+    expect_match(ws, "Cannot load the dataset .* again")
+    expect_equal(.misha$GROOT, normalizePath(a))
+    expect_equal(gdataset.ls(), c(normalizePath(a), normalizePath(ds2)))
+    # the database was opened again: the track created in it is listed
+    expect_true("fresh" %in% gtrack.ls())
+
+    gdir.create("sub")
+    gdir.cd("sub")
+    ws <- testthat::capture_warnings(gwith.db(b, {
+        unlink(file.path(a, "tracks", "sub"), recursive = TRUE)
+        gwith.db(a, gtrack.create("fresh2", "", "1", iterator = 100))
+    }))
+    expect_length(ws, 1)
+    expect_match(ws, "Cannot go back to the directory .*sub")
+    expect_equal(.misha$GWD, file.path(normalizePath(a), "tracks"))
+    expect_true(all(c("fresh", "fresh2") %in% gtrack.ls()))
+    expect_equal(gdataset.ls(), c(normalizePath(a), normalizePath(ds2)))
+})
