@@ -112,6 +112,10 @@
 .gsetroot_fasta <- function(path) {
     given <- if (startsWith(path.expand(path), "/")) path.expand(path) else file.path(getwd(), path)
     fasta <- normalizePath(path, mustWork = TRUE)
+    # (seq/fasta_genome holds the path as one line)
+    if (any(grepl("[\r\n]", c(given, fasta)))) {
+        stop(sprintf("The FASTA path %s contains a newline or carriage return; rename or link the file to a path without one", encodeString(fasta)), call. = FALSE)
+    }
     compressed <- grepl("\\.(gz|bgz|bz2|xz|zst)$", fasta, ignore.case = TRUE) ||
         identical(readBin(fasta, "raw", 2), as.raw(c(0x1f, 0x8b)))
     if (compressed) {

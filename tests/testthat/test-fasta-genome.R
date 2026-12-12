@@ -252,6 +252,25 @@ test_that("a database with a genome.fa in seq/ reads its own sequence files", {
     expect_equal(gseq.extract(gintervals("chrB", 0, 9)), "ACGTTTGCA")
 })
 
+test_that("gsetroot refuses a FASTA path with a newline or carriage return and keeps the loaded database", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    groot <- .misha$GROOT
+    n_roots <- length(ls(.gfasta_roots))
+    for (name in c("a\nb.fa", "a\rb.fa")) {
+        fa <- write_fasta_with_index(file.path(dir, name), list(chr1 = "ACGTACGT"))
+        expect_error(gsetroot(fa), "contains a newline or carriage return")
+        # a link without one to such a file
+        link <- file.path(dir, "link.fa")
+        unlink(c(link, paste0(link, ".fai")))
+        file.symlink(fa, link)
+        expect_error(gsetroot(link), "contains a newline or carriage return")
+    }
+    expect_equal(.misha$GROOT, groot)
+    expect_null(.misha$FASTA)
+    expect_length(ls(.gfasta_roots), n_roots)
+})
+
 test_that("gsetroot checks the FASTA index and keeps the loaded database when it is wrong", {
     local_db_state()
     dir <- withr::local_tempdir()
