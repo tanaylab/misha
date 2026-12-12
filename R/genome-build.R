@@ -1683,6 +1683,14 @@ gdb.install_intervals <- function(groot,
         }
     }
 
+    # The blacklist, read before any set is installed: its chromosome names are resolved as
+    # gintervals() resolves them (through the database's aliases), and a blacklist with no row on
+    # a chromosome of the database stops the call.
+    blacklist_name <- if (tgdb) "ENCODE.blacklist" else paste0(prefix, "blacklist")
+    blacklist_df <- if ("blacklist" %in% sets && !is.null(assets$blacklist)) {
+        .blacklist_rows(.parse_blacklist_bed(assets$blacklist$file), assets$blacklist$file, blacklist_name, verbose)
+    }
+
     # Genes.
     if ("genes" %in% sets && !is.null(assets$genes)) {
         # Sample first ~100 chroms from genePred/GTF/GFF for translator detection.
@@ -1710,13 +1718,6 @@ gdb.install_intervals <- function(groot,
         cytoband = list(
             parser = function(a) .parse_ucsc_cytoband(a$file),
             installer = .install_cytoband_set
-        ),
-        blacklist = list(
-            parser = function(a) .parse_blacklist_bed(a$file),
-            installer = function(df, prefix, overwrite, verbose) {
-                name <- if (tgdb) "ENCODE.blacklist" else paste0(prefix, "blacklist")
-                .save_intervals(name, df, overwrite = overwrite, verbose = verbose)
-            }
         )
     )
     for (key in names(simple_set_specs)) {
@@ -1747,11 +1748,16 @@ gdb.install_intervals <- function(groot,
         }
         spec$installer(df, prefix = prefix, overwrite = overwrite, verbose = verbose)
     }
+    if (!is.null(blacklist_df)) {
+        .save_intervals(blacklist_name, blacklist_df, overwrite = overwrite, verbose = verbose)
+    }
 
     # Provenance: append to genome_info.yaml. Record only the sets that
     # actually got installed (under force=TRUE some requested sets may have
-    # been missing and skipped).
-    .append_tracks_to_genome_info(groot, recipe, installed_sets, prefix)
+    # been missing and skipped), by the names they were installed under.
+    recorded <- paste0(prefix, installed_sets)
+    recorded[installed_sets == "blacklist"] <- blacklist_name
+    .append_tracks_to_genome_info(groot, recipe, recorded)
 
     # Final reload + summary.
     gdb.init(groot, rescan = TRUE)
@@ -1837,14 +1843,39 @@ gdb.install_intervals <- function(groot,
     df
 }
 
-.append_tracks_to_genome_info <- function(groot, recipe, sets, prefix) {
+# Records the installed sets, `sets` (their names in the database), in genome_info.yaml
+# The rows of the blacklist BED `df` (read from `file`) with their chromosomes named as in the
+# database: a name is resolved as gintervals() resolves it ("1" and "chr1" alike, and the
+# database's aliases), and rows on a contig the genome does not have are dropped. No row left is an
+# error.
+.blacklist_rows <- function(df, file, name, verbose) {
+    u <- unique(as.character(df$chrom))
+    canon <- vapply(u, function(ch) tryCatch(as.character(.gchroms(ch)), error = function(e) NA_character_), "")
+    df$chrom <- unname(canon[match(as.character(df$chrom), u)])
+    keep <- !is.na(df$chrom)
+    if (!any(keep)) {
+        stop(sprintf(
+            "No row of the blacklist %s is on a chromosome of the database (the file names %s; the database has %s); %s was not installed",
+            file, paste(utils::head(u, 5), collapse = ", "),
+            paste(utils::head(as.character(get("ALLGENOME", envir = .misha)[[1]]$chrom), 5), collapse = ", "), name
+        ), call. = FALSE)
+    }
+    if (any(!keep) && verbose) {
+        message(sprintf("  %s: %d of %d rows dropped (contigs not in the database)", name, sum(!keep), length(keep)))
+    }
+    df <- df[keep, , drop = FALSE]
+    rownames(df) <- NULL
+    df
+}
+
+.append_tracks_to_genome_info <- function(groot, recipe, sets) {
     info_path <- file.path(groot, "genome_info.yaml")
     info <- if (file.exists(info_path)) yaml::read_yaml(info_path) else list()
     if (is.null(info$tracks)) info$tracks <- list()
     ts <- format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
     for (s in sets) {
         info$tracks[[length(info$tracks) + 1L]] <- list(
-            set          = paste0(prefix, s),
+            set          = s,
             source       = recipe$source,
             installed_at = ts
         )

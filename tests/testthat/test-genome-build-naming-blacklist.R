@@ -186,3 +186,66 @@ test_that("gdb.build_genome forwards naming and blacklist", {
         "intervs.global.rmsk_low_complexity", "ENCODE.blacklist"
     ))
 })
+
+recorded_sets <- function(groot) {
+    info_path <- file.path(groot, "genome_info.yaml")
+    if (!file.exists(info_path)) {
+        return(character(0))
+    }
+    vapply(yaml::read_yaml(info_path)$tracks, function(t) t$set, "")
+}
+
+test_that("blacklist chromosome names are resolved through the database's aliases", {
+    local_fake_ucsc()
+    src <- list(source = "ucsc", assembly = "hg38")
+    # "1"/"2" in the file, chr1/chr2 in the database
+    groot <- make_tiny_groot_for_naming()
+    bed <- withr::local_tempfile(fileext = ".bed")
+    writeLines(sub("^chr", "", blacklist_bed), bed)
+    suppressMessages(gdb.install_intervals(groot, src, sets = "blacklist", blacklist = bed, verbose = FALSE))
+    bl <- gintervals.load("blacklist")
+    expect_equal(as.character(bl$chrom), c("chr1", "chr2"))
+    expect_equal(bl$start, c(100, 10))
+    expect_equal(recorded_sets(groot), "blacklist")
+
+    # chr1/chr2 in the file, 1/2 in the database
+    dir <- withr::local_tempdir()
+    fasta <- file.path(dir, "g.fa")
+    writeLines(c(">1", strrep("ACGT", 250), ">2", strrep("ACGT", 250)), fasta)
+    groot2 <- file.path(dir, "db")
+    suppressMessages(gdb.create(groot = groot2, fasta = fasta, format = "indexed"))
+    writeLines(blacklist_bed, bed)
+    suppressMessages(gdb.install_intervals(groot2, src, sets = "blacklist", blacklist = bed, verbose = FALSE))
+    bl <- gintervals.load("blacklist")
+    expect_equal(as.character(bl$chrom), c("1", "2"))
+    expect_equal(bl$end, c(200, 50))
+})
+
+test_that("a blacklist with no row on a chromosome of the database is an error and is not recorded", {
+    local_fake_ucsc()
+    groot <- make_tiny_groot_for_naming()
+    bed <- withr::local_tempfile(fileext = ".bed")
+    writeLines(c("chrUn_x\t0\t5\tLow Mappability", "scaffold_9\t1\t9\tHigh Signal Region"), bed)
+    expect_error(
+        suppressMessages(gdb.install_intervals(groot, list(source = "ucsc", assembly = "hg38"),
+            sets = c("cgi", "blacklist"), blacklist = bed, verbose = FALSE
+        )),
+        "No row of the blacklist .* is on a chromosome of the database"
+    )
+    expect_false(any(grepl("blacklist", gintervals.ls())))
+    # nothing installed before the blacklist was read
+    expect_false(gintervals.exists("cgi"))
+    expect_equal(recorded_sets(groot), character(0))
+})
+
+test_that("genome_info.yaml records the names the sets were installed under", {
+    groot <- make_tiny_groot_for_naming()
+    local_fake_ucsc()
+    bed <- withr::local_tempfile(fileext = ".bed")
+    writeLines(blacklist_bed, bed)
+    suppressMessages(gdb.install_intervals(groot, list(source = "ucsc", assembly = "hg38"),
+        sets = c("cgi", "blacklist"), naming = "tgdb", blacklist = bed, verbose = FALSE
+    ))
+    expect_equal(recorded_sets(groot), c("intervs.global.cgi", "ENCODE.blacklist"))
+    expect_true(all(recorded_sets(groot) %in% gintervals.ls()))
+})
