@@ -2369,6 +2369,15 @@ gsynth.sample <- function(model,
             set.seed(seed)
         }
         chunk_seeds <- sample.int(.Machine$integer.max, length(chunks))
+        # the chunk files (and the .fai index the FASTA writer puts next to each) are removed
+        # however this ends
+        chunk_paths <- character(0)
+        if (output_format != "vector") {
+            chunk_paths <- vapply(seq_along(chunks), function(ci) {
+                tempfile(sprintf("gsynth_chunk%d_", ci), fileext = if (output_format == "fasta") ".fa" else ".seq")
+            }, character(1))
+            on.exit(unlink(c(chunk_paths, paste0(chunk_paths, ".fai"))), add = TRUE)
+        }
         chunk_results <- .gsynth_map_chunks(seq_along(chunks), function(ci) {
             chunk_intervals <- intervals[chunks[[ci]], , drop = FALSE]
             set.seed(chunk_seeds[ci])
@@ -2376,9 +2385,8 @@ gsynth.sample <- function(model,
             out <- if (output_format == "vector") {
                 sample_chunk(chunk_intervals, bins, "", output_format_int)
             } else {
-                path <- tempfile(sprintf("gsynth_chunk%d_", ci), fileext = if (output_format == "fasta") ".fa" else ".seq")
-                sample_chunk(chunk_intervals, bins, path, output_format_int)
-                path
+                sample_chunk(chunk_intervals, bins, chunk_paths[ci], output_format_int)
+                chunk_paths[ci]
             }
             list(out = out, used = unique(bins$flat), n_bins = length(bins$flat))
         }, n_workers)

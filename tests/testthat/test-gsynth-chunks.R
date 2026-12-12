@@ -290,3 +290,25 @@ test_that("the chunk number of a failed gsynth.train chunk is reported", {
         )
     }
 })
+
+test_that("gsynth.sample removes the chunk files when a chunk fails", {
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    sc <- gintervals(c(1, 1, 2), c(0, 20000, 0), c(10000, 30000, 10000))
+    model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2))
+    real <- .gsynth_extract_bins
+    local_mocked_bindings(.gsynth_extract_bins = function(exprs, intervals, ...) {
+        if (any(as.character(intervals$chrom) == "chr2")) stop("forced failure", call. = FALSE)
+        real(exprs, intervals, ...)
+    })
+    fa <- tempfile(fileext = ".fa")
+    withr::defer(unlink(c(fa, paste0(fa, ".fai"))))
+    before <- list.files(tempdir(), pattern = "^gsynth_chunk")
+    for (allow_parallel in c(FALSE, TRUE)) {
+        expect_error(quiet(gsynth.sample(model,
+            intervals = sc, output_path = fa, output_format = "fasta", seed = 60427,
+            max_chunk_size = 10000, allow_parallel = allow_parallel, num_cores = 3
+        )), "forced failure")
+        expect_identical(list.files(tempdir(), pattern = "^gsynth_chunk"), before)
+    }
+})
