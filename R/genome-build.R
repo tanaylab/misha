@@ -931,6 +931,8 @@ gdb.build_genome <- function(name,
     if (!is.logical(gc_track) || length(gc_track) != 1L || is.na(gc_track)) {
         stop("`gc_track` must be TRUE or FALSE.", call. = FALSE)
     }
+    # the arguments gdb.install_intervals() takes, checked before anything is downloaded or built
+    .check_set_naming_args(naming, prefix, gene_sets, blacklist)
 
     res <- .resolve_genome(name, registry = registry)
     recipe <- res$recipe
@@ -1322,20 +1324,10 @@ gdb.install_intervals <- function(groot,
         choices = c("genes", "rmsk", "cgi", "cytoband", "blacklist"),
         several.ok = TRUE
     )
-    if (!is.null(naming) && !identical(naming, "tgdb")) {
-        stop("`naming` must be NULL or \"tgdb\".", call. = FALSE)
-    }
-    tgdb <- identical(naming, "tgdb")
-    if (tgdb) {
-        if (nzchar(prefix) || !identical(gene_sets, .DEFAULT_GENE_SETS)) {
-            stop("naming = \"tgdb\" fixes the set names; do not pass `prefix` or `gene_sets`.", call. = FALSE)
-        }
-        prefix <- "intervs.global."
-        gene_sets <- c(tss = "tss", exons = "exon", utr3 = "utr3", utr5 = "utr5")
-    }
-    if (!is.null(blacklist) && (!is.character(blacklist) || length(blacklist) != 1L || is.na(blacklist))) {
-        stop("`blacklist` must be NULL or a single file path or URL.", call. = FALSE)
-    }
+    names_args <- .check_set_naming_args(naming, prefix, gene_sets, blacklist)
+    tgdb <- names_args$tgdb
+    prefix <- names_args$prefix
+    gene_sets <- names_args$gene_sets
     if (!is.null(target_chroms) &&
         (!is.character(target_chroms) || !length(target_chroms) || anyNA(target_chroms))) {
         stop("`target_chroms` must be a non-empty character vector with no NAs.",
@@ -1763,6 +1755,38 @@ gdb.install_intervals <- function(groot,
     gdb.init(groot, rescan = TRUE)
     if (verbose) .install_intervals_summary(groot, recipe, installed_sets, prefix)
     invisible(NULL)
+}
+
+# Checks the arguments that name the interval sets of gdb.install_intervals() and
+# gdb.build_genome() (naming, prefix, gene_sets) and the blacklist file or URL; returns tgdb
+# (naming = "tgdb") and the prefix and gene_sets to use
+.check_set_naming_args <- function(naming, prefix, gene_sets, blacklist) {
+    if (!is.null(naming) && !identical(naming, "tgdb")) {
+        stop("`naming` must be NULL or \"tgdb\".", call. = FALSE)
+    }
+    if (!is.character(prefix) || length(prefix) != 1L || is.na(prefix)) {
+        stop("`prefix` must be a single character string.", call. = FALSE)
+    }
+    if (!is.null(gene_sets) && (!is.character(gene_sets) || anyNA(gene_sets) || !all(c("tss", "exons", "utr3", "utr5") %in% names(gene_sets)))) {
+        stop("`gene_sets` must be a character vector with the names tss, exons, utr3 and utr5.", call. = FALSE)
+    }
+    tgdb <- identical(naming, "tgdb")
+    if (tgdb) {
+        if (nzchar(prefix) || !identical(gene_sets, .DEFAULT_GENE_SETS)) {
+            stop("naming = \"tgdb\" fixes the set names; do not pass `prefix` or `gene_sets`.", call. = FALSE)
+        }
+        prefix <- "intervs.global."
+        gene_sets <- c(tss = "tss", exons = "exon", utr3 = "utr3", utr5 = "utr5")
+    }
+    if (!is.null(blacklist)) {
+        if (!is.character(blacklist) || length(blacklist) != 1L || is.na(blacklist)) {
+            stop("`blacklist` must be NULL or a single file path or URL.", call. = FALSE)
+        }
+        if (!grepl("://", blacklist, fixed = TRUE) && !file.exists(blacklist)) {
+            stop(sprintf("Blacklist file %s does not exist.", blacklist), call. = FALSE)
+        }
+    }
+    list(tgdb = tgdb, prefix = prefix, gene_sets = gene_sets)
 }
 
 # Sample distinct chroms from a genePred/GTF/GFF for translator detection.
