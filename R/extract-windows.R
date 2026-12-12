@@ -38,7 +38,8 @@
 #' 'start' and 'end' columns) whose bases read as N (all four channels 0), for
 #' example held-out regions a model must not see. On a strand -1 row the masked
 #' bases are the same genome positions, reverse complemented with the rest.
-#' Only for intervals.
+#' Only for intervals. A row with an NA start or end is an error;
+#' \code{end = Inf} masks to the chromosome end.
 #' @return An array of dimensions \code{c(N, 4, L)}.
 #' @seealso \code{\link{gseq.extract}}, \code{\link{gextract.windows}}
 #' @keywords ~extract ~DNA ~sequence
@@ -94,9 +95,14 @@ gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "doub
     )
     if (!is.null(mask)) {
         spans <- .gseq_mask_spans(chroms, x$start, x$end, rep(w, nrow(x)), minus, mask)
-        zero <- vector(typeof(res), 1)
-        for (i in seq_len(nrow(spans))) {
-            res[spans$row[i], , spans$from[i]:spans$to[i]] <- zero
+        if (nrow(spans)) {
+            # the masked positions as a row x position matrix, its rows repeated for the 4 bases:
+            # res[row, , pos] of every masked position in the order of res
+            n <- nrow(x)
+            len <- spans$to - spans$from + 1
+            masked <- matrix(FALSE, n, dim(res)[3])
+            masked[cbind(rep(spans$row, len), sequence(len, spans$from))] <- TRUE
+            res[masked[rep(seq_len(n), 4), , drop = FALSE]] <- vector(typeof(res), 1)
         }
     }
     .gonehot_dimnames(res)

@@ -374,7 +374,11 @@ gdb.get_readonly_attrs <- function() {
 #' are the sequences of the index, in its order, and every sequence function
 #' (\code{\link{gseq.extract}}, \code{\link{gseq.onehot}}, the sequence
 #' virtual tracks such as "kmer.count", "pwm" and "masked.count", ...) reads it
-#' through the index. A private root in \code{tempdir()} holds its
+#' through the index. The chromosomes keep the names and the order of the
+#' '.fai', while \code{\link{gdb.create}} sorts and sanitizes the names, so
+#' the row order of \code{\link{gintervals.all}} and the intervals that a
+#' seeded \code{\link{gintervals.random}} draws can differ from those of a
+#' database made from the same FASTA. A private root in \code{tempdir()} holds its
 #' 'chrom_sizes.txt' and a link to the FASTA, and is removed when the R session
 #' ends. Nothing can be written to such a genome: creating tracks, interval
 #' sets or directories, or converting it, stops with an error and leaves the
@@ -481,7 +485,7 @@ gdb.init_examples <- function(dir = NULL) {
 #' }
 #'
 #' gdb.init_examples()
-#' dest <- file.path(tempdir(), "subset")
+#' dest <- tempfile("subset")
 #' gdb.subset(dest,
 #'     tracks = c("dense_*", "sparse_track"), chroms = c("chr1", "chrX"),
 #'     verbose = FALSE
@@ -494,8 +498,12 @@ gdb.subset <- function(path, tracks = NULL, intervals = NULL, chroms = NULL, lin
         stop("Usage: gdb.subset(path, tracks = NULL, intervals = NULL, chroms = NULL, link = FALSE, verbose = TRUE)", call. = FALSE)
     }
     .gcheckroot()
+    .gcheck_writable("write a subset of it")
     groot <- get("GROOT", envir = .misha)
-    dest <- normalizePath(path.expand(path), mustWork = FALSE)
+    dest <- path.expand(path)
+    if (!startsWith(dest, "/")) {
+        dest <- file.path(getwd(), dest)
+    }
     if (file.exists(dest) && (!dir.exists(dest) || length(list.files(dest, all.files = TRUE, no.. = TRUE)))) {
         stop(sprintf("%s exists and is not empty", dest), call. = FALSE)
     }
@@ -531,8 +539,10 @@ gdb.subset <- function(path, tracks = NULL, intervals = NULL, chroms = NULL, lin
 
     .gwith_umask({
         dir.create(dirname(dest), recursive = TRUE, showWarnings = FALSE)
-        # built beside the destination and renamed at the end: a failed call leaves nothing
-        tmp <- file.path(dirname(dest), sprintf(".%s.%s", basename(dest), paste(sample(c(0:9, letters[1:6]), 8, replace = TRUE), collapse = "")))
+        dest <- file.path(normalizePath(dirname(dest), mustWork = TRUE), basename(dest))
+        # built beside the destination and renamed at the end: a failed call leaves nothing.
+        # (tempfile() does not draw from R's random number generator.)
+        tmp <- tempfile(pattern = sprintf(".%s.", basename(dest)), tmpdir = dirname(dest))
         if (!dir.create(tmp)) {
             stop(sprintf("Cannot create %s", tmp), call. = FALSE)
         }
@@ -545,6 +555,10 @@ gdb.subset <- function(path, tracks = NULL, intervals = NULL, chroms = NULL, lin
             file.copy(file.path(groot, ".ro_attributes"), file.path(tmp, ".ro_attributes"), copy.date = TRUE)
         }
         .gdb.subset_sequence(groot, tmp, rows$chrom, link)
+        .gdb.subset_chrom_aliases(groot, tmp, kept)
+        if (dir.exists(file.path(groot, "pssms"))) {
+            .gdb.subset_copy_dir(file.path(groot, "pssms"), file.path(tmp, "pssms"), character(0), link)
+        }
 
         for (track in track_names) {
             .gdb.subset_track(track, tmp, kept, link)
@@ -598,6 +612,30 @@ gdb.subset <- function(path, tracks = NULL, intervals = NULL, chroms = NULL, lin
         ))
     }
     invisible(dest)
+}
+
+# chrom_aliases.tsv of groot into tmp: as it is, or with the rows whose canonical chromosome is
+# among kept (names without "chr") when kept is not NULL
+.gdb.subset_chrom_aliases <- function(groot, tmp, kept) {
+    src <- file.path(groot, "chrom_aliases.tsv")
+    if (!file.exists(src)) {
+        return(invisible())
+    }
+    dst <- file.path(tmp, "chrom_aliases.tsv")
+    if (is.null(kept)) {
+        file.copy(src, dst, copy.date = TRUE)
+        return(invisible())
+    }
+    lines <- readLines(src, warn = FALSE)
+    col <- match("canonical", strsplit(lines[1], "\t", fixed = TRUE)[[1]])
+    if (is.na(col)) {
+        file.copy(src, dst, copy.date = TRUE)
+        return(invisible())
+    }
+    body <- lines[-1]
+    canonical <- vapply(strsplit(body, "\t", fixed = TRUE), function(f) if (length(f) >= col) f[col] else "", "")
+    writeLines(c(lines[1], body[sub("^chr", "", canonical) %in% kept]), dst)
+    invisible()
 }
 
 # The names a vector of names and shell-style patterns selects, in the order of names

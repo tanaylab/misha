@@ -84,13 +84,26 @@ void GenomeSeqFetch::set_seqdir(const std::string &dir) {
     delete m_index;
     m_index = nullptr;
 
-    // FASTA genome: seq/genome.fa and its .fai, read through the index
+    // FASTA genome: the private root that gsetroot() makes for a FASTA file, marked by
+    // seq/fasta_genome, reads seq/genome.fa through its .fai. A database that merely has a
+    // genome.fa in seq/ reads its own sequence files.
     m_fasta_mode = false;
     m_fai.clear();
     std::string fa_path = m_seqdir + "/genome.fa";
-    if (stat(fa_path.c_str(), &st) == 0 && stat((fa_path + ".fai").c_str(), &st) == 0) {
+    if (stat((m_seqdir + "/fasta_genome").c_str(), &st) == 0) {
         m_indexed_mode = false;
         m_fasta_mode = true;
+        // the marker holds the path of the FASTA, which error messages name
+        m_fasta_name = fa_path;
+        if (FILE *mf = fopen((m_seqdir + "/fasta_genome").c_str(), "r")) {
+            char line[PATH_MAX];
+            if (fgets(line, sizeof(line), mf)) {
+                line[strcspn(line, "\r\n")] = '\0';
+                if (*line)
+                    m_fasta_name = line;
+            }
+            fclose(mf);
+        }
         FILE *f = fopen((fa_path + ".fai").c_str(), "r");
         if (!f)
             TGLError<GenomeSeqFetch>(FILE_READ_FAILED, "Failed to open %s.fai: %s", fa_path.c_str(), strerror(errno));
@@ -287,19 +300,26 @@ void GenomeSeqFetch::read_fasta(const GInterval &interval, const GenomeChromKey 
 			return;
 		end = start + 1;
 	}
+	if (e.line_bases <= 0 || e.line_bytes < e.line_bases || e.line_bytes - e.line_bases > 2)
+		TGLError<GenomeSeqFetch>(FILE_READ_FAILED, "The FASTA index of %s has line bases %lld and line bytes %lld for chromosome %s",
+			m_fasta_name.c_str(), (long long)e.line_bases, (long long)e.line_bytes, name.c_str());
 	// file offsets of the first base and one past the last; the bytes between hold the bases
 	// and the line ends, which are dropped
 	auto at = [&e](int64_t pos) { return e.offset + pos / e.line_bases * e.line_bytes + pos % e.line_bases; };
 	const int64_t from = at(start), to = at(end - 1) + 1;
 	std::vector<char> raw(to - from);
 	if (read_file(from, raw.data(), raw.size()) != raw.size())
-		TGLError<GenomeSeqFetch>(FILE_READ_FAILED, "Reading %s failed: %s", m_bfile.file_name().c_str(),
-			m_bfile.error() ? strerror(errno) : "short read");
+		TGLError<GenomeSeqFetch>(FILE_READ_FAILED, "Reading %s failed: %s", m_fasta_name.c_str(),
+			m_bfile.error() ? strerror(errno) : "short read; the FASTA index may not match the file");
 	result.resize(end - start);
 	char *out = result.data();
 	for (int64_t pos = start; pos < end;) {          // a line at a time
 		const int64_t n = std::min(e.line_bases - pos % e.line_bases, end - pos);
 		memcpy(out, raw.data() + (at(pos) - from), n);
+		// a line end among the bases: the line width of the index is not the file's
+		if (memchr(out, '\n', n) || memchr(out, '\r', n))
+			TGLError<GenomeSeqFetch>(FILE_READ_FAILED, "The FASTA index does not match %s: chromosome %s has a line end among its bases",
+				m_fasta_name.c_str(), name.c_str());
 		out += n;
 		pos += n;
 	}

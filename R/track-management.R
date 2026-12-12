@@ -1136,6 +1136,10 @@ gtrack.rm <- function(track = NULL, force = FALSE, db = NULL) {
                 message(sprintf("Failed to delete track %s", trackname))
                 return(invisible())
             }
+            # nothing removed, so nothing to record
+            if (!existed) {
+                return(invisible())
+            }
             .gdb.rm_track(trackname, trackdir = dirname, db = db)
             return(invisible())
         }

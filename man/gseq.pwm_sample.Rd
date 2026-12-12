@@ -13,7 +13,8 @@ non-negative weights}
 
 \item{n}{number of sequences}
 
-\item{seed}{optional whole number: the seed of the draws}
+\item{seed}{optional whole number from -2147483647 to 2147483647: the seed of
+the draws (\code{\link{set.seed}})}
 }
 \value{
 A character vector of \code{n} sequences, each of \code{nrow(pssm)}

@@ -27,7 +27,8 @@ default), "integer" or "double"}
 'start' and 'end' columns) whose bases read as N (all four channels 0), for
 example held-out regions a model must not see. On a strand -1 row the masked
 bases are the same genome positions, reverse complemented with the rest.
-Only for intervals.}
+Only for intervals. A row with an NA start or end is an error;
+\code{end = Inf} masks to the chromosome end.}
 }
 \value{
 An array of dimensions \code{c(N, 4, L)}.

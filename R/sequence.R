@@ -1100,7 +1100,8 @@ gseq.kmer.dist <- function(intervals, k = 6L, mask = NULL) {
 #' columns are ignored), one row per motif position: probabilities or
 #' non-negative weights
 #' @param n number of sequences
-#' @param seed optional whole number: the seed of the draws
+#' @param seed optional whole number from -2147483647 to 2147483647: the seed of
+#' the draws (\code{\link{set.seed}})
 #' @return A character vector of \code{n} sequences, each of \code{nrow(pssm)}
 #' bases.
 #' @seealso \code{\link{gseq.pwm}}, \code{\link{gseq.shuffle}}
@@ -1125,14 +1126,16 @@ gseq.pwm_sample <- function(pssm, n = 1, seed = NULL) {
         stop("n must be a whole number of at least 0", call. = FALSE)
     }
     if (!is.null(seed)) {
-        if (!is.numeric(seed) || length(seed) != 1 || is.na(seed) || !is.finite(seed) || seed != round(seed)) {
-            stop("seed must be NULL or a whole number", call. = FALSE)
+        # set.seed() takes an R integer: NA_integer_ is -2^31
+        if (!is.numeric(seed) || length(seed) != 1 || is.na(seed) || !is.finite(seed) || seed != round(seed) ||
+            abs(seed) > .Machine$integer.max) {
+            stop(sprintf("seed must be NULL or a whole number from %d to %d", -.Machine$integer.max, .Machine$integer.max), call. = FALSE)
         }
         if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
             old <- get(".Random.seed", envir = globalenv(), inherits = FALSE)
             on.exit(assign(".Random.seed", old, envir = globalenv()), add = TRUE)
         } else {
-            on.exit(rm(".Random.seed", envir = globalenv()), add = TRUE)
+            on.exit(if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) rm(".Random.seed", envir = globalenv()), add = TRUE)
         }
         set.seed(seed)
     }

@@ -311,6 +311,37 @@ test_that("gseq.onehot and gseq.extract mask bases as N", {
     expect_error(gseq.extract(iv, mask = c(1, 2)), "data frame of intervals")
 })
 
+test_that("mask: many windows and mask rows, an NA refused, end = Inf to the chromosome end", {
+    set.seed(60427)
+    all <- gintervals.all()
+    n <- 400
+    k <- sample(nrow(all), n, TRUE)
+    st <- floor(stats::runif(n) * (all$end[k] - 200))
+    iv <- data.frame(chrom = all$chrom[k], start = st, end = st + 200, strand = sample(c(1, -1), n, TRUE))
+    m <- 3000
+    mk <- sample(nrow(all), m, TRUE)
+    ms <- floor(stats::runif(m) * all$end[mk])
+    mask <- data.frame(chrom = all$chrom[mk], start = ms, end = ms + sample(1:40, m, TRUE))
+    seqs <- gseq.extract(iv)
+    want <- masked_ref(iv, seqs, mask)
+    expect_identical(gseq.extract(iv, mask = mask), want)
+    # cut into several strings
+    expect_identical(.gseq_mask_seqs(iv, seqs, mask, chunk_size = 1000), want)
+    expect_identical(gseq.onehot(iv, mask = mask, dtype = "integer"), .gonehot_dimnames(onehot_ref(want)))
+
+    for (col in c("start", "end")) {
+        bad <- mask
+        bad[[col]][7] <- NA
+        expect_error(gseq.extract(iv, mask = bad), "mask row 7 has no start or end")
+        expect_error(gseq.onehot(iv, mask = bad), "mask row 7 has no start or end")
+    }
+    size <- all$end[1]
+    tail_iv <- data.frame(chrom = all$chrom[1], start = size - 50, end = size)
+    s <- gseq.extract(tail_iv, mask = data.frame(chrom = all$chrom[1], start = size - 20, end = Inf))
+    expect_identical(substr(s, 31, 50), strrep("N", 20))
+    expect_identical(substr(s, 1, 30), substr(gseq.extract(tail_iv), 1, 30))
+})
+
 test_that("mask on a strand -1 row masks the same genome positions before the reverse complement", {
     iv <- data.frame(chrom = c("chr1", "chr1"), start = 10000, end = 10020, strand = c(1, -1))
     mask <- data.frame(chrom = "chr1", start = 10002, end = 10005)

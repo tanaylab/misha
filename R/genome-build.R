@@ -931,6 +931,8 @@ gdb.build_genome <- function(name,
     if (!is.logical(gc_track) || length(gc_track) != 1L || is.na(gc_track)) {
         stop("`gc_track` must be TRUE or FALSE.", call. = FALSE)
     }
+    # the arguments gdb.install_intervals() takes, checked before anything is downloaded or built
+    .check_set_naming_args(naming, prefix, gene_sets, blacklist)
 
     res <- .resolve_genome(name, registry = registry)
     recipe <- res$recipe
@@ -1322,20 +1324,10 @@ gdb.install_intervals <- function(groot,
         choices = c("genes", "rmsk", "cgi", "cytoband", "blacklist"),
         several.ok = TRUE
     )
-    if (!is.null(naming) && !identical(naming, "tgdb")) {
-        stop("`naming` must be NULL or \"tgdb\".", call. = FALSE)
-    }
-    tgdb <- identical(naming, "tgdb")
-    if (tgdb) {
-        if (nzchar(prefix) || !identical(gene_sets, .DEFAULT_GENE_SETS)) {
-            stop("naming = \"tgdb\" fixes the set names; do not pass `prefix` or `gene_sets`.", call. = FALSE)
-        }
-        prefix <- "intervs.global."
-        gene_sets <- c(tss = "tss", exons = "exon", utr3 = "utr3", utr5 = "utr5")
-    }
-    if (!is.null(blacklist) && (!is.character(blacklist) || length(blacklist) != 1L || is.na(blacklist))) {
-        stop("`blacklist` must be NULL or a single file path or URL.", call. = FALSE)
-    }
+    names_args <- .check_set_naming_args(naming, prefix, gene_sets, blacklist)
+    tgdb <- names_args$tgdb
+    prefix <- names_args$prefix
+    gene_sets <- names_args$gene_sets
     if (!is.null(target_chroms) &&
         (!is.character(target_chroms) || !length(target_chroms) || anyNA(target_chroms))) {
         stop("`target_chroms` must be a non-empty character vector with no NAs.",
@@ -1683,6 +1675,14 @@ gdb.install_intervals <- function(groot,
         }
     }
 
+    # The blacklist, read before any set is installed: its chromosome names are resolved as
+    # gintervals() resolves them (through the database's aliases), and a blacklist with no row on
+    # a chromosome of the database stops the call.
+    blacklist_name <- if (tgdb) "ENCODE.blacklist" else paste0(prefix, "blacklist")
+    blacklist_df <- if ("blacklist" %in% sets && !is.null(assets$blacklist)) {
+        .blacklist_rows(.parse_blacklist_bed(assets$blacklist$file), assets$blacklist$file, blacklist_name, verbose)
+    }
+
     # Genes.
     if ("genes" %in% sets && !is.null(assets$genes)) {
         # Sample first ~100 chroms from genePred/GTF/GFF for translator detection.
@@ -1710,13 +1710,6 @@ gdb.install_intervals <- function(groot,
         cytoband = list(
             parser = function(a) .parse_ucsc_cytoband(a$file),
             installer = .install_cytoband_set
-        ),
-        blacklist = list(
-            parser = function(a) .parse_blacklist_bed(a$file),
-            installer = function(df, prefix, overwrite, verbose) {
-                name <- if (tgdb) "ENCODE.blacklist" else paste0(prefix, "blacklist")
-                .save_intervals(name, df, overwrite = overwrite, verbose = verbose)
-            }
         )
     )
     for (key in names(simple_set_specs)) {
@@ -1747,16 +1740,53 @@ gdb.install_intervals <- function(groot,
         }
         spec$installer(df, prefix = prefix, overwrite = overwrite, verbose = verbose)
     }
+    if (!is.null(blacklist_df)) {
+        .save_intervals(blacklist_name, blacklist_df, overwrite = overwrite, verbose = verbose)
+    }
 
     # Provenance: append to genome_info.yaml. Record only the sets that
     # actually got installed (under force=TRUE some requested sets may have
-    # been missing and skipped).
-    .append_tracks_to_genome_info(groot, recipe, installed_sets, prefix)
+    # been missing and skipped), by the names they were installed under.
+    recorded <- paste0(prefix, installed_sets)
+    recorded[installed_sets == "blacklist"] <- blacklist_name
+    .append_tracks_to_genome_info(groot, recipe, recorded)
 
     # Final reload + summary.
     gdb.init(groot, rescan = TRUE)
     if (verbose) .install_intervals_summary(groot, recipe, installed_sets, prefix)
     invisible(NULL)
+}
+
+# Checks the arguments that name the interval sets of gdb.install_intervals() and
+# gdb.build_genome() (naming, prefix, gene_sets) and the blacklist file or URL; returns tgdb
+# (naming = "tgdb") and the prefix and gene_sets to use
+.check_set_naming_args <- function(naming, prefix, gene_sets, blacklist) {
+    if (!is.null(naming) && !identical(naming, "tgdb")) {
+        stop("`naming` must be NULL or \"tgdb\".", call. = FALSE)
+    }
+    if (!is.character(prefix) || length(prefix) != 1L || is.na(prefix)) {
+        stop("`prefix` must be a single character string.", call. = FALSE)
+    }
+    if (!is.null(gene_sets) && (!is.character(gene_sets) || anyNA(gene_sets) || !all(c("tss", "exons", "utr3", "utr5") %in% names(gene_sets)))) {
+        stop("`gene_sets` must be a character vector with the names tss, exons, utr3 and utr5.", call. = FALSE)
+    }
+    tgdb <- identical(naming, "tgdb")
+    if (tgdb) {
+        if (nzchar(prefix) || !identical(gene_sets, .DEFAULT_GENE_SETS)) {
+            stop("naming = \"tgdb\" fixes the set names; do not pass `prefix` or `gene_sets`.", call. = FALSE)
+        }
+        prefix <- "intervs.global."
+        gene_sets <- c(tss = "tss", exons = "exon", utr3 = "utr3", utr5 = "utr5")
+    }
+    if (!is.null(blacklist)) {
+        if (!is.character(blacklist) || length(blacklist) != 1L || is.na(blacklist)) {
+            stop("`blacklist` must be NULL or a single file path or URL.", call. = FALSE)
+        }
+        if (!grepl("://", blacklist, fixed = TRUE) && !file.exists(blacklist)) {
+            stop(sprintf("Blacklist file %s does not exist.", blacklist), call. = FALSE)
+        }
+    }
+    list(tgdb = tgdb, prefix = prefix, gene_sets = gene_sets)
 }
 
 # Sample distinct chroms from a genePred/GTF/GFF for translator detection.
@@ -1837,14 +1867,39 @@ gdb.install_intervals <- function(groot,
     df
 }
 
-.append_tracks_to_genome_info <- function(groot, recipe, sets, prefix) {
+# Records the installed sets, `sets` (their names in the database), in genome_info.yaml
+# The rows of the blacklist BED `df` (read from `file`) with their chromosomes named as in the
+# database: a name is resolved as gintervals() resolves it ("1" and "chr1" alike, and the
+# database's aliases), and rows on a contig the genome does not have are dropped. No row left is an
+# error.
+.blacklist_rows <- function(df, file, name, verbose) {
+    u <- unique(as.character(df$chrom))
+    canon <- vapply(u, function(ch) tryCatch(as.character(.gchroms(ch)), error = function(e) NA_character_), "")
+    df$chrom <- unname(canon[match(as.character(df$chrom), u)])
+    keep <- !is.na(df$chrom)
+    if (!any(keep)) {
+        stop(sprintf(
+            "No row of the blacklist %s is on a chromosome of the database (the file names %s; the database has %s); %s was not installed",
+            file, paste(utils::head(u, 5), collapse = ", "),
+            paste(utils::head(as.character(get("ALLGENOME", envir = .misha)[[1]]$chrom), 5), collapse = ", "), name
+        ), call. = FALSE)
+    }
+    if (any(!keep) && verbose) {
+        message(sprintf("  %s: %d of %d rows dropped (contigs not in the database)", name, sum(!keep), length(keep)))
+    }
+    df <- df[keep, , drop = FALSE]
+    rownames(df) <- NULL
+    df
+}
+
+.append_tracks_to_genome_info <- function(groot, recipe, sets) {
     info_path <- file.path(groot, "genome_info.yaml")
     info <- if (file.exists(info_path)) yaml::read_yaml(info_path) else list()
     if (is.null(info$tracks)) info$tracks <- list()
     ts <- format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
     for (s in sets) {
         info$tracks[[length(info$tracks) + 1L]] <- list(
-            set          = paste0(prefix, s),
+            set          = s,
             source       = recipe$source,
             installed_at = ts
         )
@@ -1856,6 +1911,29 @@ gdb.install_intervals <- function(groot,
 
 # Bases gdb.install_gc_track() reads at a time
 .gc_track_step <- function() 2^24
+
+# The Sparse track records (int64 start, int64 end, float value 1) of the 1 bp intervals at the
+# positions `pos` (doubles), as the 32-bit words writeBin(size = 4, endian = "little") writes: each
+# int64 as its low and high words, which R integers hold as signed values (the word 2^31, -2^31
+# signed, as NA_integer_, whose bits it is)
+.gc_track_records <- function(pos) {
+    one <- 1065353216L # the bits of the float 1.0
+    if (!length(pos) || max(pos) < 2^31 - 1) {
+        p <- as.integer(pos)
+        return(as.vector(rbind(p, 0L, p + 1L, 0L, one)))
+    }
+    word <- function(x) {
+        x <- x %% 2^32
+        big <- x >= 2^31
+        x[big] <- x[big] - 2^32
+        out <- rep(NA_integer_, length(x))
+        ok <- x != -2^31
+        out[ok] <- as.integer(x[ok])
+        out
+    }
+    end <- pos + 1
+    as.vector(rbind(word(pos), word(pos %/% 2^32), word(end), word(end %/% 2^32), one))
+}
 
 #' Create the G or C track of a database from its sequence
 #'
@@ -1890,6 +1968,9 @@ gdb.install_gc_track <- function(groot, track = "seq.G_or_C", overwrite = FALSE)
     if (!is.character(track) || length(track) != 1L || !nzchar(track)) {
         stop("`track` must be a single track name.", call. = FALSE)
     }
+    if (file.exists(groot)) {
+        .gcheck_writable("create tracks", fasta = .gdb.fasta_of(groot))
+    }
     gdb.init(groot)
     if (overwrite && gtrack.exists(track)) {
         gtrack.rm(track, force = TRUE)
@@ -1906,7 +1987,6 @@ gdb.install_gc_track <- function(groot, track = "seq.G_or_C", overwrite = FALSE)
 
     chroms <- gintervals.all()
     step <- .gc_track_step()
-    one <- 1065353216L # the bits of the float 1.0
     total <- 0
     .gtrack.create_atomic(track, function() {
         # the staging directory of the creation (.gtrack.create_atomic), which the C++ writers read
@@ -1927,9 +2007,9 @@ gdb.install_gc_track <- function(groot, track = "seq.G_or_C", overwrite = FALSE)
                             end <- min(start + step, size)
                             bases <- as.integer(charToRaw(gseq.extract(gintervals(chrom, start, end))))
                             # G, C, g, c
-                            pos <- as.integer(start + which(bases == 71L | bases == 67L | bases == 103L | bases == 99L) - 1)
+                            pos <- start + which(bases == 71L | bases == 67L | bases == 103L | bases == 99L) - 1
                             if (length(pos)) {
-                                writeBin(as.vector(rbind(pos, 0L, pos + 1L, 0L, one)), con, size = 4L, endian = "little")
+                                writeBin(.gc_track_records(pos), con, size = 4L, endian = "little")
                                 total <<- total + length(pos)
                             }
                         }
