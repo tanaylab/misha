@@ -361,6 +361,37 @@ test_that("mask on a strand -1 row masks the same genome positions before the re
     expect_identical(unname(x[2, , ]), unname(x[1, 4:1, 20:1]))
 })
 
+test_that("mask: fractional coordinates are rounded down, a negative start is 0, on both strands", {
+    iv <- data.frame(chrom = "chr1", start = 10000, end = 10020, strand = c(1, -1))
+    ref <- gseq.extract(iv)
+    # the genome positions [from, to) masked on each strand
+    check <- function(mask, from, to) {
+        s <- gseq.extract(iv, mask = mask)
+        expect_identical(s, masked_ref(iv, ref, data.frame(chrom = "chr1", start = from, end = to)))
+        x <- gseq.onehot(iv, mask = mask, dtype = "integer")
+        expect_identical(x, .gonehot_dimnames(onehot_ref(s)))
+    }
+    check(data.frame(chrom = "chr1", start = 10005.5, end = 10006), 10005, 10006)
+    check(data.frame(chrom = "chr1", start = 10005, end = 10010.5), 10005, 10010)
+    check(data.frame(chrom = "chr1", start = 10005.9, end = 10006.2), 10005, 10006)
+    check(data.frame(chrom = "chr1", start = 10019.5, end = Inf), 10019, 10020)
+    check(data.frame(chrom = "chr1", start = 10003.2, end = 10003.7), 10003, 10003)
+    s <- gseq.extract(iv, mask = data.frame(chrom = "chr1", start = 10005, end = 10010.5))
+    expect_identical(s[2], revcomp_str(s[1]))
+    expect_identical(sum(strsplit(s[1], "")[[1]] == "N"), 5L)
+    # a negative start is 0
+    head_iv <- gintervals(1, 0, 10)
+    expect_identical(
+        gseq.extract(head_iv, mask = data.frame(chrom = "chr1", start = -2.5, end = 3.5)),
+        gseq.extract(head_iv, mask = gintervals(1, 0, 3))
+    )
+    expect_identical(
+        gseq.extract(head_iv, mask = data.frame(chrom = "chr1", start = -Inf, end = 3)),
+        gseq.extract(head_iv, mask = gintervals(1, 0, 3))
+    )
+    expect_error(gseq.extract(iv, mask = data.frame(chrom = "chr1", start = NaN, end = 10010)), "mask row 1 has no start or end")
+})
+
 test_that("mask chromosome names are resolved as elsewhere", {
     iv <- gintervals(c(1, 2), 5000, 5050)
     for (name in c("chr1", "1")) {
