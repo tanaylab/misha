@@ -57,3 +57,27 @@ test_that("gseq.pwm_sample takes counts, data frames and extra columns, and chec
     }
     expect_error(gseq.pwm_sample(p, 2, seed = 1.5), "seed must be")
 })
+
+test_that("gseq.pwm_sample refuses a seed outside the R integer range and leaves the generator alone", {
+    p <- pwm_sample_pssm()
+    msg <- "seed must be NULL or a whole number from -2147483647 to 2147483647"
+    had <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
+    if (had) {
+        saved <- get(".Random.seed", envir = globalenv())
+        withr::defer(assign(".Random.seed", saved, envir = globalenv()))
+    }
+    # with no generator state
+    if (had) rm(".Random.seed", envir = globalenv())
+    for (seed in list(2^31, -2^31, 1.5, "1", c(1, 2))) {
+        expect_no_warning(expect_error(gseq.pwm_sample(p, 2, seed = seed), msg))
+    }
+    expect_false(exists(".Random.seed", envir = globalenv(), inherits = FALSE))
+    # with a generator state
+    set.seed(60427)
+    state <- .Random.seed
+    expect_no_warning(expect_error(gseq.pwm_sample(p, 2, seed = 2^31), msg))
+    expect_identical(.Random.seed, state)
+    expect_length(gseq.pwm_sample(p, 2, seed = 2^31 - 1), 2)
+    expect_length(gseq.pwm_sample(p, 2, seed = -(2^31 - 1)), 2)
+    expect_identical(.Random.seed, state)
+})
