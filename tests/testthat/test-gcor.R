@@ -390,3 +390,32 @@ test_that("gcor with an explicit iterator scans all pairs over it", {
     expect_identical(got, expected)
     expect_equal(got$n, c(1000, 1000))
 })
+
+test_that("gcor with 2D tracks uses one iterator for all the pairs", {
+    gdb.init_examples()
+    r <- gextract("rects_track", gintervals.2d.all())
+    gtrack.2d.create("gcor_rects2", "", r[, 1:6], seq_len(nrow(r)))
+    gtrack.create("gcor_dense50", "", "dense_track * 3 + 1", iterator = 50)
+    band <- c(-1e6, 1e6)
+
+    for (b in list(NULL, band)) {
+        expect_error(
+            gcor("rects_track", "rects_track * 2", "gcor_rects2", "gcor_rects2 + 1", band = b),
+            "more than one rectangles track"
+        )
+    }
+    expect_error(
+        gcor("rects_track", "rects_track * 2", "dense_track", "gcor_dense50"),
+        "tracks in different formats"
+    )
+    gvtrack.create("gcor_v2d", "rects_track", func = "area")
+    withr::defer(gvtrack.rm("gcor_v2d"))
+    expect_error(gcor("gcor_v2d", "rects_track", "dense_track", "gcor_dense50"))
+
+    # pairs on one 2D track share its iterator, with and without a band
+    for (b in list(NULL, band)) {
+        got <- gcor("rects_track", "rects_track * 2", "rects_track", "rects_track + 1", band = b, details = TRUE)
+        expect_equal(unname(got$cor), c(1, 1))
+        expect_identical(got$n[1], got$n[2])
+    }
+})

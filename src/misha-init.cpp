@@ -83,6 +83,7 @@ extern "C" {
     extern SEXP gdb_fsync(SEXP, SEXP, SEXP);
     extern SEXP gtrackcor(SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gcor_implicit_iterator(SEXP, SEXP, SEXP);
+    extern SEXP gcor_is_2d(SEXP, SEXP, SEXP);
     extern SEXP gtrackcor_multitask(SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrackcor_spearman(SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrackcor_spearman_multitask(SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -236,6 +237,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"gdb_fsync", (DL_FUNC)&gdb_fsync, 3},
     {"gtrackcor", (DL_FUNC)&gtrackcor, 5},
     {"gcor_implicit_iterator", (DL_FUNC)&gcor_implicit_iterator, 3},
+    {"gcor_is_2d", (DL_FUNC)&gcor_is_2d, 3},
     {"gtrackcor_multitask", (DL_FUNC)&gtrackcor_multitask, 5},
     {"gtrackcor_spearman", (DL_FUNC)&gtrackcor_spearman, 5},
     {"gtrackcor_spearman_multitask", (DL_FUNC)&gtrackcor_spearman_multitask, 5},
