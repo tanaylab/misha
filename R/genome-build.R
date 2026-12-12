@@ -1416,10 +1416,11 @@ gdb.install_intervals <- function(groot,
         manual = .manual_fetch_assets,
         stop(sprintf("No fetcher for source '%s'", recipe$source), call. = FALSE)
     )
+    # the blacklist first: a file that cannot be parsed stops the call before the other downloads
+    blacklist_asset <- if ("blacklist" %in% sets) .fetch_blacklist(recipe, blacklist, workdir, verbose)
+    blacklist_bed <- if (!is.null(blacklist_asset)) .parse_blacklist_bed(blacklist_asset$file)
     assets <- fetcher(recipe, setdiff(sets, "blacklist"), workdir, verbose)
-    if ("blacklist" %in% sets) {
-        assets$blacklist <- .fetch_blacklist(recipe, blacklist, workdir, verbose)
-    }
+    assets$blacklist <- blacklist_asset
 
     # Detect requested sets the source couldn't provide. Fetchers warn-and-skip
     # individually, which historically meant gdb.install_intervals returned
@@ -1680,7 +1681,7 @@ gdb.install_intervals <- function(groot,
     # a chromosome of the database stops the call.
     blacklist_name <- if (tgdb) "ENCODE.blacklist" else paste0(prefix, "blacklist")
     blacklist_df <- if ("blacklist" %in% sets && !is.null(assets$blacklist)) {
-        .blacklist_rows(.parse_blacklist_bed(assets$blacklist$file), assets$blacklist$file, blacklist_name, verbose)
+        .blacklist_rows(blacklist_bed, assets$blacklist$file, blacklist_name, verbose)
     }
 
     # Genes.
@@ -1859,14 +1860,44 @@ gdb.install_intervals <- function(groot,
     NULL
 }
 
-# A BED file (gzip allowed) as chrom, start, end and, with a fourth column, type
+# A BED file (gzip allowed) as chrom, start, end and, with a fourth column, type. Empty lines,
+# "#" comments, track and browser lines and a header line (a first line whose start and end are not
+# numbers) are skipped; any other line whose start or end is not a number is an error.
 .parse_blacklist_bed <- function(file) {
-    df <- utils::read.table(file,
-        sep = "\t", header = FALSE, comment.char = "#", quote = "",
-        stringsAsFactors = FALSE, colClasses = c(V1 = "character"), fill = TRUE
-    )
-    df <- df[, seq_len(min(4L, ncol(df))), drop = FALSE]
-    names(df) <- c("chrom", "start", "end", "type")[seq_len(ncol(df))]
+    # (gzfile reads an uncompressed file as it is)
+    con <- gzfile(file, "rt")
+    lines <- tryCatch(readLines(con, warn = FALSE), finally = close(con))
+    lines <- sub("\r$", "", lines)
+    line_no <- seq_along(lines)
+    keep <- nzchar(trimws(lines)) & !grepl("^#", lines) & !grepl("^(track|browser)([ \t]|$)", lines)
+    lines <- lines[keep]
+    line_no <- line_no[keep]
+    fields <- strsplit(lines, "\t")
+    field <- function(i) vapply(fields, function(f) if (length(f) >= i) f[[i]] else NA_character_, "")
+    as_coord <- function(x) suppressWarnings(as.numeric(x))
+    if (length(fields) && is.na(as_coord(field(2)[1])) && is.na(as_coord(field(3)[1]))) {
+        fields <- fields[-1]
+        lines <- lines[-1]
+        line_no <- line_no[-1]
+    }
+    start <- as_coord(field(2))
+    end <- as_coord(field(3))
+    bad <- is.na(start) | is.na(end)
+    if (any(bad)) {
+        stop(sprintf(
+            "Line %d of the blacklist %s is not a BED line (chrom, start, end separated by tabs): %s",
+            line_no[bad][1], file, lines[bad][1]
+        ), call. = FALSE)
+    }
+    if (!length(fields)) {
+        stop(sprintf("The blacklist %s has no intervals", file), call. = FALSE)
+    }
+    df <- data.frame(chrom = field(1), start = start, end = end, stringsAsFactors = FALSE)
+    if (any(lengths(fields) >= 4L)) {
+        type <- field(4)
+        type[is.na(type)] <- ""
+        df$type <- type
+    }
     df
 }
 
