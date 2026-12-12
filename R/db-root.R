@@ -112,6 +112,10 @@
 .gsetroot_fasta <- function(path) {
     given <- if (startsWith(path.expand(path), "/")) path.expand(path) else file.path(getwd(), path)
     fasta <- normalizePath(path, mustWork = TRUE)
+    # (seq/fasta_genome holds the path as one line)
+    if (any(grepl("[\r\n]", c(given, fasta)))) {
+        stop(sprintf("The FASTA path %s contains a newline or carriage return; rename or link the file to a path without one", encodeString(fasta)), call. = FALSE)
+    }
     compressed <- grepl("\\.(gz|bgz|bz2|xz|zst)$", fasta, ignore.case = TRUE) ||
         identical(readBin(fasta, "raw", 2), as.raw(c(0x1f, 0x8b)))
     if (compressed) {
@@ -483,8 +487,10 @@ gdb.unload <- function() {
 #' database again, so tracks and interval sets that \code{code} created or
 #' removed in it are listed as they are, and restores its working directory,
 #' loaded datasets and virtual tracks. This happens also when \code{code}
-#' fails. If \code{groot} is already the current database, \code{code} is
-#' evaluated and nothing changes.
+#' fails. A dataset that cannot be loaded again, or a working directory that
+#' no longer exists, is left out with a warning (the working directory is then
+#' the database's tracks directory). If \code{groot} is already the current
+#' database, \code{code} is evaluated and nothing changes.
 #'
 #' @param groot the root directory of the database to use while \code{code}
 #' runs, or a FASTA file with its index (as \code{\link{gsetroot}})
@@ -532,27 +538,37 @@ gwith.db <- function(groot, code) {
 
 # The current session (its database, working directory, datasets, virtual tracks), for a function
 # that loads another database for a while. The returned function opens the database again, so its
-# track and interval lists are read as they are then, and puts back the working directory, the
-# datasets and the virtual tracks; once, later calls do nothing. If the database cannot be opened
-# again, the session is put back as it was saved.
+# track and interval lists are read as they are then, and puts back the datasets, the working
+# directory and the virtual tracks; once, later calls do nothing. If the database cannot be opened
+# again, the session is put back as it was saved; a dataset that cannot be loaded again is left
+# out, and a working directory that is gone is replaced by the database's tracks directory, each
+# with a warning. When the database and every dataset would read the same lists as when the session
+# was saved (.gdb.lists_source()), the session is put back as it was saved, without reading them.
 .gdb.session_reopener <- function() {
     saved <- as.list(.misha, all.names = TRUE)
+    roots <- c(saved$GROOT, saved$GDATASETS)
+    # (gdb.reload() rescans the working directory when it is not the tracks directory of a root)
+    sources <- if (identical(saved$GTRACKS_SRC, roots) && !is.null(saved$GWD) && any(saved$GWD == file.path(roots, "tracks"))) {
+        lapply(roots, .gdb.lists_source)
+    }
     function() {
         if (is.null(saved)) {
             return(invisible())
         }
         snapshot <- saved
         saved <<- NULL
+        put_back <- function() {
+            rm(list = ls(.misha, all.names = TRUE), envir = .misha)
+            list2env(snapshot, envir = .misha)
+            .gdb.clear_all_dir_caches()
+            invisible()
+        }
+        if (!is.null(sources) && !any(vapply(sources, is.null, TRUE)) && identical(lapply(roots, .gdb.lists_source), sources)) {
+            return(put_back())
+        }
         reopened <- tryCatch(
             {
                 gsetroot(snapshot$GROOT)
-                for (ds in snapshot$GDATASETS) {
-                    gdataset.load(ds, force = TRUE)
-                }
-                tracks_dir <- file.path(snapshot$GROOT, "tracks")
-                if (!is.null(snapshot$GWD) && normalizePath(snapshot$GWD, mustWork = FALSE) != normalizePath(tracks_dir, mustWork = FALSE)) {
-                    .gdir.cd(snapshot$GWD, FALSE)
-                }
                 TRUE
             },
             error = function(e) {
@@ -561,10 +577,18 @@ gwith.db <- function(groot, code) {
             }
         )
         if (!reopened) {
-            rm(list = ls(.misha, all.names = TRUE), envir = .misha)
-            list2env(snapshot, envir = .misha)
-            .gdb.clear_all_dir_caches()
-            return(invisible())
+            return(put_back())
+        }
+        for (ds in snapshot$GDATASETS) {
+            tryCatch(gdataset.load(ds, force = TRUE), error = function(e) {
+                warning(sprintf("Cannot load the dataset %s again (%s); it is not loaded", ds, conditionMessage(e)), call. = FALSE)
+            })
+        }
+        tracks_dir <- file.path(snapshot$GROOT, "tracks")
+        if (!is.null(snapshot$GWD) && normalizePath(snapshot$GWD, mustWork = FALSE) != normalizePath(tracks_dir, mustWork = FALSE)) {
+            tryCatch(.gdir.cd(snapshot$GWD, FALSE), error = function(e) {
+                warning(sprintf("Cannot go back to the directory %s (%s); the working directory is %s", snapshot$GWD, conditionMessage(e), get("GWD", envir = .misha)), call. = FALSE)
+            })
         }
         if (is.null(snapshot$GVTRACKS)) {
             if (exists("GVTRACKS", envir = .misha, inherits = FALSE)) remove(list = "GVTRACKS", envir = .misha)
@@ -573,6 +597,27 @@ gwith.db <- function(groot, code) {
         }
         invisible()
     }
+}
+
+# What gdb.reload() reads the track and interval lists of the database at `groot` from when it does
+# not rescan: the bytes of its .db.cache, which every writer rewrites or marks dirty, with the
+# size and time of its chrom_sizes.txt. NULL when the lists would be rescanned from disk instead
+# (the cache is dirty or cannot be read).
+.gdb.lists_source <- function(groot) {
+    if (length(.gdb.cache_dirty_files(groot))) {
+        return(NULL)
+    }
+    cache <- file.path(groot, ".db.cache")
+    size <- file.size(cache)
+    if (is.na(size) || size == 0) {
+        return(NULL)
+    }
+    bytes <- tryCatch(readBin(cache, "raw", size + 1), error = function(e) NULL)
+    if (is.null(bytes)) {
+        return(NULL)
+    }
+    sizes <- file.info(file.path(groot, "chrom_sizes.txt"), extra_cols = FALSE)
+    list(bytes, sizes$size, as.numeric(sizes$mtime))
 }
 
 # The session as it is now (its database, datasets, working directory, virtual tracks), for a

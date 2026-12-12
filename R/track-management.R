@@ -1136,8 +1136,8 @@ gtrack.rm <- function(track = NULL, force = FALSE, db = NULL) {
                 message(sprintf("Failed to delete track %s", trackname))
                 return(invisible())
             }
-            # nothing removed, so nothing to record
-            if (!existed) {
+            # a FASTA genome has no tracks and a private root that is not written
+            if (!existed && .gdb.is_fasta_root(if (is.null(db)) get("GROOT", envir = .misha) else db)) {
                 return(invisible())
             }
             .gdb.rm_track(trackname, trackdir = dirname, db = db)

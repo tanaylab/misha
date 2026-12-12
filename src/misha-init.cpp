@@ -58,6 +58,8 @@ extern "C" {
     extern SEXP gseqread(SEXP, SEXP);
     extern SEXP C_gseq_onehot(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_gseq_onehot_strings(SEXP, SEXP, SEXP);
+    extern SEXP C_gseq_onehot_zero_spans(SEXP, SEXP, SEXP, SEXP);
+    extern SEXP C_gseq_mask_strings(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gseq_validate_index(SEXP, SEXP);
     extern SEXP gset_tracks_attrs(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gsmooth(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -212,6 +214,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"gseqread", (DL_FUNC)&gseqread, 2},
     {"C_gseq_onehot", (DL_FUNC)&C_gseq_onehot, 7},
     {"C_gseq_onehot_strings", (DL_FUNC)&C_gseq_onehot_strings, 3},
+    {"C_gseq_onehot_zero_spans", (DL_FUNC)&C_gseq_onehot_zero_spans, 4},
+    {"C_gseq_mask_strings", (DL_FUNC)&C_gseq_mask_strings, 4},
     {"gseq_validate_index", (DL_FUNC)&gseq_validate_index, 2},
     {"gset_tracks_attrs", (DL_FUNC)&gset_tracks_attrs, 4},
     {"gsmooth", (DL_FUNC)&gsmooth, 8},

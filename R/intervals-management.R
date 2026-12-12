@@ -305,8 +305,8 @@ gintervals.rm <- function(intervals.set = NULL, force = FALSE, db = NULL) {
                 message(sprintf("Failed to delete intervals set %s", intervals.set))
                 return(invisible())
             }
-            # nothing removed, so nothing to record
-            if (!existed) {
+            # a FASTA genome has no interval sets and a private root that is not written
+            if (!existed && .gdb.is_fasta_root(if (is.null(db)) get("GROOT", envir = .misha) else db)) {
                 return(invisible())
             }
             # Also remove companion .iattr file for small interval sets

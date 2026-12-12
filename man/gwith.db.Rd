@@ -21,8 +21,10 @@ evaluates \code{code}, and puts the session back: it opens the previous
 database again, so tracks and interval sets that \code{code} created or
 removed in it are listed as they are, and restores its working directory,
 loaded datasets and virtual tracks. This happens also when \code{code}
-fails. If \code{groot} is already the current database, \code{code} is
-evaluated and nothing changes.
+fails. A dataset that cannot be loaded again, or a working directory that
+no longer exists, is left out with a warning (the working directory is then
+the database's tracks directory). If \code{groot} is already the current
+database, \code{code} is evaluated and nothing changes.
 }
 \examples{
 \dontshow{

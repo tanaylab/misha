@@ -145,3 +145,100 @@ test_that("gwith.db puts back the working directory, the datasets and the virtua
     expect_equal(gdataset.ls(), datasets)
     expect_equal(gvtrack.ls(), "v")
 })
+
+test_that("gwith.db reopens the database when only a dataset or the working directory is gone, warning for that piece", {
+    a <- make_other_db()
+    b <- make_other_db()
+    ds1 <- make_other_db()
+    ds2 <- make_other_db()
+    gsetroot(a)
+    gdataset.load(ds1)
+    gdataset.load(ds2)
+    ws <- testthat::capture_warnings(gwith.db(b, {
+        unlink(ds1, recursive = TRUE)
+        gwith.db(a, gtrack.create("fresh", "", "1", iterator = 100))
+    }))
+    expect_length(ws, 1)
+    expect_match(ws, "Cannot load the dataset .* again")
+    expect_equal(.misha$GROOT, normalizePath(a))
+    expect_equal(gdataset.ls(), c(normalizePath(a), normalizePath(ds2)))
+    # the database was opened again: the track created in it is listed
+    expect_true("fresh" %in% gtrack.ls())
+
+    gdir.create("sub")
+    gdir.cd("sub")
+    ws <- testthat::capture_warnings(gwith.db(b, {
+        unlink(file.path(a, "tracks", "sub"), recursive = TRUE)
+        gwith.db(a, gtrack.create("fresh2", "", "1", iterator = 100))
+    }))
+    expect_length(ws, 1)
+    expect_match(ws, "Cannot go back to the directory .*sub")
+    expect_equal(.misha$GWD, file.path(normalizePath(a), "tracks"))
+    expect_true(all(c("fresh", "fresh2") %in% gtrack.ls()))
+    expect_equal(gdataset.ls(), c(normalizePath(a), normalizePath(ds2)))
+})
+
+test_that("gwith.db opens the database again only when its lists or a dataset's may have changed", {
+    skip_on_os("windows")
+    a <- make_other_db()
+    b <- make_other_db()
+    ds <- make_other_db()
+    gsetroot(ds)
+    gtrack.create("ds_t", "", "3", iterator = 100)
+    gsetroot(a)
+    gtrack.create("a_t", "", "2", iterator = 100)
+    gdataset.load(ds)
+    gvtrack.create("v", "a_t", "avg")
+    withr::defer(gvtrack.clear())
+    reopened <- 0
+    real_gsetroot <- gsetroot
+    testthat::local_mocked_bindings(gsetroot = function(groot = NULL, ...) {
+        if (identical(groot, normalizePath(a))) reopened <<- reopened + 1
+        real_gsetroot(groot, ...)
+    }, .package = "misha")
+    other_session <- function(expr) {
+        job <- parallel::mcparallel(withr::with_options(list(gmultitasking = FALSE), {
+            expr
+            TRUE
+        }))
+        expect_true(isTRUE(parallel::mccollect(job)[[1]]))
+    }
+    tracks <- gtrack.ls()
+
+    # nothing changed: the saved session is put back
+    gwith.db(b, gtrack.create("b_t", "", "4", iterator = 100))
+    expect_equal(reopened, 0)
+    expect_equal(gtrack.ls(), tracks)
+    expect_equal(gvtrack.ls(), "v")
+    expect_equal(gextract("v", gintervals("c1", 0, 100))$v, 2)
+
+    # another session creates a track in the database, then one in the dataset
+    gwith.db(b, other_session({
+        gsetroot(a)
+        gtrack.create("a_t2", "", "5", iterator = 100)
+    }))
+    expect_equal(reopened, 1)
+    expect_true("a_t2" %in% gtrack.ls())
+    gwith.db(b, other_session({
+        gsetroot(ds)
+        gtrack.create("ds_t2", "", "6", iterator = 100)
+    }))
+    expect_equal(reopened, 2)
+    expect_true("ds_t2" %in% gtrack.ls())
+    expect_equal(gvtrack.ls(), "v")
+
+    # a track copied in by hand with the cache marked dirty is found by the rescan
+    gwith.db(b, {
+        dir.create(file.path(a, "tracks", "copied.track"))
+        file.copy(list.files(file.path(a, "tracks", "a_t.track"), full.names = TRUE, all.files = TRUE, no.. = TRUE), file.path(a, "tracks", "copied.track"), recursive = TRUE)
+        writeLines("x", file.path(a, ".db.cache.dirty"))
+    })
+    expect_equal(reopened, 3)
+    expect_true("copied" %in% gtrack.ls())
+
+    # in a subdirectory, the lists are read from the directory itself
+    gdir.create("sub")
+    gdir.cd("sub")
+    gwith.db(b, 1)
+    expect_equal(reopened, 4)
+})
