@@ -360,6 +360,11 @@ test_that("invalid func errors with allowed-values message", {
         gtrack.create_dense(tmptrack, "bad", intervs, 1, binsize = 20, func = "bogus"),
         "Invalid 'func'"
     )
+    expect_error(
+        gtrack.create_dense(tmptrack, "bad", intervs, 1, binsize = 20, func = "bogus"),
+        "\"weighted.mean\", \"weighted.sum\"",
+        fixed = TRUE
+    )
 })
 
 test_that("NaN interval values are skipped regardless of func", {

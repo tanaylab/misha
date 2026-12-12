@@ -215,7 +215,7 @@ gtrack.import <- function(track = NULL, description = NULL, file = NULL, binsize
     if (!is.character(func) || length(func) != 1L || !(func %in% valid_funcs)) {
         stop(sprintf(
             "Invalid 'func': must be one of %s",
-            paste(sQuote(valid_funcs), collapse = ", ")
+            paste0("\"", valid_funcs, "\"", collapse = ", ")
         ), call. = FALSE)
     }
     if (func != "weighted.mean" && (is.null(binsize) || is.na(binsize) || binsize <= 0)) {
