@@ -652,3 +652,29 @@ test_that("chunked gsynth.sample writes to a FIFO", {
         }
     }
 })
+
+test_that("gsynth.sample stops on a failed write and leaves no .fai of an earlier file", {
+    skip_on_os("windows")
+    skip_if_not(file.exists("/dev/full"), "no /dev/full")
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    sc <- gintervals(c(1, 2), 0, 30000)
+    model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2))
+    dir <- withr::local_tempdir()
+    # writing through a link to /dev/full fails as on a full disk, after the output was opened
+    out <- file.path(dir, "out")
+    file.symlink("/dev/full", out)
+    for (format in c("fasta", "misha")) {
+        for (chunked in c(FALSE, TRUE)) {
+            writeLines("old\t1\t2\t3\t4", paste0(out, ".fai"))
+            args <- list(model, out, format, intervals = sc, seed = 60427)
+            if (chunked) {
+                args$max_chunk_size <- 10000
+            }
+            expect_error(quiet(do.call(gsynth.sample, args)), sprintf("^Failed to write %s: ", out))
+            # the .fai is of the earlier FASTA output; a misha output has none of its own
+            expect_identical(file.exists(paste0(out, ".fai")), format == "misha")
+        }
+    }
+    expect_error(quiet(gsynth.sample(model, "/dev/full", "fasta", intervals = sc, seed = 60427)), "^Failed to write /dev/full: No space left on device$")
+})
