@@ -300,7 +300,9 @@ gseq.extract <- function(intervals = NULL, pad = FALSE, mask = NULL) {
     # negative coordinate is 0
     mstart <- floor(pmax(as.numeric(mask$start), 0))
     mend <- floor(pmax(as.numeric(mask$end), 0))
-    lo <- ifelse(minus, end - len, start) # the genome positions [lo, hi) of each sequence
+    # the genome positions [lo, hi) of each sequence: it was read from its start rounded toward 0
+    # (down, or for a negative start padded with N, up)
+    lo <- trunc(as.numeric(start))
     hi <- lo + len
     out <- list()
     for (ch in intersect(unique(rchrom), unique(mchrom))) {
@@ -327,7 +329,7 @@ gseq.extract <- function(intervals = NULL, pad = FALSE, mask = NULL) {
         j <- sequence(n, first)
         a <- pmax(s[j], lo[r])
         b <- pmin(e[j], hi[r])
-        from <- ifelse(minus[r], end[r] - b, a - start[r])
+        from <- ifelse(minus[r], hi[r] - b, a - lo[r])
         out[[length(out) + 1]] <- data.frame(row = r, from = from + 1, to = from + (b - a))
     }
     if (!length(out)) {
