@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <errno.h>
@@ -106,7 +107,10 @@ void GenomeSeqFetch::set_seqdir(const std::string &dir) {
             }
             fclose(mf);
         }
-        load_fai(fa_path + ".fai");
+        struct stat fa_st;
+        if (stat(fa_path.c_str(), &fa_st))
+            TGLError<GenomeSeqFetch>(FASTA_READ_FAILED, "Failed to open %s: %s", fa_path.c_str(), strerror(errno));
+        load_fai(fa_path + ".fai", (int64_t)fa_st.st_size);
         if (m_bfile.open(fa_path.c_str(), "rb") < 0 || m_bfile.error())
             TGLError<GenomeSeqFetch>(FASTA_READ_FAILED, "Failed to open %s: %s", fa_path.c_str(), strerror(errno));
         return;
@@ -132,54 +136,152 @@ void GenomeSeqFetch::set_seqdir(const std::string &dir) {
     }
 }
 
-// A field of digits only, as gsetroot() (.gfasta_read_fai) requires
-static bool parse_fai_number(const std::string &s, int64_t &v)
+// A field of digits only of at most 2^63-1, as gsetroot() (.gfasta_read_fai) requires
+static bool parse_fai_number(const char *b, const char *e, int64_t &v)
 {
-    if (s.empty() || s.find_first_not_of("0123456789") != std::string::npos)
+    if (b == e)
         return false;
-    errno = 0;
-    v = strtoll(s.c_str(), nullptr, 10);
-    return errno == 0;
+    v = 0;
+    for (; b < e; ++b) {
+        if (*b < '0' || *b > '9')
+            return false;
+        const int d = *b - '0';
+        if (v > (INT64_MAX - d) / 10)
+            return false;
+        v = v * 10 + d;
+    }
+    return true;
 }
 
-// Reads the .fai as gsetroot() (.gfasta_read_fai) does: lines end at LF, CRLF or a lone CR (as R's
-// readLines), a line of only spaces and tabs is skipped, and the fields are split on tabs, the
-// name kept as it is. An index changed since gsetroot() into one it would refuse is an error.
-void GenomeSeqFetch::load_fai(const std::string &fai_path)
+// Whether [b, e) is a chromosome name as gsetroot() (.gfasta_read_fai) requires: not empty, UTF-8
+// text, no byte 0 to 32 (space and control characters) or 127
+static bool valid_fai_name(const unsigned char *b, const unsigned char *e)
+{
+    if (b == e)
+        return false;
+    while (b < e) {
+        const unsigned char c = *b;
+        if (c <= 0x20 || c == 0x7f)
+            return false;
+        if (c < 0x80) {
+            ++b;
+            continue;
+        }
+        int n;
+        uint32_t cp;
+        if (c >= 0xc2 && c <= 0xdf) {
+            n = 1;
+            cp = c & 0x1f;
+        } else if (c >= 0xe0 && c <= 0xef) {
+            n = 2;
+            cp = c & 0x0f;
+        } else if (c >= 0xf0 && c <= 0xf4) {
+            n = 3;
+            cp = c & 0x07;
+        } else
+            return false;
+        if (e - b <= n)
+            return false;
+        for (int i = 1; i <= n; ++i) {
+            if ((b[i] & 0xc0) != 0x80)
+                return false;
+            cp = (cp << 6) | (b[i] & 0x3f);
+        }
+        // overlong, surrogate or past U+10FFFF
+        if ((n == 2 && cp < 0x800) || (n == 3 && cp < 0x10000) || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))
+            return false;
+        b += n + 1;
+    }
+    return true;
+}
+
+// Reads the .fai as gsetroot() (.gfasta_read_fai) does, with the same checks: lines end at LF,
+// CRLF or a lone CR (as R's readLines), a line of only spaces and tabs is skipped, the fields are
+// split on tabs, and each record must pass the checks of gsetroot() against the FASTA of
+// fasta_size bytes. An index that gsetroot() would refuse is an error: the FASTA or the index
+// changed since gsetroot() checked them.
+void GenomeSeqFetch::load_fai(const std::string &fai_path, int64_t fasta_size)
 {
     FILE *f = fopen(fai_path.c_str(), "rb");
     if (!f)
         TGLError<GenomeSeqFetch>(FASTA_READ_FAILED, "Failed to open %s: %s", fai_path.c_str(), strerror(errno));
-    std::string line;
-    int c;
-    do {
-        line.clear();
-        while ((c = getc(f)) != EOF && c != '\n' && c != '\r')
-            line.push_back((char)c);
-        if (c == '\r') {
-            int next = getc(f);
-            if (next != '\n' && next != EOF)
-                ungetc(next, f);
-        }
-        if (line.find_first_not_of(" \t") == std::string::npos)
-            continue;
-        std::vector<std::string> cols;
-        size_t from = 0, tab;
-        while ((tab = line.find('\t', from)) != std::string::npos) {
-            cols.push_back(line.substr(from, tab - from));
-            from = tab + 1;
-        }
-        cols.push_back(line.substr(from));
-        FaiEntry e;
-        if (cols.size() != 5 || !parse_fai_number(cols[1], e.size) || !parse_fai_number(cols[2], e.offset) ||
-            !parse_fai_number(cols[3], e.line_bases) || !parse_fai_number(cols[4], e.line_bytes) ||
-            !m_fai.emplace(cols[0], e).second) {
-            fclose(f);
-            TGLError<GenomeSeqFetch>(FASTA_READ_FAILED, "The FASTA index of %s has changed since gsetroot() into one it refuses (chromosome %s); call gsetroot() again",
-                m_fasta_name.c_str(), cols[0].c_str());
-        }
-    } while (c != EOF);
+    std::string data;
+    char chunk[65536];
+    size_t got;
+    while ((got = fread(chunk, 1, sizeof(chunk), f)) > 0)
+        data.append(chunk, got);
+    const bool failed = ferror(f);
     fclose(f);
+    if (failed)
+        TGLError<GenomeSeqFetch>(FASTA_READ_FAILED, "Failed to read %s: %s", fai_path.c_str(), strerror(errno));
+
+    m_fai.reserve(std::count(data.begin(), data.end(), '\n') + 1);
+    const char *p = data.data(), *end = p + data.size();
+    while (p < end) {
+        const char *eol = p;
+        while (eol < end && *eol != '\n' && *eol != '\r')
+            ++eol;
+        const char *line = p;
+        p = eol;
+        if (p < end)
+            p += *p == '\r' && p + 1 < end && p[1] == '\n' ? 2 : 1;
+
+        const char *q = line;
+        while (q < eol && (*q == ' ' || *q == '\t'))
+            ++q;
+        if (q == eol)
+            continue;
+
+        const char *col[6];
+        int ncols = 0;
+        col[ncols++] = line;
+        for (q = line; q < eol && ncols < 6; ++q) {
+            if (*q == '\t')
+                col[ncols++] = q + 1;
+        }
+        // field i is [col[i], col[i + 1] - 1), the last one ends at the line end
+        auto field_end = [&](int i) { return i + 1 < ncols ? col[i + 1] - 1 : eol; };
+        const std::string name(line, field_end(0) - line);
+        const char *why = nullptr;
+        FaiEntry e;
+        if (ncols != 5)
+            why = "it does not have 5 tab-separated columns (name, length, offset, line bases, line bytes)";
+        else if (!valid_fai_name((const unsigned char *)line, (const unsigned char *)field_end(0)))
+            why = "the name is empty, not UTF-8 text, or has whitespace or a control character";
+        else if (!parse_fai_number(col[1], field_end(1), e.size) || !parse_fai_number(col[2], field_end(2), e.offset) ||
+                 !parse_fai_number(col[3], field_end(3), e.line_bases) || !parse_fai_number(col[4], field_end(4), e.line_bytes))
+            why = "the length, offset, line bases and line bytes must be non-negative integers of at most 2^63-1";
+        else if (e.size > 0 && (e.line_bases <= 0 || e.line_bytes < e.line_bases || e.line_bytes - e.line_bases > 2))
+            why = "a line needs at least one base and at most 2 line-end bytes";
+        // the record ends past the end of the FASTA (each term is checked against the file size
+        // first, so the sum cannot overflow)
+        else if (e.size > 0 && (e.offset > fasta_size || e.size > fasta_size ||
+                 e.offset + e.size + (e.line_bytes - e.line_bases) * ((e.size - 1) / e.line_bases) > fasta_size))
+            why = "the record runs past the end of the FASTA";
+        else if (!m_fai.emplace(name, e).second)
+            why = "the chromosome appears more than once";
+        if (why) {
+            // the name as text: a control character, or any byte past ASCII of a name that is
+            // not UTF-8, as \xNN
+            std::string probe = name;
+            for (char &c : probe) {
+                if ((unsigned char)c <= 0x20 || (unsigned char)c == 0x7f)
+                    c = 'x';
+            }
+            const bool utf8 = probe.empty() || valid_fai_name((const unsigned char *)probe.data(), (const unsigned char *)probe.data() + probe.size());
+            std::string shown;
+            for (unsigned char c : name) {
+                if (c < 0x20 || c == 0x7f || (c >= 0x80 && !utf8)) {
+                    char esc[5];
+                    snprintf(esc, sizeof(esc), "\\x%02x", c);
+                    shown += esc;
+                } else
+                    shown += (char)c;
+            }
+            TGLError<GenomeSeqFetch>(FASTA_READ_FAILED, "The FASTA index of %s refuses chromosome '%s': %s; if the FASTA or its index changed since gsetroot(), call gsetroot() again",
+                m_fasta_name.c_str(), shown.c_str(), why);
+        }
+    }
 }
 
 void GenomeSeqFetch::set_substitution(const SeqSubstitution &sub)

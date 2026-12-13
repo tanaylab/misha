@@ -113,22 +113,23 @@
 }
 
 # Reads and checks the FASTA index `fai` of the FASTA file `fasta`: 5 tab-separated columns (name,
-# length, offset, line bases, line bytes) of non-negative integers, unique names without
-# whitespace, and for each record with bases a line layout and an extent that fit in the file.
+# length, offset, line bases, line bytes) of non-negative integers of at most 2^63-1, unique
+# names of UTF-8 text without spaces or control characters (bytes 0 to 32 and 127), and for each
+# record with bases a line layout and an extent that fit in the file.
 # Lines end at LF, CRLF or a lone CR, and lines of only spaces and tabs are skipped; the sequence
 # reader (GenomeSeqFetch.cpp) reads the index the same way. Returns the names and the lengths.
 .gfasta_read_fai <- function(fai, fasta) {
     lines <- readLines(fai, warn = FALSE)
     # (strsplit drops an empty last field; the tab added keeps it, so a trailing tab is a 6th column)
-    rows <- strsplit(paste0(lines[nzchar(trimws(lines))], "\t"), "\t", fixed = TRUE)
+    rows <- strsplit(paste0(lines[!grepl("^[ \t]*$", lines, useBytes = TRUE)], "\t"), "\t", fixed = TRUE, useBytes = TRUE)
     if (!length(rows) || any(lengths(rows) != 5)) {
         stop(sprintf("%s is not a FASTA index (name, length, offset, line bases, line bytes)", fai), call. = FALSE)
     }
     m <- matrix(unlist(rows), ncol = 5, byrow = TRUE)
     name <- m[, 1]
-    bad <- which(!nzchar(name) | grepl("[[:space:]]", name))
+    bad <- which(!nzchar(name) | !validUTF8(name) | grepl("[\x01-\x20\x7f]", name, useBytes = TRUE))
     if (length(bad)) {
-        stop(sprintf("FASTA index %s: the chromosome name %s is empty or has whitespace", fai, encodeString(name[bad[1]], quote = "'")), call. = FALSE)
+        stop(sprintf("FASTA index %s: the chromosome name %s is empty, not UTF-8 text, or has whitespace or a control character", fai, encodeString(name[bad[1]], quote = "'")), call. = FALSE)
     }
     dup <- name[duplicated(name)]
     if (length(dup)) {
@@ -137,9 +138,15 @@
     fields <- c("length", "offset", "line bases", "line bytes")
     num <- matrix(NA_real_, nrow(m), 4)
     for (j in 1:4) {
-        bad <- which(!grepl("^[0-9]+$", m[, j + 1]))
+        # at most 2^63-1, as the sequence reader reads it
+        digits <- sub("^0+(?=[0-9])", "", m[, j + 1], perl = TRUE)
+        n <- nchar(digits)
+        high <- suppressWarnings(as.numeric(substr(digits, 1, n - 9)))
+        low <- suppressWarnings(as.numeric(substr(digits, n - 8, n)))
+        big <- n > 19 | (n == 19 & (high > 9223372036 | (high == 9223372036 & low > 854775807)))
+        bad <- which(!grepl("^[0-9]+$", m[, j + 1]) | big)
         if (length(bad)) {
-            stop(sprintf("FASTA index %s: the %s of chromosome %s is not a non-negative integer: '%s'", fai, fields[j], name[bad[1]], m[bad[1], j + 1]), call. = FALSE)
+            stop(sprintf("FASTA index %s: the %s of chromosome %s is not a non-negative integer of at most 2^63-1: '%s'", fai, fields[j], name[bad[1]], m[bad[1], j + 1]), call. = FALSE)
         }
         num[, j] <- as.numeric(m[, j + 1])
     }
