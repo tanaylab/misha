@@ -678,3 +678,34 @@ test_that("gsynth.sample stops on a failed write and leaves no .fai of an earlie
     }
     expect_error(quiet(gsynth.sample(model, "/dev/full", "fasta", intervals = sc, seed = 60427)), "^Failed to write /dev/full: No space left on device$")
 })
+
+test_that("gsynth.sample keeps a .fai it could not open, and the .fai of an output it could not open, in one chunk and in chunks", {
+    skip_on_os("windows")
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    sc <- gintervals(c(1, 2), 0, 30000)
+    model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2))
+    dir <- withr::local_tempdir()
+    for (chunked in c(FALSE, TRUE)) {
+        args <- list(model, NULL, "fasta", intervals = sc, seed = 60427)
+        if (chunked) {
+            args$max_chunk_size <- 10000
+        }
+        for (read_only in c("fai", "output")) {
+            out <- file.path(dir, paste0("out_", read_only, "_", chunked, ".fa"))
+            fai <- paste0(out, ".fai")
+            writeLines("old", out)
+            writeLines("old\t1\t2\t3\t4", fai)
+            ro <- if (read_only == "fai") fai else out
+            Sys.chmod(ro, "0444")
+            withr::defer(Sys.chmod(ro, "0644"))
+            skip_if(file.access(ro, 2) == 0, "read-only files are writable (root)")
+            fai_mode <- file.mode(fai)
+            args[[2]] <- out
+            msg <- if (read_only == "fai") "^Failed to open \\.fai file for writing: " else "^Failed to open output file: "
+            expect_error(quiet(do.call(gsynth.sample, args)), msg)
+            expect_identical(readLines(fai), "old\t1\t2\t3\t4")
+            expect_identical(file.mode(fai), fai_mode)
+        }
+    }
+})
