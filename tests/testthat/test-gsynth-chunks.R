@@ -748,7 +748,7 @@ test_that("gsynth.sample in one chunk stops with a failed write when the reader 
         }
         # R's own SIGPIPE handling is back: a write to a FIFO without a reader is its error
         fifo <- fifo_with_short_reader("fifo_r")
-        con <- file(fifo, "wb")
+        con <- file(fifo, "wb", raw = TRUE)
         r_msg <- tryCatch(
             {
                 for (i in 1:100) writeBin(raw(65536), con)
