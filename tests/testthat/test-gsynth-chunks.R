@@ -886,3 +886,52 @@ test_that("gsynth.sample, gsynth.random and gsynth.replace_kmer refuse an output
         expect_gt(file.size(out), 20000)
     }
 })
+
+test_that("the check of an output against the database files lists the sequence directory only when the output can be one of its files", {
+    skip_on_os("windows")
+    local_db_state()
+    dir <- withr::local_tempdir()
+    db <- file.path(dir, "db")
+    create_test_db(db)
+    for (i in 1:2) writeLines(strrep("A", 10000), file.path(db, "seq", sprintf("chr%d.seq", i)), sep = "")
+    gsetroot(db)
+    check <- function(out, format = "misha") misha:::.gsynth_check_not_db_file(out, format)
+    calls <- new.env()
+    trace("list.files", bquote(assign("n", .(calls)$n + 1, envir = .(calls))), where = baseenv(), print = FALSE)
+    withr::defer(untrace("list.files", where = baseenv()))
+    count <- function(expr) {
+        calls$n <- 0
+        expr
+        calls$n
+    }
+    msg <- "a file of the current database$"
+
+    # an existing output elsewhere, a link to one, and its .fai: nothing is listed
+    out <- file.path(dir, "o.fa")
+    writeLines("old", out)
+    writeLines("old", paste0(out, ".fai"))
+    file.symlink(out, file.path(dir, "l.fa"))
+    expect_identical(count(check(out, "fasta")), 0)
+    expect_identical(count(check(file.path(dir, "l.fa"), "fasta")), 0)
+    expect_identical(count(check(file.path(dir, "new.fa"), "fasta")), 0)
+    expect_identical(count(expect_error(check(file.path(db, "chrom_sizes.txt")), msg)), 0)
+
+    # an output in the sequence directory, a link into it and a hard link to one of its files
+    writeLines("old", file.path(db, "seq", "x.seq"))
+    expect_identical(count(expect_error(check(file.path(db, "seq", "x.seq")), msg)), 1)
+    expect_error(check(file.path(db, "seq", "chr1.seq")), msg)
+    file.symlink(file.path(db, "seq", "chr2.seq"), file.path(dir, "l.seq"))
+    expect_error(check(file.path(dir, "l.seq")), msg)
+    file.link(file.path(db, "seq", "chr1.seq"), file.path(dir, "h.seq"))
+    expect_error(check(file.path(dir, "h.seq")), msg)
+    writeLines("old", file.path(dir, "h2.seq"))
+    file.link(file.path(dir, "h2.seq"), file.path(dir, "h3.seq"))
+    expect_identical(count(check(file.path(dir, "h2.seq"))), 1)
+
+    # a sequence file that is a link to a file elsewhere with the same name
+    ext <- file.path(dir, "ext")
+    dir.create(ext)
+    file.rename(file.path(db, "seq", "chr2.seq"), file.path(ext, "chr2.seq"))
+    file.symlink(file.path(ext, "chr2.seq"), file.path(db, "seq", "chr2.seq"))
+    expect_error(check(file.path(ext, "chr2.seq")), msg)
+})
