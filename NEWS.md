@@ -26,7 +26,8 @@
 * `gwith.db()` on exit opens the previous database again, so its track and interval lists are those on disk, and warns about a dataset or working directory that is gone.
 * On a FASTA genome, sequence virtual tracks (kmer, pwm, masked and potts families) stop with the same error as `gseq.extract()` when the FASTA cannot be read, instead of returning 0 or NaN.
 * `gsetroot()` on a FASTA refuses chromosome names that are empty or contain whitespace, and reuses the private root of an unchanged FASTA instead of making a new one each call.
-* A blacklist line with a negative start is an error.
+* A blacklist line with a negative start, an end before its start or a coordinate that is not finite is an error.
+* `gsynth.sample()` stops with "Failed to write ..." when writing its FASTA output or `.fai` fails (a full disk, the file size limit), instead of returning with a truncated file and a full index, and removes the `.fai` of an earlier file at that path.
 
 # misha 5.22.1
 
