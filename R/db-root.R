@@ -83,10 +83,12 @@
     invisible()
 }
 
-# Removes the directory of the FASTA genome root `root`. Not unlink(force = TRUE): it changes the
-# mode of the files that the links in seq/ point to, the user's FASTA and .fai, to 0777.
+# Removes the directory of the FASTA genome root `root`, its directories made writable first. Not
+# unlink(force = TRUE): it changes the mode of the files that the links in seq/ point to, the
+# user's FASTA and .fai, to 0777; a directory that is a link is not changed either.
 .gfasta_unlink_root <- function(root) {
-    Sys.chmod(c(root, file.path(root, "tracks")), "0700", use_umask = FALSE)
+    dirs <- c(root, file.path(root, c("tracks", "seq")))
+    Sys.chmod(dirs[!nzchar(Sys.readlink(dirs))], "0700", use_umask = FALSE)
     unlink(root, recursive = TRUE)
 }
 
