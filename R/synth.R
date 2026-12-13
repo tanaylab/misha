@@ -277,9 +277,20 @@
         return(invisible())
     }
     groot <- get("GROOT", envir = .misha)
-    db_files <- c(file.path(groot, "chrom_sizes.txt"), list.files(file.path(groot, "seq"), recursive = TRUE, full.names = TRUE, all.files = TRUE))
+    seq_dir <- file.path(groot, "seq")
+    path <- path[!is.na(out_ids)]
+    out_ids <- out_ids[!is.na(out_ids)]
+    targets <- normalizePath(path, mustWork = FALSE)
+    # Outside the sequence directory an output can only be chrom_sizes.txt, the FASTA or index of a
+    # FASTA genome, or the target of a sequence file that is a link of the same name. Every file
+    # of the sequence directory is compared only for an output in it or with other hard links.
+    db_files <- c(file.path(groot, "chrom_sizes.txt"), file.path(seq_dir, unique(c("genome.fa", "genome.fa.fai", basename(path), basename(targets)))))
+    in_seq <- startsWith(targets, paste0(normalizePath(seq_dir, mustWork = FALSE), "/"))
+    if (any(in_seq) || any(.Call("C_gfile_nlinks", path, PACKAGE = "misha") > 1, na.rm = TRUE)) {
+        db_files <- c(file.path(groot, "chrom_sizes.txt"), list.files(seq_dir, recursive = TRUE, full.names = TRUE, all.files = TRUE))
+    }
     hit <- match(out_ids, .Call("C_gfile_ids", db_files, PACKAGE = "misha"))
-    hit <- hit[!is.na(out_ids) & !is.na(hit)]
+    hit <- hit[!is.na(hit)]
     if (length(hit)) {
         db_file <- db_files[hit[1]]
         if (nzchar(Sys.readlink(db_file))) {
