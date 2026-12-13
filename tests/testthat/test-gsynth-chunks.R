@@ -818,3 +818,71 @@ test_that("gsynth.sample and gsynth.random in one chunk leave no .fai of an earl
     expect_false(is.null(out))
     expect_identical(out[[1]], c("Command interrupted!", "FALSE", "Command interrupted!", "FALSE"))
 })
+
+test_that("gsynth.sample, gsynth.random and gsynth.replace_kmer refuse an output that is a file of the database", {
+    skip_on_os("windows")
+    local_db_state()
+    dir <- withr::local_tempdir()
+    db <- file.path(dir, "db")
+    create_test_db(db)
+    set.seed(60427)
+    seqs <- vapply(1:2, function(i) paste(sample(c("A", "C", "G", "T"), 10000, replace = TRUE), collapse = ""), character(1))
+    for (i in 1:2) writeLines(seqs[i], file.path(db, "seq", sprintf("chr%d.seq", i)), sep = "")
+    fa <- file.path(dir, "g.fa")
+    writeLines(c(">chr1", seqs[1], ">chr2", seqs[2]), fa)
+    writeLines(c("chr1\t10000\t6\t10000\t10001", "chr2\t10000\t10013\t10000\t10001"), paste0(fa, ".fai"))
+    iv <- gintervals(c("chr1", "chr2"), 0, 10000)
+    md5 <- function(files) unname(tools::md5sum(files))
+    run <- function(fn, out, format) {
+        quiet(switch(fn,
+            one = gsynth.sample(model, out, format, intervals = iv, seed = 60427),
+            chunked = gsynth.sample(model, out, format, intervals = iv, seed = 60427, max_chunk_size = 5000, num_cores = 1),
+            random = gsynth.random(iv, out, format, seed = 60427),
+            replace = gsynth.replace_kmer("CG", "GC", out, format, intervals = iv)
+        ))
+    }
+    check <- function(outs, files) {
+        before <- md5(files)
+        for (out in outs) {
+            for (fn in c("one", "chunked", "random", "replace")) {
+                for (format in c("fasta", "misha")) {
+                    expect_error(run(fn, out, format), "a file of the current database$")
+                    expect_identical(md5(files), before)
+                }
+            }
+        }
+    }
+
+    gsetroot(db)
+    model <- quiet(gsynth.train(list(expr = "1", breaks = c(0, 2)), k = 2, iterator = 200))
+    db_files <- file.path(db, c("chrom_sizes.txt", "seq/chr1.seq", "seq/chr2.seq"))
+    db_md5 <- md5(db_files)
+    file.symlink(file.path(db, "seq", "chr1.seq"), file.path(dir, "link.seq"))
+    file.link(file.path(db, "chrom_sizes.txt"), file.path(dir, "hard.txt"))
+    withr::with_dir(db, check(c("seq/chr1.seq", "./seq/../chrom_sizes.txt"), db_files))
+    check(c(db_files[2], file.path(dir, "link.seq"), file.path(dir, "hard.txt")), db_files)
+    # an output whose .fai is a file of the database is refused as a FASTA, written as misha
+    file.symlink(file.path(db, "seq", "chr2.seq"), file.path(dir, "o.seq.fai"))
+    expect_error(run("one", file.path(dir, "o.seq"), "fasta"), "a file of the current database$")
+    run("one", file.path(dir, "o.seq"), "misha")
+    expect_identical(file.size(file.path(dir, "o.seq")), 20000)
+    expect_identical(md5(db_files), db_md5)
+
+    gsetroot(fa)
+    fa_files <- c(fa, paste0(fa, ".fai"))
+    fa_md5 <- md5(fa_files)
+    file.symlink(fa, file.path(dir, "link.fa"))
+    file.symlink(paste0(fa, ".fai"), file.path(dir, "o.fa.fai"))
+    check(c(fa, file.path(dir, "link.fa")), fa_files)
+    for (fn in c("one", "chunked", "random", "replace")) {
+        expect_error(run(fn, file.path(dir, "o.fa"), "fasta"), "a file of the current database$")
+    }
+    expect_identical(md5(fa_files), fa_md5)
+    expect_false(file.exists(file.path(dir, "o.fa")))
+    # an output elsewhere is written
+    for (fn in c("one", "chunked", "random", "replace")) {
+        out <- file.path(dir, paste0("new_", fn, ".fa"))
+        run(fn, out, "fasta")
+        expect_gt(file.size(out), 20000)
+    }
+})
