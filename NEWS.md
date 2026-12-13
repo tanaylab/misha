@@ -30,6 +30,7 @@
 * `gsynth.sample()` stops with "Failed to write ..." when writing its FASTA output or `.fai` fails (a full disk, the file size limit), instead of returning with a truncated file and a full index, and removes the `.fai` of an earlier file at that path. A pipe or FIFO whose reader goes away gives the same error in `gsynth.sample()` and `gsynth.random()`, instead of R's "ignoring SIGPIPE signal" error with leaked file descriptors.
 * **Behavior fix:** sequence virtual tracks (kmer, masked, pwm, edit distance, potts) on a per-chromosome database with a missing `.seq` file no longer crash R. Every row of that chromosome gives 0 for kmer counts and fractions and NaN for the others, instead of values read from another chromosome's sequence.
 * `gsynth.sample()` and `gsynth.random()` writing FASTA in one chunk no longer leave the `.fai` of an earlier file next to a partly written output when they stop after opening it.
+* **Behavior fix:** `gsynth.sample()`, `gsynth.random()` and `gsynth.replace_kmer()` refuse an output path that is a file of the current database (one of its sequence files, the FASTA of a FASTA genome or its `.fai`, or `chrom_sizes.txt`), also through a link or another spelling of the path, instead of emptying it.
 
 # misha 5.22.1
 
