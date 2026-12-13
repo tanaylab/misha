@@ -6,6 +6,7 @@
  */
 
 #include <algorithm>
+#include <cerrno>
 #include <climits>
 #include <tuple>
 #include <cstdint>
@@ -13,6 +14,8 @@
 #include <fstream>
 #include <memory>
 #include <vector>
+
+#include <unistd.h>
 
 #include <R_ext/Random.h>
 
@@ -76,6 +79,17 @@ static void write_fasta(ofstream& ofs, const string& chrom_name,
 static inline void write_fasta(ofstream& ofs, const string& chrom_name,
                                 const vector<char>& seq, int line_width = 60) {
     write_fasta(ofs, chrom_name, seq, line_width, 0, nullptr);
+}
+
+/**
+ * Helper: Stops with the error of a failed write of written_path (the FASTA output or its .fai;
+ * err: errno of the failure, 0 if unknown), after removing the .fai next to the FASTA output,
+ * which does not describe the output that was written.
+ */
+static void fasta_write_failed(const char* output_path, const string& written_path, int err) {
+    unlink((string(output_path) + ".fai").c_str());
+    verror("Failed to write %s: %s", written_path.c_str(),
+           err ? strerror(err) : "an earlier write failed");
 }
 
 /**
@@ -489,8 +503,12 @@ SEXP C_gsynth_sample(SEXP _cdf_list, SEXP _breaks, SEXP _bin_indices,
                         }
                         long long header_offset = static_cast<long long>(fasta_ofs.tellp());
                         FaiEntry entry;
+                        errno = 0;
                         write_fasta(fasta_ofs, header, synth_seq, 60,
                                     header_offset, &entry);
+                        if (!fasta_ofs) {
+                            fasta_write_failed(output_path, output_path, errno);
+                        }
                         fai_entries.push_back(entry);
                     } else {
                         // .seq binary
@@ -508,7 +526,11 @@ SEXP C_gsynth_sample(SEXP _cdf_list, SEXP _breaks, SEXP _bin_indices,
 
         // Close output files
         if (output_format == 1) {
+            errno = 0;
             fasta_ofs.close();
+            if (!fasta_ofs) {
+                fasta_write_failed(output_path, output_path, errno);
+            }
             // Write .fai alongside the FASTA so the output is a drop-in replacement
             // for samtools-indexed references. Matches the format produced by
             // `samtools faidx`: <name>\t<length>\t<offset>\t<linebases>\t<linewidth>.
@@ -521,7 +543,11 @@ SEXP C_gsynth_sample(SEXP _cdf_list, SEXP _breaks, SEXP _bin_indices,
                 fprintf(ffai, "%s\t%lld\t%lld\t%d\t%d\n",
                         e.name.c_str(), e.length, e.offset, e.linebases, e.linewidth);
             }
-            fclose(ffai);
+            bool fai_failed = ferror(ffai);
+            int fai_errno = errno;
+            if (fclose(ffai) || fai_failed) {
+                fasta_write_failed(output_path, fai_path, fai_failed ? fai_errno : errno);
+            }
         } else if (output_format == 0) {
             seq_bfile.close();
         }
