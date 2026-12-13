@@ -1869,7 +1869,7 @@ gdb.install_intervals <- function(groot,
 # A BED file (gzip allowed) as chrom, start, end and, with a fourth column, type. Empty lines,
 # "#" comments, track and browser lines and a header line (a first line whose start and end are not
 # numbers, followed by a line whose are) are skipped; any other line whose start or end is not a
-# number, or whose start is negative, is an error.
+# finite number, whose start is negative, or whose end is before its start, is an error.
 .parse_blacklist_bed <- function(file) {
     # (gzfile reads an uncompressed file as it is)
     con <- gzfile(file, "rt")
@@ -1891,7 +1891,7 @@ gdb.install_intervals <- function(groot,
         start <- start[-1]
         end <- end[-1]
     }
-    bad <- is.na(start) | is.na(end) | start < 0
+    bad <- !is.finite(start) | !is.finite(end) | start < 0 | end < start
     if (any(bad)) {
         stop(sprintf(
             "Line %d of the blacklist %s is not a BED line (chrom, start, end separated by tabs): %s",
