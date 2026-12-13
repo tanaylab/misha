@@ -91,16 +91,22 @@ the C++ hot path).}
 \item{allow_parallel}{Whether several chunks (see \code{max_chunk_size})
 are sampled in parallel processes. When \code{FALSE} they are sampled
 one after the other in this process. The sequences are the same
-either way. The processes share \code{num_cores}: each extracts its
-chunks with \code{gmax.processes} set to \code{num_cores} divided by
-the number of processes (at most \code{gmax.processes}), and with
+either way. Parallel processes share \code{num_cores}: each extracts
+its chunks with \code{gmax.processes} set to \code{num_cores} divided
+by the number of processes (at most \code{gmax.processes}), and with
 multitasking off when that is 1. With
-\code{options(gmultitasking = FALSE)} the chunks are always sampled
-one after the other in this process.}
+\code{options(gmultitasking = FALSE)}, \code{num_cores = 1} or one
+chunk, the chunks are also sampled one after the other in this
+process. Chunks sampled in this process are extracted with the
+session's \code{gmax.processes} and \code{gmultitasking}, whatever
+\code{num_cores} is.}
 
-\item{num_cores}{The most processes that sample chunks at once (and the
-most chunks sampled at once). Defaults to
-\code{getOption("gmax.processes")}. It does not change the sequences.}
+\item{num_cores}{The most parallel processes that sample chunks at once
+(and the most chunks sampled at once). Defaults to
+\code{getOption("gmax.processes")}. With 1, the chunks are sampled in
+this process (see \code{allow_parallel}), so their extraction can run
+more processes than \code{num_cores}. It does not change the
+sequences.}
 
 \item{max_chunk_size}{The most bases a chunk holds. The intervals, in
 genome order, are cut into chunks of consecutive whole rows of at most

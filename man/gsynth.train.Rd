@@ -81,15 +81,21 @@ pass \code{prior = NULL, pseudocount = 4}.}
 \item{allow_parallel}{Whether several chunks (see \code{max_chunk_size})
 are trained in parallel processes. When \code{FALSE} they are trained
 one after the other in this process. The model is the same either way.
-The processes share \code{num_cores}: each extracts its chunks with
-\code{gmax.processes} set to \code{num_cores} divided by the number of
-processes (at most \code{gmax.processes}), and with multitasking off
-when that is 1. With \code{options(gmultitasking = FALSE)} the chunks
-are always trained one after the other in this process.}
+Parallel processes share \code{num_cores}: each extracts its chunks
+with \code{gmax.processes} set to \code{num_cores} divided by the
+number of processes (at most \code{gmax.processes}), and with
+multitasking off when that is 1. With
+\code{options(gmultitasking = FALSE)}, \code{num_cores = 1} or one
+chunk, the chunks are also trained one after the other in this process.
+Chunks trained in this process are extracted with the session's
+\code{gmax.processes} and \code{gmultitasking}, whatever
+\code{num_cores} is.}
 
-\item{num_cores}{The most processes that train chunks at once (and the
-most chunks trained at once). Defaults to
-\code{getOption("gmax.processes")}.}
+\item{num_cores}{The most parallel processes that train chunks at once
+(and the most chunks trained at once). Defaults to
+\code{getOption("gmax.processes")}. With 1, the chunks are trained in
+this process (see \code{allow_parallel}), so their extraction can run
+more processes than \code{num_cores}.}
 
 \item{max_chunk_size}{The most bases a chunk holds. The intervals (after
 overlapping ones are unified) are cut, in order, into chunks of
