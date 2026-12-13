@@ -120,6 +120,20 @@ struct SigpipeIgnored {
     }
 };
 
+/**
+ * Removes the .fai next to output_path (if set) when it goes: set while the FASTA output is open
+ * and its own .fai not yet written, so that a call that stops for any reason leaves no .fai of an
+ * earlier file next to it.
+ */
+struct StaleFaiRemover {
+    const char* output_path = nullptr;
+    ~StaleFaiRemover() {
+        if (output_path) {
+            unlink((string(output_path) + ".fai").c_str());
+        }
+    }
+};
+
 static void write_seq(BufferedFile& bfile, const vector<char>& seq) {
     bfile.write(&seq[0], seq.size());
 }
@@ -329,12 +343,14 @@ SEXP C_gsynth_sample(SEXP _cdf_list, SEXP _breaks, SEXP _bin_indices,
         ofstream fasta_ofs;
         BufferedFile seq_bfile;
         vector<FaiEntry> fai_entries;  // collected during FASTA write, flushed after
+        StaleFaiRemover stale_fai;
         if (output_format == 1) {
             // FASTA
             fasta_ofs.open(output_path);
             if (!fasta_ofs) {
                 verror("Failed to open output file: %s", output_path);
             }
+            stale_fai.output_path = output_path;
         } else if (output_format == 0) {
             // .seq binary
             seq_bfile.open(output_path, "wb");
@@ -564,6 +580,8 @@ SEXP C_gsynth_sample(SEXP _cdf_list, SEXP _breaks, SEXP _bin_indices,
             string fai_path = string(output_path) + ".fai";
             FILE* ffai = fopen(fai_path.c_str(), "w");
             if (!ffai) {
+                // a .fai that cannot be opened for writing is left as it is
+                stale_fai.output_path = nullptr;
                 verror("Failed to open .fai file for writing: %s", fai_path.c_str());
             }
             for (const auto& e : fai_entries) {
@@ -575,6 +593,7 @@ SEXP C_gsynth_sample(SEXP _cdf_list, SEXP _breaks, SEXP _bin_indices,
             if (fclose(ffai) || fai_failed) {
                 fasta_write_failed(output_path, fai_path, fai_failed ? fai_errno : errno);
             }
+            stale_fai.output_path = nullptr;
         } else if (output_format == 0) {
             seq_bfile.close();
         }
