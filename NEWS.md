@@ -28,6 +28,8 @@
 * `gsetroot()` on a FASTA refuses chromosome names that are empty or contain whitespace, and reuses the private root of an unchanged FASTA instead of making a new one each call.
 * A blacklist line with a negative start, an end before its start or a coordinate that is not finite is an error.
 * `gsynth.sample()` stops with "Failed to write ..." when writing its FASTA output or `.fai` fails (a full disk, the file size limit), instead of returning with a truncated file and a full index, and removes the `.fai` of an earlier file at that path. A pipe or FIFO whose reader goes away gives the same error in `gsynth.sample()` and `gsynth.random()`, instead of R's "ignoring SIGPIPE signal" error with leaked file descriptors.
+* **Behavior fix:** sequence virtual tracks (kmer, masked, pwm, edit distance, potts) on a per-chromosome database with a missing `.seq` file no longer crash R. Every row of that chromosome gives 0 for kmer counts and fractions and NaN for the others, instead of values read from another chromosome's sequence.
+* `gsynth.sample()` and `gsynth.random()` writing FASTA in one chunk no longer leave the `.fai` of an earlier file next to a partly written output when they stop after opening it.
 
 # misha 5.22.1
 
