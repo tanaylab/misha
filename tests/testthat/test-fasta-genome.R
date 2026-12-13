@@ -814,3 +814,24 @@ test_that("a FASTA index that starts with a UTF-8 byte-order mark keeps it in th
     expect_equal(.misha$GROOT, root)
     expect_equal(as.character(gintervals.all()$chrom), chroms)
 })
+
+test_that("a superseded root of a FASTA whose seq/ is read-only is removed and the FASTA is left as it was", {
+    skip_on_os("windows")
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- write_fasta_with_index(file.path(dir, "g.fa"), list(chrA = "ACGTACGTAC"))
+    fai <- paste0(fa, ".fai")
+    Sys.chmod(c(fa, fai), "0640", use_umask = FALSE)
+    before <- file.info(fa, extra_cols = FALSE)[, c("mode", "mtime", "ctime")]
+    gsetroot(fa)
+    old <- .misha$GROOT
+    Sys.chmod(file.path(old, "seq"), "0500", use_umask = FALSE)
+    Sys.setFileTime(fai, Sys.time() + 10)
+    gsetroot(fa)
+    expect_false(identical(.misha$GROOT, old))
+    expect_false(dir.exists(old))
+    expect_equal(fasta_roots_of(fa), .misha$GROOT)
+    expect_equal(file.info(fa, extra_cols = FALSE)[, c("mode", "mtime", "ctime")], before)
+    expect_equal(file.mode(fai), as.octmode("640"))
+    expect_equal(gseq.extract(gintervals("chrA", 0, 5)), "ACGTA")
+})
