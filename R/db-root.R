@@ -49,6 +49,16 @@
     )
 }
 
+# Whether the error `e` is a time limit (setTimeLimit()) that was reached, also when a function on
+# the way added to its message
+.gtime_limit_reached <- function(e) {
+    limits <- gettext(c(
+        "reached elapsed time limit", "reached CPU time limit",
+        "reached session elapsed time limit", "reached session CPU time limit"
+    ), domain = "R")
+    any(vapply(limits, grepl, logical(1), conditionMessage(e), fixed = TRUE))
+}
+
 # The roots of the FASTA genomes this session opened (gsetroot() on a FASTA file), removed when
 # the session ends. Each holds the FASTA and the .fai it was made from (`files`), their sizes,
 # times and inodes then (`stamp`), the process that made it (`pid`), and how many saved sessions
@@ -73,10 +83,12 @@
     invisible()
 }
 
-# Removes the directory of the FASTA genome root `root`. Not unlink(force = TRUE): it changes the
-# mode of the files that the links in seq/ point to, the user's FASTA and .fai, to 0777.
+# Removes the directory of the FASTA genome root `root`, its directories made writable first. Not
+# unlink(force = TRUE): it changes the mode of the files that the links in seq/ point to, the
+# user's FASTA and .fai, to 0777; a directory that is a link is not changed either.
 .gfasta_unlink_root <- function(root) {
-    Sys.chmod(c(root, file.path(root, "tracks")), "0700", use_umask = FALSE)
+    dirs <- c(root, file.path(root, c("tracks", "seq")))
+    Sys.chmod(dirs[!nzchar(Sys.readlink(dirs))], "0700", use_umask = FALSE)
     unlink(root, recursive = TRUE)
 }
 
@@ -95,21 +107,31 @@
 # .fai `files`
 .gfasta_root_complete <- function(root, files) {
     seq <- file.path(root, "seq")
-    marker <- tryCatch(readLines(file.path(seq, "fasta_genome"), n = 1, warn = FALSE), error = function(e) character(0), warning = function(w) character(0))
+    marker <- tryCatch(readLines(file.path(seq, "fasta_genome"), n = 1, warn = FALSE), error = function(e) {
+        if (.gtime_limit_reached(e)) stop(e)
+        character(0)
+    }, warning = function(w) character(0))
     linked <- normalizePath(file.path(seq, c("genome.fa", "genome.fa.fai")), mustWork = FALSE)
     dir.exists(file.path(root, "tracks")) && file.exists(file.path(root, "chrom_sizes.txt")) &&
         identical(marker, files[1]) && identical(linked, files)
 }
 
-# Reads chrom_sizes.txt as gsetroot() does: a data frame of chrom (character) and size
-.gdb.read_chrom_sizes <- function(path) {
-    read.csv(
+# Reads chrom_sizes.txt as gsetroot() does: a data frame of chrom (character) and size. With
+# `bom`, a UTF-8 byte-order mark at the start of the file stays in the first name, as in the FASTA
+# index of a FASTA genome (read.csv drops it in a UTF-8 locale).
+.gdb.read_chrom_sizes <- function(path, bom = FALSE) {
+    sizes <- read.csv(
         path,
         sep = "\t",
         header = FALSE,
         col.names = c("chrom", "size"),
         colClasses = c("character", "numeric")
     )
+    mark <- as.raw(c(0xef, 0xbb, 0xbf))
+    if (bom && nrow(sizes) && identical(readBin(path, "raw", 3), mark) && !identical(utils::head(charToRaw(sizes$chrom[1]), 3), mark)) {
+        sizes$chrom[1] <- paste0(rawToChar(mark), sizes$chrom[1])
+    }
+    sizes
 }
 
 # Reads and checks the FASTA index `fai` of the FASTA file `fasta`: 5 tab-separated columns (name,
@@ -117,9 +139,21 @@
 # names of UTF-8 text without spaces or control characters (bytes 0 to 32 and 127), and for each
 # record with bases a line layout and an extent that fit in the file.
 # Lines end at LF, CRLF or a lone CR, and lines of only spaces and tabs are skipped; the sequence
-# reader (GenomeSeqFetch.cpp) reads the index the same way. Returns the names and the lengths.
+# reader (GenomeSeqFetch.cpp) reads the index the same way, as bytes: a NUL byte is refused, and a
+# UTF-8 byte-order mark at the start is part of the first name. Returns the names and the lengths.
 .gfasta_read_fai <- function(fai, fasta) {
-    lines <- readLines(fai, warn = FALSE)
+    data <- readBin(fai, "raw", file.size(fai))
+    nul <- which(data == as.raw(0))
+    if (length(nul)) {
+        stop(sprintf("FASTA index %s has a NUL byte (byte %.0f), which a FASTA index cannot hold", fai, nul[1]), call. = FALSE)
+    }
+    cr <- which(data == as.raw(13))
+    crlf <- cr[cr < length(data) & data[cr + 1] == as.raw(10)]
+    if (length(crlf)) {
+        data <- data[-crlf]
+    }
+    data[data == as.raw(13)] <- as.raw(10)
+    lines <- strsplit(rawToChar(data), "\n", fixed = TRUE, useBytes = TRUE)[[1]]
     # (strsplit drops an empty last field; the tab added keeps it, so a trailing tab is a 6th column)
     rows <- strsplit(paste0(lines[!grepl("^[ \t]*$", lines, useBytes = TRUE)], "\t"), "\t", fixed = TRUE, useBytes = TRUE)
     if (!length(rows) || any(lengths(rows) != 5)) {
@@ -209,8 +243,18 @@
         holder <- get(r, envir = .gfasta_roots)
         if (is.null(root) && identical(holder$files, files) && identical(holder$stamp, stamp)) {
             # a root that a cleaner of tempdir() emptied in part, or that fails to open, is
-            # replaced by a new one
-            if (.gfasta_root_complete(r, files) && !inherits(try(gsetroot(r), silent = TRUE), "try-error")) {
+            # replaced by a new one; a time limit or an interrupt is raised and keeps the root
+            opened <- .gfasta_root_complete(r, files) && tryCatch(
+                {
+                    gsetroot(r)
+                    TRUE
+                },
+                error = function(e) {
+                    if (.gtime_limit_reached(e)) stop(e)
+                    FALSE
+                }
+            )
+            if (opened) {
                 root <- r
             } else if (holder$pins == 0 || !identical(holder$pid, Sys.getpid())) {
                 .gfasta_remove_root(r)
@@ -238,7 +282,10 @@
     sizes <- tempfile("chrom_sizes")
     on.exit(unlink(sizes), add = TRUE)
     writeLines(sprintf("%s\t%.0f", contigs$name, contigs$length), sizes)
-    back <- tryCatch(suppressWarnings(.gdb.read_chrom_sizes(sizes)$chrom), error = function(e) character(0))
+    back <- tryCatch(suppressWarnings(.gdb.read_chrom_sizes(sizes, bom = TRUE)$chrom), error = function(e) {
+        if (.gtime_limit_reached(e)) stop(e)
+        character(0)
+    })
     length(back) <- nrow(contigs)
     bad <- which(is.na(back) | back != contigs$name)
     if (length(bad)) {
@@ -355,7 +402,7 @@ gsetroot <- function(groot = NULL, dir = NULL, rescan = FALSE) {
     }
 
     chromsizes <- tryCatch(
-        .gdb.read_chrom_sizes(chrom_sizes_path),
+        .gdb.read_chrom_sizes(chrom_sizes_path, bom = .gdb.is_fasta_root(groot)),
         error = function(e) {
             stop(sprintf("Failed to read chrom_sizes.txt from '%s': %s", groot, e$message), call. = FALSE)
         }
@@ -673,15 +720,7 @@ gwith.db <- function(groot, code) {
         saved <<- NULL
         .gfasta_pin(snapshot$GROOT, -1)
         # a time limit (setTimeLimit()) reached while the session is opened again is raised, not
-        # warned about, also when a function on the way added to its message; an interrupt is not
-        # an error, so it is raised anyway
-        time_limit <- function(e) {
-            limits <- gettext(c(
-                "reached elapsed time limit", "reached CPU time limit",
-                "reached session elapsed time limit", "reached session CPU time limit"
-            ), domain = "R")
-            any(vapply(limits, grepl, logical(1), conditionMessage(e), fixed = TRUE))
-        }
+        # warned about; an interrupt is not an error, so it is raised anyway
         put_back <- function() {
             rm(list = ls(.misha, all.names = TRUE), envir = .misha)
             list2env(snapshot, envir = .misha)
@@ -694,7 +733,7 @@ gwith.db <- function(groot, code) {
                 TRUE
             },
             error = function(e) {
-                if (time_limit(e)) {
+                if (.gtime_limit_reached(e)) {
                     put_back()
                     stop(e)
                 }
@@ -707,14 +746,14 @@ gwith.db <- function(groot, code) {
         }
         for (ds in snapshot$GDATASETS) {
             tryCatch(gdataset.load(ds, force = TRUE), error = function(e) {
-                if (time_limit(e)) stop(e)
+                if (.gtime_limit_reached(e)) stop(e)
                 warning(sprintf("Cannot load the dataset %s again (%s); it is not loaded", ds, conditionMessage(e)), call. = FALSE)
             })
         }
         tracks_dir <- file.path(snapshot$GROOT, "tracks")
         if (!is.null(snapshot$GWD) && normalizePath(snapshot$GWD, mustWork = FALSE) != normalizePath(tracks_dir, mustWork = FALSE)) {
             tryCatch(.gdir.cd(snapshot$GWD, FALSE), error = function(e) {
-                if (time_limit(e)) stop(e)
+                if (.gtime_limit_reached(e)) stop(e)
                 warning(sprintf("Cannot go back to the directory %s (%s); the working directory is %s", snapshot$GWD, conditionMessage(e), get("GWD", envir = .misha)), call. = FALSE)
             })
         }

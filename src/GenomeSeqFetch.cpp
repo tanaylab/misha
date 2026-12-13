@@ -195,9 +195,10 @@ static bool valid_fai_name(const unsigned char *b, const unsigned char *e)
     return true;
 }
 
-// Reads the .fai as gsetroot() (.gfasta_read_fai) does, with the same checks: lines end at LF,
-// CRLF or a lone CR (as R's readLines), a line of only spaces and tabs is skipped, the fields are
-// split on tabs, and each record must pass the checks of gsetroot() against the FASTA of
+// Reads the .fai as gsetroot() (.gfasta_read_fai) does, as bytes, with the same checks: lines end
+// at LF, CRLF or a lone CR, a line of only spaces and tabs is skipped, the fields are split on
+// tabs (a NUL byte fails the checks, and a UTF-8 byte-order mark at the start is part of the
+// first name), and each record must pass the checks of gsetroot() against the FASTA of
 // fasta_size bytes. An index that gsetroot() would refuse is an error: the FASTA or the index
 // changed since gsetroot() checked them.
 void GenomeSeqFetch::load_fai(const std::string &fai_path, int64_t fasta_size)

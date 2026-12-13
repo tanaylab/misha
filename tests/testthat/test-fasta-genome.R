@@ -711,7 +711,12 @@ test_that("gsetroot and the sequence reader refuse the same FASTA indexes", {
         empty = line(raw(0)),
         latin1 = line(as.raw(c(0x63, 0xe9))),
         past_end = line(charToRaw("chrA"), "\t10\t60\t10\t11\n"),
-        dup = c(charToRaw("chrB\t10\t6\t10\t11\n"), charToRaw("chrB\t4\t23\t4\t5\n"))
+        dup = c(charToRaw("chrB\t10\t6\t10\t11\n"), charToRaw("chrB\t4\t23\t4\t5\n")),
+        # NUL bytes, as a crash or a full disk can leave them
+        nul_padding = c(good, as.raw(c(0, 0, 0, 0))),
+        nul_line = c(charToRaw("chrA\t10\t6\t10\t11\n"), as.raw(c(0, 0)), charToRaw("\nchrB\t4\t23\t4\t5\n")),
+        nul_in_field = c(charToRaw("chrA\t10\t6\t10\t11"), as.raw(0), charToRaw("x\nchrB\t4\t23\t4\t5\n")),
+        nul_in_name = line(as.raw(c(0x63, 0x00, 0x61)))
     )
     for (case in names(bad)) {
         # at gsetroot
@@ -738,4 +743,95 @@ test_that("gsetroot and the sequence reader refuse the same FASTA indexes", {
     Sys.setFileTime(fai, Sys.time() + 7)
     gsetroot(fa)
     expect_equal(gseq.extract(gintervals("chrB", 0, 4)), "GGCC")
+})
+
+test_that("a time limit or an interrupt while gsetroot opens the root of a FASTA again is raised and keeps the root", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- write_fasta_with_index(file.path(dir, "g.fa"), list(chrA = "ACGTACGTAC"))
+    gsetroot(fa)
+    root <- .misha$GROOT
+    open_root <- gsetroot
+    conditions <- list(
+        time_limit = simpleError(gettext("reached elapsed time limit", domain = "R")),
+        cpu_limit = simpleError(paste("Failed to read chrom_sizes.txt:", gettext("reached CPU time limit", domain = "R"))),
+        # as an interrupt is signalled: a condition of class "interrupt", not an error
+        interrupt = structure(class = c("interrupt", "condition"), list(message = "", call = NULL))
+    )
+    for (case in names(conditions)) {
+        local({
+            local_mocked_bindings(gsetroot = function(groot, ...) {
+                if (identical(groot, root)) stop(conditions[[case]])
+                open_root(groot, ...)
+            })
+            raised <- tryCatch(
+                {
+                    gsetroot(fa)
+                    "none"
+                },
+                error = function(e) "error",
+                interrupt = function(e) "interrupt"
+            )
+            expect_equal(raised, if (case == "interrupt") "interrupt" else "error", info = case)
+        })
+        expect_true(dir.exists(root), info = case)
+        expect_equal(fasta_roots_of(fa), root, info = case)
+        gsetroot(fa)
+        expect_equal(.misha$GROOT, root, info = case)
+        expect_equal(gseq.extract(gintervals("chrA", 0, 5)), "ACGTA", info = case)
+    }
+    # any other error opening the root makes a new one
+    local({
+        local_mocked_bindings(gsetroot = function(groot, ...) {
+            if (identical(groot, root)) stop("broken")
+            open_root(groot, ...)
+        })
+        gsetroot(fa)
+    })
+    expect_false(identical(.misha$GROOT, root))
+    expect_false(dir.exists(root))
+    expect_equal(gseq.extract(gintervals("chrA", 0, 5)), "ACGTA")
+})
+
+test_that("a FASTA index that starts with a UTF-8 byte-order mark keeps it in the first name", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- write_fasta_with_index(file.path(dir, "b.fa"), list(chrA = "ACGTACGTAC", chrB = "GGCC"), width = 10)
+    fai <- paste0(fa, ".fai")
+    writeBin(c(as.raw(c(0xef, 0xbb, 0xbf)), readBin(fai, "raw", 1000)), fai)
+    gsetroot(fa)
+    chroms <- as.character(gintervals.all()$chrom)
+    expect_equal(lapply(chroms, charToRaw), list(c(as.raw(c(0xef, 0xbb, 0xbf)), charToRaw("chrA")), charToRaw("chrB")))
+    iv <- gintervals(chroms, 0, c(10, 4))
+    expect_equal(gseq.extract(iv), c("ACGTACGTAC", "GGCC"))
+    gvtrack.create("bom_g", NULL, "kmer.count", kmer = "G", strand = 1)
+    withr::defer(gvtrack.rm("bom_g"))
+    expect_equal(gextract("bom_g", iv, iterator = iv)$bom_g, c(2, 2))
+    # opened again
+    root <- .misha$GROOT
+    gdb.init_examples()
+    gsetroot(fa)
+    expect_equal(.misha$GROOT, root)
+    expect_equal(as.character(gintervals.all()$chrom), chroms)
+})
+
+test_that("a superseded root of a FASTA whose seq/ is read-only is removed and the FASTA is left as it was", {
+    skip_on_os("windows")
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- write_fasta_with_index(file.path(dir, "g.fa"), list(chrA = "ACGTACGTAC"))
+    fai <- paste0(fa, ".fai")
+    Sys.chmod(c(fa, fai), "0640", use_umask = FALSE)
+    before <- file.info(fa, extra_cols = FALSE)[, c("mode", "mtime", "ctime")]
+    gsetroot(fa)
+    old <- .misha$GROOT
+    Sys.chmod(file.path(old, "seq"), "0500", use_umask = FALSE)
+    Sys.setFileTime(fai, Sys.time() + 10)
+    gsetroot(fa)
+    expect_false(identical(.misha$GROOT, old))
+    expect_false(dir.exists(old))
+    expect_equal(fasta_roots_of(fa), .misha$GROOT)
+    expect_equal(file.info(fa, extra_cols = FALSE)[, c("mode", "mtime", "ctime")], before)
+    expect_equal(file.mode(fai), as.octmode("640"))
+    expect_equal(gseq.extract(gintervals("chrA", 0, 5)), "ACGTA")
 })
