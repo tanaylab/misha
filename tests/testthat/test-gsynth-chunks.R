@@ -776,3 +776,45 @@ test_that("gsynth.sample in one chunk stops with a failed write when the reader 
     expect_identical(out$fds, 0L)
     expect_match(out$r_msg, "SIGPIPE")
 })
+
+test_that("gsynth.sample and gsynth.random in one chunk leave no .fai of an earlier file when interrupted after opening the output", {
+    skip_on_os("windows")
+    skip_if(Sys.which("mkfifo") == "" || Sys.which("head") == "" || Sys.which("kill") == "", "mkfifo, head or kill not found")
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    # more than a pipe buffer of output in one interval, so the interrupt comes while it is written
+    sc <- gintervals(1, 0, 200000)
+    model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2))
+    dir <- withr::local_tempdir()
+    # in a forked process, so that the interrupt reaches only that process
+    job <- parallel::mcparallel({
+        res <- character(0)
+        for (fn in c("sample", "random")) {
+            fifo <- file.path(dir, paste0("fifo_", fn))
+            system2("mkfifo", fifo)
+            writeLines("old\t1\t2\t3\t4", paste0(fifo, ".fai"))
+            # the reader interrupts the writer after its first bytes, then reads the rest
+            system(sprintf("(exec 3<%s; head -c 100 <&3 > /dev/null; kill -INT %d; cat <&3 > /dev/null) &", shQuote(fifo), Sys.getpid()))
+            msg <- tryCatch(
+                {
+                    if (fn == "sample") {
+                        quiet(gsynth.sample(model, fifo, "fasta", intervals = sc, seed = 60427))
+                    } else {
+                        quiet(gsynth.random(intervals = sc, output_path = fifo, output_format = "fasta", seed = 60427))
+                    }
+                    "ok"
+                },
+                error = conditionMessage
+            )
+            res <- c(res, msg, file.exists(paste0(fifo, ".fai")))
+        }
+        res
+    })
+    out <- parallel::mccollect(job, wait = FALSE, timeout = 60)
+    if (is.null(out)) {
+        tools::pskill(job$pid, tools::SIGKILL)
+        parallel::mccollect(job, wait = FALSE)
+    }
+    expect_false(is.null(out))
+    expect_identical(out[[1]], c("Command interrupted!", "FALSE", "Command interrupted!", "FALSE"))
+})
