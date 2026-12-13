@@ -363,9 +363,9 @@
     out_open <- TRUE
     on.exit(if (out_open) close(out), add = TRUE)
     # opening truncated the output, so unless the combine finishes, the .fai of an earlier file
-    # is removed
-    combined <- FALSE
-    on.exit(if (!combined && output_format == "fasta") unlink(paste0(path, ".fai")), add = TRUE)
+    # is removed (as in one chunk, not a .fai that could not be opened for writing)
+    keep_fai <- FALSE
+    on.exit(if (!keep_fai && output_format == "fasta") unlink(paste0(path, ".fai")), add = TRUE)
     fai_lines <- character(0)
     has_fai <- output_format == "fasta"
     offset <- 0
@@ -406,6 +406,7 @@
         if (has_fai) {
             fai <- .gsynth_open_output(fai_path, "w")
             if (is.null(fai)) {
+                keep_fai <- TRUE
                 stop(sprintf("Failed to open .fai file for writing: %s.fai", output_path), call. = FALSE)
             }
             writeLines(fai_lines, fai)
@@ -415,7 +416,7 @@
             unlink(fai_path)
         }
     }
-    combined <- TRUE
+    keep_fai <- TRUE
 
     invisible(NULL)
 }
