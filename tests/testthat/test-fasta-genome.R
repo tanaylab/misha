@@ -815,6 +815,27 @@ test_that("a FASTA index that starts with a UTF-8 byte-order mark keeps it in th
     expect_equal(as.character(gintervals.all()$chrom), chroms)
 })
 
+test_that("a FASTA index whose first name starts with several byte-order marks keeps them all", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    mark <- as.raw(c(0xef, 0xbb, 0xbf))
+    for (n in 2:3) {
+        fa <- write_fasta_with_index(file.path(dir, paste0("b", n, ".fa")), list(chrA = "ACGTACGTAC", chrB = "GGCC"), width = 10)
+        fai <- paste0(fa, ".fai")
+        writeBin(c(rep(mark, n), readBin(fai, "raw", 1000)), fai)
+        gsetroot(fa)
+        chroms <- as.character(gintervals.all()$chrom)
+        expect_equal(lapply(chroms, charToRaw), list(c(rep(mark, n), charToRaw("chrA")), charToRaw("chrB")))
+        expect_equal(gseq.extract(gintervals(chroms, 0, c(10, 4))), c("ACGTACGTAC", "GGCC"))
+        # opened again
+        root <- .misha$GROOT
+        gdb.init_examples()
+        gsetroot(fa)
+        expect_equal(.misha$GROOT, root)
+        expect_equal(as.character(gintervals.all()$chrom), chroms)
+    }
+})
+
 test_that("a superseded root of a FASTA whose seq/ is read-only is removed and the FASTA is left as it was", {
     skip_on_os("windows")
     local_db_state()

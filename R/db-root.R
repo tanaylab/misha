@@ -128,8 +128,14 @@
         colClasses = c("character", "numeric")
     )
     mark <- as.raw(c(0xef, 0xbb, 0xbf))
-    if (bom && nrow(sizes) && identical(readBin(path, "raw", 3), mark) && !identical(utils::head(charToRaw(sizes$chrom[1]), 3), mark)) {
-        sizes$chrom[1] <- paste0(rawToChar(mark), sizes$chrom[1])
+    if (bom && nrow(sizes)) {
+        # the name read has n leading marks; the file has one more when read.csv dropped one
+        name <- charToRaw(sizes$chrom[1])
+        n <- 0
+        while (identical(name[3 * n + 1:3], mark)) n <- n + 1
+        if (identical(readBin(path, "raw", 3 * n + 3)[3 * n + 1:3], mark)) {
+            sizes$chrom[1] <- paste0(rawToChar(mark), sizes$chrom[1])
+        }
     }
     sizes
 }

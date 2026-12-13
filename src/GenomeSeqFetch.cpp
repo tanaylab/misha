@@ -358,7 +358,8 @@ void GenomeSeqFetch::read_interval(const GInterval &interval, const GenomeChromK
 			char filename[PATH_MAX];
 			const char *chrom_name = chromkey.id2chrom(interval.chromid).c_str();
 
-			m_cur_chromid = interval.chromid;
+			// set only once the file is open, so a failed open is tried again on the next read
+			m_cur_chromid = -1;
 			m_cache_valid = false;  // Invalidate cache on chromosome change
 			reset_readahead();
 
@@ -375,6 +376,7 @@ void GenomeSeqFetch::read_interval(const GInterval &interval, const GenomeChromK
 
 			if (m_bfile.error())
 				TGLError<GenomeSeqFetch>(FILE_READ_FAILED, "Reading sequence file %s failed: %s", filename, strerror(errno));
+			m_cur_chromid = interval.chromid;
 		}
 
 		interval.verify(chromkey, false);
