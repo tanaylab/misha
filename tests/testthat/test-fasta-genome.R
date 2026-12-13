@@ -711,7 +711,12 @@ test_that("gsetroot and the sequence reader refuse the same FASTA indexes", {
         empty = line(raw(0)),
         latin1 = line(as.raw(c(0x63, 0xe9))),
         past_end = line(charToRaw("chrA"), "\t10\t60\t10\t11\n"),
-        dup = c(charToRaw("chrB\t10\t6\t10\t11\n"), charToRaw("chrB\t4\t23\t4\t5\n"))
+        dup = c(charToRaw("chrB\t10\t6\t10\t11\n"), charToRaw("chrB\t4\t23\t4\t5\n")),
+        # NUL bytes, as a crash or a full disk can leave them
+        nul_padding = c(good, as.raw(c(0, 0, 0, 0))),
+        nul_line = c(charToRaw("chrA\t10\t6\t10\t11\n"), as.raw(c(0, 0)), charToRaw("\nchrB\t4\t23\t4\t5\n")),
+        nul_in_field = c(charToRaw("chrA\t10\t6\t10\t11"), as.raw(0), charToRaw("x\nchrB\t4\t23\t4\t5\n")),
+        nul_in_name = line(as.raw(c(0x63, 0x00, 0x61)))
     )
     for (case in names(bad)) {
         # at gsetroot
@@ -786,4 +791,26 @@ test_that("a time limit or an interrupt while gsetroot opens the root of a FASTA
     expect_false(identical(.misha$GROOT, root))
     expect_false(dir.exists(root))
     expect_equal(gseq.extract(gintervals("chrA", 0, 5)), "ACGTA")
+})
+
+test_that("a FASTA index that starts with a UTF-8 byte-order mark keeps it in the first name", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- write_fasta_with_index(file.path(dir, "b.fa"), list(chrA = "ACGTACGTAC", chrB = "GGCC"), width = 10)
+    fai <- paste0(fa, ".fai")
+    writeBin(c(as.raw(c(0xef, 0xbb, 0xbf)), readBin(fai, "raw", 1000)), fai)
+    gsetroot(fa)
+    chroms <- as.character(gintervals.all()$chrom)
+    expect_equal(lapply(chroms, charToRaw), list(c(as.raw(c(0xef, 0xbb, 0xbf)), charToRaw("chrA")), charToRaw("chrB")))
+    iv <- gintervals(chroms, 0, c(10, 4))
+    expect_equal(gseq.extract(iv), c("ACGTACGTAC", "GGCC"))
+    gvtrack.create("bom_g", NULL, "kmer.count", kmer = "G", strand = 1)
+    withr::defer(gvtrack.rm("bom_g"))
+    expect_equal(gextract("bom_g", iv, iterator = iv)$bom_g, c(2, 2))
+    # opened again
+    root <- .misha$GROOT
+    gdb.init_examples()
+    gsetroot(fa)
+    expect_equal(.misha$GROOT, root)
+    expect_equal(as.character(gintervals.all()$chrom), chroms)
 })
