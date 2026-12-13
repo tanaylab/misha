@@ -260,6 +260,36 @@
     invisible()
 }
 
+# Stops when output_path, or the .fai the FASTA writer puts next to it, is a file of the current
+# database: one of its sequence files (for a FASTA genome, the FASTA and its .fai) or its
+# chrom_sizes.txt. Files are compared by device and inode, so a link or another spelling of the
+# path is caught too. Nothing is opened or changed.
+.gsynth_check_not_db_file <- function(output_path, output_format) {
+    if (!is.character(output_path) || length(output_path) != 1 || is.na(output_path)) {
+        return(invisible())
+    }
+    path <- .gsynth_literal_path(output_path)
+    if (output_format == "fasta") {
+        path <- c(path, paste0(path, ".fai"))
+    }
+    out_ids <- .Call("C_gfile_ids", path, PACKAGE = "misha")
+    if (all(is.na(out_ids))) {
+        return(invisible())
+    }
+    groot <- get("GROOT", envir = .misha)
+    db_files <- c(file.path(groot, "chrom_sizes.txt"), list.files(file.path(groot, "seq"), recursive = TRUE, full.names = TRUE, all.files = TRUE))
+    hit <- match(out_ids, .Call("C_gfile_ids", db_files, PACKAGE = "misha"))
+    hit <- hit[!is.na(out_ids) & !is.na(hit)]
+    if (length(hit)) {
+        db_file <- db_files[hit[1]]
+        if (nzchar(Sys.readlink(db_file))) {
+            db_file <- normalizePath(db_file)
+        }
+        stop(sprintf("Cannot write the output to %s: it would overwrite %s, a file of the current database", output_path, db_file), call. = FALSE)
+    }
+    invisible()
+}
+
 # The bins of .gsynth_extract_bins for rows without iterator intervals
 .gsynth_no_bins <- function() {
     list(flat = integer(0), chromid = integer(0), start = integer(0), end = integer(0), ivid = integer(0))
@@ -2312,6 +2342,9 @@ gsynth.sample <- function(model,
     if (output_format != "vector" && is.null(output_path)) {
         stop("output_path is required when output_format is not 'vector'", call. = FALSE)
     }
+    if (output_format != "vector") {
+        .gsynth_check_not_db_file(output_path, output_format)
+    }
 
     # Validate n_samples
     n_samples <- as.integer(n_samples)
@@ -3023,6 +3056,9 @@ gsynth.random <- function(intervals = NULL,
     if (output_format != "vector" && is.null(output_path)) {
         stop("output_path is required when output_format is not 'vector'", call. = FALSE)
     }
+    if (output_format != "vector") {
+        .gsynth_check_not_db_file(output_path, output_format)
+    }
 
     # Validate n_samples
     n_samples <- as.integer(n_samples)
@@ -3285,6 +3321,9 @@ gsynth.replace_kmer <- function(target,
     # Validate output path
     if (output_format != "vector" && is.null(output_path)) {
         stop("output_path is required when output_format is not 'vector'", call. = FALSE)
+    }
+    if (output_format != "vector") {
+        .gsynth_check_not_db_file(output_path, output_format)
     }
 
     if (is.null(intervals)) {
