@@ -709,3 +709,70 @@ test_that("gsynth.sample keeps a .fai it could not open, and the .fai of an outp
         }
     }
 })
+
+test_that("gsynth.sample in one chunk stops with a failed write when the reader of its FIFO goes away", {
+    skip_on_os("windows")
+    skip_if(Sys.which("mkfifo") == "" || Sys.which("timeout") == "" || Sys.which("head") == "", "mkfifo, timeout or head not found")
+    skip_if_not(dir.exists("/proc/self/fd"), "no /proc/self/fd")
+    gdb.init_examples()
+    d <- list(expr = "dense_track", breaks = seq(0, 1, 0.1))
+    # more than a pipe buffer of output
+    sc <- gintervals(c(1, 2), 0, c(200000, 100000))
+    model <- quiet(gsynth.train(d, intervals = sc, iterator = 100, k = 2))
+    dir <- withr::local_tempdir()
+    fifo_with_short_reader <- function(name) {
+        fifo <- file.path(dir, name)
+        system2("mkfifo", fifo)
+        system2("timeout", c("30", "head", "-c", "100", shQuote(fifo)), stdout = FALSE, wait = FALSE)
+        fifo
+    }
+    # in a forked process with a time limit, so that a hang fails the test and a SIGPIPE does not
+    # end the test session
+    job <- parallel::mcparallel({
+        fds <- function() length(list.files("/proc/self/fd"))
+        fd0 <- fds()
+        res <- character(0)
+        for (format in c("fasta", "misha", "fasta")) {
+            fifo <- fifo_with_short_reader(paste0("fifo_", length(res), "_", format))
+            if (format == "fasta") {
+                writeLines("old\t1\t2\t3\t4", paste0(fifo, ".fai"))
+            }
+            msg <- tryCatch(
+                {
+                    quiet(gsynth.sample(model, fifo, format, intervals = sc, seed = 60427))
+                    "ok"
+                },
+                error = conditionMessage
+            )
+            res <- c(res, sub(fifo, "<fifo>", msg, fixed = TRUE), file.exists(paste0(fifo, ".fai")))
+        }
+        # R's own SIGPIPE handling is back: a write to a FIFO without a reader is its error
+        fifo <- fifo_with_short_reader("fifo_r")
+        con <- file(fifo, "wb")
+        r_msg <- tryCatch(
+            {
+                for (i in 1:100) writeBin(raw(65536), con)
+                "ok"
+            },
+            error = conditionMessage
+        )
+        try(close(con), silent = TRUE)
+        list(res = res, fds = fds() - fd0, r_msg = r_msg)
+    })
+    out <- parallel::mccollect(job, wait = FALSE, timeout = 60)
+    if (is.null(out)) {
+        tools::pskill(job$pid, tools::SIGKILL)
+        parallel::mccollect(job, wait = FALSE)
+    }
+    expect_false(is.null(out))
+    out <- out[[1]]
+    expect_false(inherits(out, "try-error"))
+    # a misha output reports the failed write as on a full disk
+    expect_identical(out$res, c(
+        "Failed to write <fifo>: Broken pipe", "FALSE",
+        "Failed to write <fifo>: an earlier write failed", "FALSE",
+        "Failed to write <fifo>: Broken pipe", "FALSE"
+    ))
+    expect_identical(out$fds, 0L)
+    expect_match(out$r_msg, "SIGPIPE")
+})
