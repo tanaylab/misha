@@ -79,6 +79,25 @@ test_that("gwith.db restores the session when the code fails", {
     expect_true("chr1" %in% as.character(gintervals.all()$chrom))
 })
 
+test_that("gwith.db raises a time limit reached while it opens the database again, not a warning", {
+    gdb.init_examples()
+    outer <- .misha$GROOT
+    other <- make_other_db()
+    limit <- gettext("reached elapsed time limit", domain = "R")
+    # gsetroot fails with `msg` when gwith.db opens the outer database again
+    run <- function(msg) {
+        env <- environment()
+        gwith.db(other, local_mocked_bindings(gsetroot = function(...) stop(msg), .env = env))
+    }
+    # the message as gsetroot() wraps it
+    expect_error(expect_no_warning(run(paste("Failed to read chrom_sizes.txt:", limit))), limit, fixed = TRUE)
+    expect_equal(.misha$GROOT, outer)
+    expect_true("chr1" %in% as.character(gintervals.all()$chrom))
+    # another error is a warning, as before
+    expect_warning(run("boom"), "Cannot open the database .* again \\(boom\\)")
+    expect_equal(.misha$GROOT, outer)
+})
+
 test_that("gwith.db refuses a missing directory and changes nothing", {
     gdb.init_examples()
     outer <- .misha$GROOT
