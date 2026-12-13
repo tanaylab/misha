@@ -50,33 +50,55 @@
 }
 
 # The roots of the FASTA genomes this session opened (gsetroot() on a FASTA file), removed when
-# the session ends. Each holds the FASTA and the .fai it was made from (`files`), their sizes and
-# times then (`stamp`), and how many saved sessions (.gdb.session_reopener(),
-# .gdb.session_restorer()) will open it again (`pins`).
+# the session ends. Each holds the FASTA and the .fai it was made from (`files`), their sizes,
+# times and inodes then (`stamp`), the process that made it (`pid`), and how many saved sessions
+# (.gdb.session_reopener(), .gdb.session_restorer()) will open it again (`pins`). A forked child
+# inherits the roots of its parent; only the process that made a root pins or removes it.
 .gfasta_roots <- new.env(parent = emptyenv())
 
-# The size and time of each file, NA for one that is gone
+# The size, modification and change times, and device and inode of each file, NA for one that is
+# gone: a file rewritten or replaced keeps none of its change time and inode
 .gfasta_stamp <- function(files) {
     info <- file.info(files, extra_cols = FALSE)
-    c(info$size, as.numeric(info$mtime))
+    list(info$size, as.numeric(info$mtime), as.numeric(info$ctime), .Call("C_gfile_ids", files, PACKAGE = "misha"))
 }
 
-# Adds `by` to the pins of the FASTA genome root `groot`; nothing for another root
+# Adds `by` to the pins of the FASTA genome root `groot`; nothing for another root, or for one
+# another process made
 .gfasta_pin <- function(groot, by) {
     holder <- if (is.character(groot) && length(groot) == 1) get0(groot, envir = .gfasta_roots, inherits = FALSE)
-    if (is.environment(holder)) {
+    if (is.environment(holder) && identical(holder$pid, Sys.getpid())) {
         holder$pins <- holder$pins + by
     }
     invisible()
 }
 
-# Removes the FASTA genome root `root`
+# Removes the directory of the FASTA genome root `root`. Not unlink(force = TRUE): it changes the
+# mode of the files that the links in seq/ point to, the user's FASTA and .fai, to 0777.
+.gfasta_unlink_root <- function(root) {
+    Sys.chmod(c(root, file.path(root, "tracks")), "0700", use_umask = FALSE)
+    unlink(root, recursive = TRUE)
+}
+
+# Removes the FASTA genome root `root`; a root another process made is only forgotten
 .gfasta_remove_root <- function(root) {
-    if (exists(root, envir = .gfasta_roots, inherits = FALSE)) {
+    holder <- get0(root, envir = .gfasta_roots, inherits = FALSE)
+    if (!is.null(holder)) {
         rm(list = root, envir = .gfasta_roots)
     }
-    Sys.chmod(c(root, file.path(root, "tracks")), "0700", use_umask = FALSE)
-    unlink(root, recursive = TRUE, force = TRUE)
+    if (is.null(holder) || identical(holder$pid, Sys.getpid())) {
+        .gfasta_unlink_root(root)
+    }
+}
+
+# Whether the FASTA genome root `root` still has what gsetroot() made in it for the FASTA and
+# .fai `files`
+.gfasta_root_complete <- function(root, files) {
+    seq <- file.path(root, "seq")
+    marker <- tryCatch(readLines(file.path(seq, "fasta_genome"), n = 1, warn = FALSE), error = function(e) character(0), warning = function(w) character(0))
+    linked <- normalizePath(file.path(seq, c("genome.fa", "genome.fa.fai")), mustWork = FALSE)
+    dir.exists(file.path(root, "tracks")) && file.exists(file.path(root, "chrom_sizes.txt")) &&
+        identical(marker, files[1]) && identical(linked, files)
 }
 
 # Reads chrom_sizes.txt as gsetroot() does: a data frame of chrom (character) and size
@@ -152,8 +174,9 @@
 # sequence readers read through its index, and seq/fasta_genome, which marks the root as a FASTA
 # genome. The .fai is the one next to the path as given (a link), else the one next to the file it
 # points to. The root made before for the same FASTA and .fai is opened again when neither has
-# changed (size and time) since; otherwise a new one is made, and the earlier ones of that FASTA
-# are removed unless one is the current root or a saved session will open it again.
+# changed (size, times and inode) since and the root is whole; otherwise a new one is made. The
+# earlier roots of that FASTA are then removed, except the current root, one a saved session will
+# open again, and one another process made.
 .gsetroot_fasta <- function(path) {
     given <- if (startsWith(path.expand(path), "/")) path.expand(path) else file.path(getwd(), path)
     fasta <- normalizePath(path, mustWork = TRUE)
@@ -174,14 +197,35 @@
     }
     files <- c(fasta, normalizePath(fai))
     stamp <- .gfasta_stamp(files)
-    for (root in ls(.gfasta_roots)) {
-        holder <- get(root, envir = .gfasta_roots)
-        if (identical(holder$files, files) && identical(holder$stamp, stamp) && dir.exists(root)) {
-            gsetroot(root)
-            assign("FASTA", fasta, envir = .misha)
-            return(invisible())
+    root <- NULL
+    for (r in ls(.gfasta_roots)) {
+        holder <- get(r, envir = .gfasta_roots)
+        if (is.null(root) && identical(holder$files, files) && identical(holder$stamp, stamp)) {
+            # a root that a cleaner of tempdir() emptied in part, or that fails to open, is
+            # replaced by a new one
+            if (.gfasta_root_complete(r, files) && !inherits(try(gsetroot(r), silent = TRUE), "try-error")) {
+                root <- r
+            } else if (holder$pins == 0 || !identical(holder$pid, Sys.getpid())) {
+                .gfasta_remove_root(r)
+            }
         }
     }
+    if (is.null(root)) {
+        root <- .gfasta_new_root(fasta, fai, files, stamp)
+    }
+    assign("FASTA", fasta, envir = .misha)
+    for (old in setdiff(ls(.gfasta_roots), root)) {
+        holder <- get(old, envir = .gfasta_roots)
+        if (identical(holder$files[1], fasta) && holder$pins == 0 && identical(holder$pid, Sys.getpid())) {
+            .gfasta_remove_root(old)
+        }
+    }
+    invisible()
+}
+
+# Makes a root for the FASTA `fasta` with its index `fai` (`files` and their `stamp` as
+# .gsetroot_fasta() has them) and opens it; returns the root
+.gfasta_new_root <- function(fasta, fai, files, stamp) {
     contigs <- .gfasta_read_fai(fai, fasta)
     # chrom_sizes.txt must give back each name as it is in the index
     sizes <- tempfile("chrom_sizes")
@@ -201,9 +245,11 @@
     holder$files <- files
     holder$stamp <- stamp
     holder$pins <- 0
+    holder$pid <- Sys.getpid()
     reg.finalizer(holder, function(e) {
-        Sys.chmod(c(root, file.path(root, "tracks")), "0700", use_umask = FALSE)
-        unlink(root, recursive = TRUE, force = TRUE)
+        if (identical(e$pid, Sys.getpid())) {
+            .gfasta_unlink_root(root)
+        }
     }, onexit = TRUE)
     assign(root, holder, envir = .gfasta_roots)
     file.copy(sizes, file.path(root, "chrom_sizes.txt"))
@@ -217,14 +263,7 @@
         .gfasta_remove_root(root)
         stop(e)
     })
-    assign("FASTA", fasta, envir = .misha)
-    for (old in setdiff(ls(.gfasta_roots), root)) {
-        holder <- get(old, envir = .gfasta_roots)
-        if (identical(holder$files[1], fasta) && holder$pins == 0) {
-            .gfasta_remove_root(old)
-        }
-    }
-    invisible()
+    root
 }
 
 # Stops when the genome is a FASTA file (gsetroot() on a FASTA): it has no tracks directory, so
@@ -667,16 +706,20 @@ gwith.db <- function(groot, code) {
 
 # The session as it is now (its database, datasets, working directory, virtual tracks), for a
 # function that loads another database to read from it. The returned function puts it back, once;
-# later calls do nothing.
+# later calls do nothing. Called with discard = TRUE, it drops the saved session instead.
 .gdb.session_restorer <- function() {
     saved <- as.list(.misha, all.names = TRUE)
     # its root is not removed while the session is saved (.gsetroot_fasta())
     .gfasta_pin(saved$GROOT, 1)
-    function() {
+    function(discard = FALSE) {
         if (is.null(saved)) {
             return(invisible())
         }
         .gfasta_pin(saved$GROOT, -1)
+        if (discard) {
+            saved <<- NULL
+            return(invisible())
+        }
         rm(list = ls(.misha, all.names = TRUE), envir = .misha)
         list2env(saved, envir = .misha)
         saved <<- NULL
