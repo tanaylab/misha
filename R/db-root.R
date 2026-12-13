@@ -49,6 +49,16 @@
     )
 }
 
+# Whether the error `e` is a time limit (setTimeLimit()) that was reached, also when a function on
+# the way added to its message
+.gtime_limit_reached <- function(e) {
+    limits <- gettext(c(
+        "reached elapsed time limit", "reached CPU time limit",
+        "reached session elapsed time limit", "reached session CPU time limit"
+    ), domain = "R")
+    any(vapply(limits, grepl, logical(1), conditionMessage(e), fixed = TRUE))
+}
+
 # The roots of the FASTA genomes this session opened (gsetroot() on a FASTA file), removed when
 # the session ends. Each holds the FASTA and the .fai it was made from (`files`), their sizes,
 # times and inodes then (`stamp`), the process that made it (`pid`), and how many saved sessions
@@ -95,7 +105,10 @@
 # .fai `files`
 .gfasta_root_complete <- function(root, files) {
     seq <- file.path(root, "seq")
-    marker <- tryCatch(readLines(file.path(seq, "fasta_genome"), n = 1, warn = FALSE), error = function(e) character(0), warning = function(w) character(0))
+    marker <- tryCatch(readLines(file.path(seq, "fasta_genome"), n = 1, warn = FALSE), error = function(e) {
+        if (.gtime_limit_reached(e)) stop(e)
+        character(0)
+    }, warning = function(w) character(0))
     linked <- normalizePath(file.path(seq, c("genome.fa", "genome.fa.fai")), mustWork = FALSE)
     dir.exists(file.path(root, "tracks")) && file.exists(file.path(root, "chrom_sizes.txt")) &&
         identical(marker, files[1]) && identical(linked, files)
@@ -209,8 +222,18 @@
         holder <- get(r, envir = .gfasta_roots)
         if (is.null(root) && identical(holder$files, files) && identical(holder$stamp, stamp)) {
             # a root that a cleaner of tempdir() emptied in part, or that fails to open, is
-            # replaced by a new one
-            if (.gfasta_root_complete(r, files) && !inherits(try(gsetroot(r), silent = TRUE), "try-error")) {
+            # replaced by a new one; a time limit or an interrupt is raised and keeps the root
+            opened <- .gfasta_root_complete(r, files) && tryCatch(
+                {
+                    gsetroot(r)
+                    TRUE
+                },
+                error = function(e) {
+                    if (.gtime_limit_reached(e)) stop(e)
+                    FALSE
+                }
+            )
+            if (opened) {
                 root <- r
             } else if (holder$pins == 0 || !identical(holder$pid, Sys.getpid())) {
                 .gfasta_remove_root(r)
@@ -238,7 +261,10 @@
     sizes <- tempfile("chrom_sizes")
     on.exit(unlink(sizes), add = TRUE)
     writeLines(sprintf("%s\t%.0f", contigs$name, contigs$length), sizes)
-    back <- tryCatch(suppressWarnings(.gdb.read_chrom_sizes(sizes)$chrom), error = function(e) character(0))
+    back <- tryCatch(suppressWarnings(.gdb.read_chrom_sizes(sizes)$chrom), error = function(e) {
+        if (.gtime_limit_reached(e)) stop(e)
+        character(0)
+    })
     length(back) <- nrow(contigs)
     bad <- which(is.na(back) | back != contigs$name)
     if (length(bad)) {
@@ -673,15 +699,7 @@ gwith.db <- function(groot, code) {
         saved <<- NULL
         .gfasta_pin(snapshot$GROOT, -1)
         # a time limit (setTimeLimit()) reached while the session is opened again is raised, not
-        # warned about, also when a function on the way added to its message; an interrupt is not
-        # an error, so it is raised anyway
-        time_limit <- function(e) {
-            limits <- gettext(c(
-                "reached elapsed time limit", "reached CPU time limit",
-                "reached session elapsed time limit", "reached session CPU time limit"
-            ), domain = "R")
-            any(vapply(limits, grepl, logical(1), conditionMessage(e), fixed = TRUE))
-        }
+        # warned about; an interrupt is not an error, so it is raised anyway
         put_back <- function() {
             rm(list = ls(.misha, all.names = TRUE), envir = .misha)
             list2env(snapshot, envir = .misha)
@@ -694,7 +712,7 @@ gwith.db <- function(groot, code) {
                 TRUE
             },
             error = function(e) {
-                if (time_limit(e)) {
+                if (.gtime_limit_reached(e)) {
                     put_back()
                     stop(e)
                 }
@@ -707,14 +725,14 @@ gwith.db <- function(groot, code) {
         }
         for (ds in snapshot$GDATASETS) {
             tryCatch(gdataset.load(ds, force = TRUE), error = function(e) {
-                if (time_limit(e)) stop(e)
+                if (.gtime_limit_reached(e)) stop(e)
                 warning(sprintf("Cannot load the dataset %s again (%s); it is not loaded", ds, conditionMessage(e)), call. = FALSE)
             })
         }
         tracks_dir <- file.path(snapshot$GROOT, "tracks")
         if (!is.null(snapshot$GWD) && normalizePath(snapshot$GWD, mustWork = FALSE) != normalizePath(tracks_dir, mustWork = FALSE)) {
             tryCatch(.gdir.cd(snapshot$GWD, FALSE), error = function(e) {
-                if (time_limit(e)) stop(e)
+                if (.gtime_limit_reached(e)) stop(e)
                 warning(sprintf("Cannot go back to the directory %s (%s); the working directory is %s", snapshot$GWD, conditionMessage(e), get("GWD", envir = .misha)), call. = FALSE)
             })
         }
