@@ -100,7 +100,7 @@ private:
 	std::string                               m_fasta_name;
 	std::unordered_map<std::string, FaiEntry> m_fai;
 	void read_fasta(const GInterval &interval, const GenomeChromKey &chromkey, std::vector<char> &result);
-	void load_fai(const std::string &fai_path);
+	void load_fai(const std::string &fai_path, int64_t fasta_size);
 };
 
 #endif /* GENOMESEQFETCH_H_ */

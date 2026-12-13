@@ -430,3 +430,22 @@ test_that("mask chromosome names are resolved as elsewhere", {
     expect_identical(gseq.extract("mask_test_set", mask = m), gseq.extract(iv, mask = m))
     expect_identical(gseq.onehot("mask_test_set", mask = m), gseq.onehot(iv, mask = m))
 })
+
+test_that("mask: an interval with fractional coordinates is masked where its sequence was read", {
+    for (strand in c(1, -1)) {
+        x <- data.frame(chrom = "chr1", start = c(10000.5, 10000.7), end = c(10010.5, 10010.2), strand = strand)
+        read <- data.frame(chrom = "chr1", start = 10000, end = 10010, strand = strand)
+        expect_identical(gseq.extract(x), rep(gseq.extract(read), 2))
+        for (m in list(c(10003, 10005), c(10000, 10001), c(9990, 10001), c(10009, 10020))) {
+            mask <- data.frame(chrom = "chr1", start = m[1], end = m[2])
+            expect_identical(gseq.extract(x, mask = mask), rep(gseq.extract(read, mask = mask), 2), info = paste(strand, m))
+        }
+    }
+    # with pad, a negative start is rounded up: the sequence starts with one N at -1
+    x <- data.frame(chrom = "chr1", start = c(-1.5, -1.001), end = 3, strand = c(1, -1))
+    read <- data.frame(chrom = "chr1", start = -1, end = 3, strand = c(1, -1))
+    mask <- data.frame(chrom = "chr1", start = 1, end = 2)
+    expect_identical(gseq.extract(x, pad = TRUE), gseq.extract(read, pad = TRUE))
+    expect_identical(gseq.extract(x, pad = TRUE, mask = mask), gseq.extract(read, pad = TRUE, mask = mask))
+    expect_identical(substr(gseq.extract(x, pad = TRUE, mask = mask)[1], 3, 3), "N")
+})

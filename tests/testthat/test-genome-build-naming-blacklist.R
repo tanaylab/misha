@@ -272,13 +272,19 @@ test_that("a blacklist header, track and browser lines and comments are skipped;
     expect_length(gintervals.ls(), 0)
 
     # the line named: a first line is a header only when the next line is a BED line; a negative
-    # start is not a BED line
+    # start, an end before the start or a coordinate that is not finite is not a BED line
     bad <- list(
         list(c("chr1 100 200", "chr2 10 50"), 1),
         list(c("# a comment", "chrom\tstart\tend"), 2),
         list(c("chrom\tstart\tend", "chr1 100 200"), 1),
         list(c("chr1\t-5\t200", blacklist_bed[2]), 1),
-        list(c("chrom\tstart\tend", blacklist_bed[1], "chr2\t-1\t50"), 3)
+        list(c("chrom\tstart\tend", blacklist_bed[1], "chr2\t-1\t50"), 3),
+        # an end before the start, a negative end, a coordinate that is not finite
+        list(c(blacklist_bed[1], "chr1\t20\t10"), 2),
+        list(c("chr1\t5\t-10", blacklist_bed[2]), 1),
+        list(c(blacklist_bed[1], "chr1\tInf\tInf"), 2),
+        list(c(blacklist_bed[1], "chr1\t10\tInf"), 2),
+        list(c(blacklist_bed[1], "chr1\t-Inf\t10"), 2)
     )
     for (case in bad) {
         writeLines(case[[1]], bed)
@@ -286,7 +292,9 @@ test_that("a blacklist header, track and browser lines and comments are skipped;
             suppressMessages(gdb.install_intervals(groot, src, sets = c("cytoband", "blacklist"), blacklist = bed, verbose = FALSE)),
             sprintf("Line %d of the blacklist .* is not a BED line", case[[2]])
         )
+        # nothing installed, the cytoband set neither
         expect_length(gintervals.ls(), 0)
+        expect_equal(recorded_sets(groot), character(0))
     }
 })
 

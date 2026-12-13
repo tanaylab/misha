@@ -341,7 +341,7 @@ test_that("a FASTA index with 0 line bases reaching the sequence reader is an er
     # the index that the private root links to is changed after gsetroot() checked it
     writeLines("chrA\t10\t6\t0\t0", paste0(fa, ".fai"))
     gsetroot(.misha$GROOT)
-    expect_error(gseq.extract(gintervals("chrA", 0, 5)), "line bases 0 and line bytes 0 for chromosome chrA")
+    expect_error(gseq.extract(gintervals("chrA", 0, 5)), "refuses chromosome 'chrA': a line needs at least one base")
 })
 
 test_that("a FASTA index whose line width is not the file's is an error, not a read of line ends", {
@@ -463,13 +463,15 @@ test_that("every sequence virtual track raises the error of gseq.extract when th
     # chrB is cut short after gsetroot()
     x <- readBin(fa, "raw", file.size(fa))
     writeBin(x[seq_len(length(x) - 1000)], fa)
+    # the index is checked against the FASTA as gsetroot() checks it, so no chromosome is read
     msg <- tryCatch(gseq.extract(b), error = conditionMessage)
-    expect_match(msg, "short read; the FASTA index may not match the file")
+    expect_match(msg, "refuses chromosome 'chrB': the record runs past the end of the FASTA; if the FASTA or its index changed since gsetroot")
     for (v in names(vts)) {
         expect_error(gextract(v, b, iterator = 100), msg, fixed = TRUE, info = v)
         expect_error(gextract(v, b, iterator = b), msg, fixed = TRUE, info = v)
+        expect_error(gextract(v, a, iterator = 100), msg, fixed = TRUE, info = v)
     }
-    expect_identical(gextract(names(vts), a, iterator = 100), before_a)
+    expect_error(gseq.extract(a), msg, fixed = TRUE)
 })
 
 test_that("gsetroot and the sequence reader read the lines of a FASTA index alike", {
@@ -584,4 +586,156 @@ test_that("gsetroot and gwith.db open the private root of an unchanged FASTA aga
     gsetroot(fa)
     expect_length(roots_of(), 1)
     expect_false(dir.exists(r2))
+})
+
+# The roots of `fa` that this session knows
+fasta_roots_of <- function(fa) {
+    Filter(function(r) identical(get(r, envir = .gfasta_roots)$files[1], normalizePath(fa)), ls(.gfasta_roots))
+}
+
+test_that("a forked child that makes a new root of a FASTA leaves its parent's root", {
+    skip_on_os("windows")
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- write_fasta_with_index(file.path(dir, "g.fa"), list(chrA = "ACGTACGTAC"))
+    gsetroot(fa)
+    root <- .misha$GROOT
+    Sys.setFileTime(paste0(fa, ".fai"), Sys.time() + 20)
+    kids <- parallel::mclapply(1:2, function(i) {
+        gsetroot(fa)
+        made <- .misha$GROOT
+        # the parent's root, collected in the child, is not removed either
+        rm(list = root, envir = .gfasta_roots)
+        invisible(gc())
+        res <- c(made != root, dir.exists(root))
+        # the root the child made (a child exits without running finalizers)
+        .gfasta_remove_root(made)
+        res
+    }, mc.cores = 2)
+    expect_equal(kids, list(c(TRUE, TRUE), c(TRUE, TRUE)))
+    expect_true(dir.exists(root))
+    expect_equal(gseq.extract(gintervals("chrA", 0, 5)), "ACGTA")
+    # a child neither pins nor unpins a root its parent made
+    pins <- parallel::mclapply(1:2, function(i) {
+        .gfasta_pin(root, 1)
+        get(root, envir = .gfasta_roots)$pins
+    }, mc.cores = 2)
+    expect_equal(pins, list(0, 0))
+})
+
+test_that("gsetroot makes a new root of a FASTA when the one it would open again is not whole", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- write_fasta_with_index(file.path(dir, "g.fa"), list(chrA = "ACGTACGTAC"))
+    for (gone in c("chrom_sizes.txt", "seq/genome.fa", "seq/genome.fa.fai", "seq/fasta_genome", "")) {
+        gsetroot(fa)
+        root <- .misha$GROOT
+        Sys.chmod(c(root, file.path(root, "seq")), "0700", use_umask = FALSE)
+        if (nzchar(gone)) {
+            unlink(file.path(root, gone))
+        } else {
+            Sys.chmod(file.path(root, "tracks"), "0700", use_umask = FALSE)
+            unlink(root, recursive = TRUE)
+        }
+        gdb.init_examples()
+        gsetroot(fa)
+        expect_false(identical(.misha$GROOT, root), info = gone)
+        expect_equal(gseq.extract(gintervals("chrA", 0, 5)), "ACGTA", info = gone)
+        expect_false(dir.exists(root), info = gone)
+        expect_length(fasta_roots_of(fa), 1)
+    }
+})
+
+test_that("gsetroot makes a new root of a FASTA whose index was rewritten with the same size and time", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- write_fasta_with_index(file.path(dir, "g.fa"), list(chrA = "ACGTACGTAC", chrB = "GGCC"))
+    fai <- paste0(fa, ".fai")
+    gsetroot(fa)
+    root <- .misha$GROOT
+    mtime <- file.mtime(fai)
+    writeLines(sub("^chrA", "chrZ", readLines(fai)), fai)
+    Sys.setFileTime(fai, mtime)
+    expect_equal(file.mtime(fai), mtime)
+    gdb.init_examples()
+    gsetroot(fa)
+    expect_false(identical(.misha$GROOT, root))
+    expect_equal(as.character(gintervals.all()$chrom), c("chrZ", "chrB"))
+    expect_equal(gseq.extract(gintervals("chrZ", 0, 5)), "ACGTA")
+})
+
+test_that("no root of a FASTA stays pinned or superseded after a dataset reload or a gwith.db", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- write_fasta_with_index(file.path(dir, "g.fa"), list(chrA = "ACGTACGTAC"))
+    Sys.chmod(c(fa, paste0(fa, ".fai")), "0440", use_umask = FALSE)
+    gsetroot(fa)
+    ds <- file.path(dir, "ds")
+    dir.create(file.path(ds, "tracks"), recursive = TRUE)
+    file.copy(file.path(.misha$GROOT, "chrom_sizes.txt"), ds)
+    gdataset.load(ds)
+    gdataset.load(ds, force = TRUE)
+    expect_equal(get(.misha$GROOT, envir = .gfasta_roots)$pins, 0)
+    gdataset.unload(ds)
+
+    # a newer root made inside gwith.db: the next gsetroot opens it and removes the older one
+    old <- .misha$GROOT
+    other <- write_fasta_with_index(file.path(dir, "o.fa"), list(chrO = "GGGG"))
+    gwith.db(other, {
+        Sys.setFileTime(paste0(fa, ".fai"), Sys.time() + 10)
+        gsetroot(fa)
+    })
+    expect_equal(.misha$GROOT, old)
+    expect_length(fasta_roots_of(fa), 2)
+    gsetroot(fa)
+    expect_false(identical(.misha$GROOT, old))
+    expect_false(dir.exists(old))
+    expect_length(fasta_roots_of(fa), 1)
+    # removing a root leaves the mode of the FASTA and its index
+    expect_equal(file.mode(c(fa, paste0(fa, ".fai"))), as.octmode(c("440", "440")))
+})
+
+test_that("gsetroot and the sequence reader refuse the same FASTA indexes", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- write_fasta_with_index(file.path(dir, "x.fa"), list(chrA = "ACGTACGTAC", chrB = "GGCC"), width = 10)
+    fai <- paste0(fa, ".fai")
+    good <- readBin(fai, "raw", 1000)
+    line <- function(name, rest = "\t10\t6\t10\t11\n") c(name, charToRaw(rest), charToRaw("chrB\t4\t23\t4\t5\n"))
+    bad <- list(
+        huge_lb = line(charToRaw("chrA"), "\t10\t6\t99999999999999999999\t11\n"),
+        int64_plus1 = line(charToRaw("chrA"), "\t10\t9223372036854775808\t10\t11\n"),
+        del = line(as.raw(c(0x63, 0x7f))),
+        ctrl = line(as.raw(c(0x63, 0x01, 0x61))),
+        space = line(charToRaw("c a")),
+        empty = line(raw(0)),
+        latin1 = line(as.raw(c(0x63, 0xe9))),
+        past_end = line(charToRaw("chrA"), "\t10\t60\t10\t11\n"),
+        dup = c(charToRaw("chrB\t10\t6\t10\t11\n"), charToRaw("chrB\t4\t23\t4\t5\n"))
+    )
+    for (case in names(bad)) {
+        # at gsetroot
+        writeBin(bad[[case]], fai)
+        expect_error(gsetroot(fa), "FASTA index", info = case)
+        # an index that gsetroot accepted, changed after
+        writeBin(good, fai)
+        Sys.setFileTime(fai, Sys.time() + runif(1, 1, 1e5))
+        gsetroot(fa)
+        writeBin(bad[[case]], fai)
+        err <- tryCatch(gseq.extract(gintervals("chrB", 0, 4)), error = conditionMessage)
+        expect_true(validUTF8(err), info = case)
+        expect_match(err, "The FASTA index of .*x\\.fa refuses chromosome", info = case)
+        expect_match(err, "if the FASTA or its index changed since gsetroot\\(\\), call gsetroot\\(\\) again", info = case)
+        writeBin(good, fai)
+        gdb.init_examples()
+    }
+    # 2^63-1 is a number the index may hold
+    writeBin(line(charToRaw("chrA"), "\t10\t6\t9223372036854775807\t9223372036854775807\n"), fai)
+    gsetroot(fa)
+    expect_equal(gseq.extract(gintervals("chrB", 0, 4)), "GGCC")
+    # a name with a non-ASCII space is UTF-8 text
+    writeBin(c(charToRaw("c a\t10\t6\t10\t11\n"), charToRaw("chrB\t4\t23\t4\t5\n")), fai)
+    Sys.setFileTime(fai, Sys.time() + 7)
+    gsetroot(fa)
+    expect_equal(gseq.extract(gintervals("chrB", 0, 4)), "GGCC")
 })

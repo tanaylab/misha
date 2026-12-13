@@ -58,7 +58,7 @@ gdataset.load <- function(path, force = FALSE, verbose = FALSE) {
     if (path_norm %in% gdatasets) {
         restore <- .gdb.session_restorer()
         reloaded <- FALSE
-        on.exit(if (!reloaded) restore(), add = TRUE)
+        on.exit(restore(discard = reloaded), add = TRUE)
         gdataset.unload(path_norm)
         gdatasets <- get("GDATASETS", envir = .misha)
     }
