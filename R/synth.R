@@ -362,6 +362,10 @@
     }
     out_open <- TRUE
     on.exit(if (out_open) close(out), add = TRUE)
+    # opening truncated the output, so unless the combine finishes, the .fai of an earlier file
+    # is removed
+    combined <- FALSE
+    on.exit(if (!combined && output_format == "fasta") unlink(paste0(path, ".fai")), add = TRUE)
     fai_lines <- character(0)
     has_fai <- output_format == "fasta"
     offset <- 0
@@ -411,6 +415,7 @@
             unlink(fai_path)
         }
     }
+    combined <- TRUE
 
     invisible(NULL)
 }
