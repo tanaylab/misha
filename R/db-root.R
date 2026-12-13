@@ -114,15 +114,22 @@
         identical(marker, files[1]) && identical(linked, files)
 }
 
-# Reads chrom_sizes.txt as gsetroot() does: a data frame of chrom (character) and size
-.gdb.read_chrom_sizes <- function(path) {
-    read.csv(
+# Reads chrom_sizes.txt as gsetroot() does: a data frame of chrom (character) and size. With
+# `bom`, a UTF-8 byte-order mark at the start of the file stays in the first name, as in the FASTA
+# index of a FASTA genome (read.csv drops it in a UTF-8 locale).
+.gdb.read_chrom_sizes <- function(path, bom = FALSE) {
+    sizes <- read.csv(
         path,
         sep = "\t",
         header = FALSE,
         col.names = c("chrom", "size"),
         colClasses = c("character", "numeric")
     )
+    mark <- as.raw(c(0xef, 0xbb, 0xbf))
+    if (bom && nrow(sizes) && identical(readBin(path, "raw", 3), mark) && !identical(utils::head(charToRaw(sizes$chrom[1]), 3), mark)) {
+        sizes$chrom[1] <- paste0(rawToChar(mark), sizes$chrom[1])
+    }
+    sizes
 }
 
 # Reads and checks the FASTA index `fai` of the FASTA file `fasta`: 5 tab-separated columns (name,
@@ -130,9 +137,21 @@
 # names of UTF-8 text without spaces or control characters (bytes 0 to 32 and 127), and for each
 # record with bases a line layout and an extent that fit in the file.
 # Lines end at LF, CRLF or a lone CR, and lines of only spaces and tabs are skipped; the sequence
-# reader (GenomeSeqFetch.cpp) reads the index the same way. Returns the names and the lengths.
+# reader (GenomeSeqFetch.cpp) reads the index the same way, as bytes: a NUL byte is refused, and a
+# UTF-8 byte-order mark at the start is part of the first name. Returns the names and the lengths.
 .gfasta_read_fai <- function(fai, fasta) {
-    lines <- readLines(fai, warn = FALSE)
+    data <- readBin(fai, "raw", file.size(fai))
+    nul <- which(data == as.raw(0))
+    if (length(nul)) {
+        stop(sprintf("FASTA index %s has a NUL byte (byte %.0f), which a FASTA index cannot hold", fai, nul[1]), call. = FALSE)
+    }
+    cr <- which(data == as.raw(13))
+    crlf <- cr[cr < length(data) & data[cr + 1] == as.raw(10)]
+    if (length(crlf)) {
+        data <- data[-crlf]
+    }
+    data[data == as.raw(13)] <- as.raw(10)
+    lines <- strsplit(rawToChar(data), "\n", fixed = TRUE, useBytes = TRUE)[[1]]
     # (strsplit drops an empty last field; the tab added keeps it, so a trailing tab is a 6th column)
     rows <- strsplit(paste0(lines[!grepl("^[ \t]*$", lines, useBytes = TRUE)], "\t"), "\t", fixed = TRUE, useBytes = TRUE)
     if (!length(rows) || any(lengths(rows) != 5)) {
@@ -261,7 +280,7 @@
     sizes <- tempfile("chrom_sizes")
     on.exit(unlink(sizes), add = TRUE)
     writeLines(sprintf("%s\t%.0f", contigs$name, contigs$length), sizes)
-    back <- tryCatch(suppressWarnings(.gdb.read_chrom_sizes(sizes)$chrom), error = function(e) {
+    back <- tryCatch(suppressWarnings(.gdb.read_chrom_sizes(sizes, bom = TRUE)$chrom), error = function(e) {
         if (.gtime_limit_reached(e)) stop(e)
         character(0)
     })
@@ -381,7 +400,7 @@ gsetroot <- function(groot = NULL, dir = NULL, rescan = FALSE) {
     }
 
     chromsizes <- tryCatch(
-        .gdb.read_chrom_sizes(chrom_sizes_path),
+        .gdb.read_chrom_sizes(chrom_sizes_path, bom = .gdb.is_fasta_root(groot)),
         error = function(e) {
             stop(sprintf("Failed to read chrom_sizes.txt from '%s': %s", groot, e$message), call. = FALSE)
         }
