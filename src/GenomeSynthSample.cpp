@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <csignal>
 #include <climits>
 #include <tuple>
 #include <cstdint>
@@ -95,6 +96,30 @@ static void fasta_write_failed(const char* output_path, const string& written_pa
 /**
  * Helper: Write sequence to .seq binary format.
  */
+/**
+ * Ignores SIGPIPE while it exists (if active) and restores the previous action when it goes, so
+ * that a write to a pipe or FIFO without a reader fails with EPIPE and is reported as a failed
+ * write, instead of raising R's SIGPIPE error out of the C++ code.
+ */
+struct SigpipeIgnored {
+    bool active;
+    struct sigaction old_act;
+    explicit SigpipeIgnored(bool on) : active(on) {
+        if (active) {
+            struct sigaction act;
+            memset(&act, 0, sizeof(act));
+            act.sa_handler = SIG_IGN;
+            sigemptyset(&act.sa_mask);
+            active = !sigaction(SIGPIPE, &act, &old_act);
+        }
+    }
+    ~SigpipeIgnored() {
+        if (active) {
+            sigaction(SIGPIPE, &old_act, NULL);
+        }
+    }
+};
+
 static void write_seq(BufferedFile& bfile, const vector<char>& seq) {
     bfile.write(&seq[0], seq.size());
 }
@@ -298,7 +323,9 @@ SEXP C_gsynth_sample(SEXP _cdf_list, SEXP _breaks, SEXP _bin_indices,
         GenomeSeqFetch seqfetch;
         seqfetch.set_seqdir(string(rdb::get_groot(_envir)) + "/seq");
 
-        // Open output file (only if not vector mode)
+        // Open output file (only if not vector mode). Declared before the output streams, so
+        // SIGPIPE stays ignored until they are closed, on every exit path.
+        SigpipeIgnored sigpipe_ignored(output_format != 2);
         ofstream fasta_ofs;
         BufferedFile seq_bfile;
         vector<FaiEntry> fai_entries;  // collected during FASTA write, flushed after
