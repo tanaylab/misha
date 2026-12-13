@@ -739,3 +739,51 @@ test_that("gsetroot and the sequence reader refuse the same FASTA indexes", {
     gsetroot(fa)
     expect_equal(gseq.extract(gintervals("chrB", 0, 4)), "GGCC")
 })
+
+test_that("a time limit or an interrupt while gsetroot opens the root of a FASTA again is raised and keeps the root", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    fa <- write_fasta_with_index(file.path(dir, "g.fa"), list(chrA = "ACGTACGTAC"))
+    gsetroot(fa)
+    root <- .misha$GROOT
+    open_root <- gsetroot
+    conditions <- list(
+        time_limit = simpleError(gettext("reached elapsed time limit", domain = "R")),
+        cpu_limit = simpleError(paste("Failed to read chrom_sizes.txt:", gettext("reached CPU time limit", domain = "R"))),
+        # as an interrupt is signalled: a condition of class "interrupt", not an error
+        interrupt = structure(class = c("interrupt", "condition"), list(message = "", call = NULL))
+    )
+    for (case in names(conditions)) {
+        local({
+            local_mocked_bindings(gsetroot = function(groot, ...) {
+                if (identical(groot, root)) stop(conditions[[case]])
+                open_root(groot, ...)
+            })
+            raised <- tryCatch(
+                {
+                    gsetroot(fa)
+                    "none"
+                },
+                error = function(e) "error",
+                interrupt = function(e) "interrupt"
+            )
+            expect_equal(raised, if (case == "interrupt") "interrupt" else "error", info = case)
+        })
+        expect_true(dir.exists(root), info = case)
+        expect_equal(fasta_roots_of(fa), root, info = case)
+        gsetroot(fa)
+        expect_equal(.misha$GROOT, root, info = case)
+        expect_equal(gseq.extract(gintervals("chrA", 0, 5)), "ACGTA", info = case)
+    }
+    # any other error opening the root makes a new one
+    local({
+        local_mocked_bindings(gsetroot = function(groot, ...) {
+            if (identical(groot, root)) stop("broken")
+            open_root(groot, ...)
+        })
+        gsetroot(fa)
+    })
+    expect_false(identical(.misha$GROOT, root))
+    expect_false(dir.exists(root))
+    expect_equal(gseq.extract(gintervals("chrA", 0, 5)), "ACGTA")
+})
