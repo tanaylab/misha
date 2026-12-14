@@ -293,6 +293,278 @@ void GenomeSeqFetch::set_substitution(const SeqSubstitution &sub)
 	m_cache_valid = false;  // the cached read may carry the previous substitution
 }
 
+void SeqEdits::add(int64_t s, int64_t e, std::string bases)
+{
+	start.push_back(s);
+	end.push_back(e);
+	seq.push_back(std::move(bases));
+}
+
+void SeqEdits::finish()
+{
+	const size_t n = start.size();
+	std::vector<size_t> order(n);
+	for (size_t i = 0; i < n; ++i)
+		order[i] = i;
+	std::stable_sort(order.begin(), order.end(), [this](size_t x, size_t y) {
+		return start[x] != start[y] ? start[x] < start[y] : end[x] < end[y];
+	});
+	std::vector<int64_t> s(n), e(n);
+	std::vector<std::string> b(n);
+	for (size_t i = 0; i < n; ++i) {
+		s[i] = start[order[i]];
+		e[i] = end[order[i]];
+		b[i] = std::move(seq[order[i]]);
+	}
+	start.swap(s);
+	end.swap(e);
+	seq.swap(b);
+
+	index();
+}
+
+void SeqEdits::assign_sorted(const int64_t *s, const int64_t *e, const char *chars, const uint32_t *at, size_t n)
+{
+	start.assign(s, s + n);
+	end.assign(e, e + n);
+	seq.resize(n);
+	for (size_t i = 0; i < n; ++i)
+		seq[i].assign(chars + at[i], at[i + 1] - at[i]);
+	index();
+}
+
+void SeqEdits::index()
+{
+	const size_t n = start.size();
+	m_after.resize(n);
+	m_changing.clear();
+	int64_t total = 0;
+	for (size_t i = 0; i < n; ++i) {
+		if (end[i] < start[i])
+			TGLError("edit with end < start");
+		if (i && start[i] < end[i - 1])
+			TGLError("edits of one sequence overlap");
+		const int64_t change = (int64_t)seq[i].size() - (end[i] - start[i]);
+		if (change)
+			m_changing.push_back(i);
+		total += change;
+		m_after[i] = total;
+	}
+}
+
+void SeqEdits::overwrite(int64_t pos, char *buf, int64_t n) const
+{
+	// the ends are sorted as the starts are, since the edits do not overlap
+	for (size_t i = std::upper_bound(end.begin(), end.end(), pos) - end.begin(); i < start.size() && start[i] < pos + n; ++i) {
+		if ((int64_t)seq[i].size() != end[i] - start[i])
+			continue;
+		const int64_t from = std::max(start[i], pos), to = std::min(end[i], pos + n);
+		if (to <= from)
+			continue;
+		char *dst = buf + (from - pos);
+		const char *src = seq[i].data() + (from - start[i]);
+		if (!ref_case)
+			memcpy(dst, src, to - from);
+		else
+			for (int64_t k = 0; k < to - from; ++k)
+				dst[k] = islower((unsigned char)dst[k]) ? (char)tolower((unsigned char)src[k]) : src[k];
+	}
+}
+
+void SeqRowEdits::set(const int64_t *row, const int64_t *s, const int64_t *e, std::vector<char> &&chars, std::vector<uint32_t> &&at,
+                      bool keep)
+{
+	const size_t n = at.size() - 1;
+	auto before = [&](size_t x, size_t y) {
+		return row[x] != row[y] ? row[x] < row[y] : s[x] != s[y] ? s[x] < s[y] : e[x] < e[y];
+	};
+	bool sorted = true;
+	for (size_t i = 1; i < n && sorted; ++i)
+		sorted = !before(i, i - 1);
+
+	std::vector<int64_t> sorted_row;
+	if (sorted) {
+		if (!keep) {
+			m_start.assign(s, s + n);
+			m_end.assign(e, e + n);
+		}
+		bases = std::move(chars);
+		seq_at = std::move(at);
+	} else {
+		std::vector<size_t> order(n);
+		for (size_t i = 0; i < n; ++i)
+			order[i] = i;
+		std::stable_sort(order.begin(), order.end(), before);
+		m_start.resize(n);
+		m_end.resize(n);
+		seq_at.resize(n + 1);
+		bases.resize(chars.size());
+		sorted_row.resize(n);
+		uint32_t pos = 0;
+		for (size_t i = 0; i < n; ++i) {
+			const size_t j = order[i];
+			m_start[i] = s[j];
+			m_end[i] = e[j];
+			sorted_row[i] = row[j];
+			seq_at[i] = pos;
+			std::copy(chars.begin() + at[j], chars.begin() + at[j + 1], bases.begin() + pos);
+			pos += at[j + 1] - at[j];
+		}
+		seq_at[n] = pos;
+		row = sorted_row.data();
+	}
+	start = sorted && keep ? s : m_start.data();
+	end = sorted && keep ? e : m_end.data();
+	rows.clear();
+	first.clear();
+	for (size_t i = 0; i < n; ++i) {
+		if (!i || row[i] != row[i - 1]) {
+			rows.push_back(row[i]);
+			first.push_back((uint32_t)i);
+		}
+	}
+	first.push_back((uint32_t)n);
+	rows.shrink_to_fit();
+	first.shrink_to_fit();
+
+	changing.assign(rows.size(), 0);
+	for (size_t k = 0; k < rows.size(); ++k) {
+		for (size_t i = first[k]; i < first[k + 1]; ++i) {
+			if (end[i] < start[i])
+				TGLError("edit with end < start");
+			if (i > first[k] && start[i] < end[i - 1])
+				TGLError("edits of one sequence overlap");
+			if ((int64_t)(seq_at[i + 1] - seq_at[i]) != end[i] - start[i])
+				changing[k] = 1;
+		}
+	}
+}
+
+void SeqRowEdits::overwrite(size_t k, int64_t pos, char *buf, int64_t n) const
+{
+	// the ends are sorted as the starts are, since the edits do not overlap
+	const size_t hi = first[k + 1];
+	for (size_t i = std::upper_bound(end + first[k], end + hi, pos) - end; i < hi && start[i] < pos + n; ++i) {
+		if ((int64_t)(seq_at[i + 1] - seq_at[i]) != end[i] - start[i])
+			continue;
+		const int64_t from = std::max(start[i], pos), to = std::min(end[i], pos + n);
+		if (to <= from)
+			continue;
+		char *dst = buf + (from - pos);
+		const char *src = bases.data() + seq_at[i] + (from - start[i]);
+		if (!ref_case)
+			memcpy(dst, src, to - from);
+		else
+			for (int64_t j = 0; j < to - from; ++j)
+				dst[j] = islower((unsigned char)dst[j]) ? (char)tolower((unsigned char)src[j]) : src[j];
+	}
+}
+
+size_t SeqRowEdits::find(int64_t row, size_t hint) const
+{
+	const size_t n = rows.size();
+	if (hint < n && rows[hint] == row)
+		return hint;
+	if (hint + 1 < n && rows[hint + 1] == row)
+		return hint + 1;
+	const size_t i = std::lower_bound(rows.begin(), rows.end(), row) - rows.begin();
+	return i < n && rows[i] == row ? i : n;
+}
+
+bool SeqEdits::changes_length(int64_t a, int64_t b) const
+{
+	// the first such edit that ends at a or later
+	auto it = std::partition_point(m_changing.begin(), m_changing.end(), [&](size_t i) { return end[i] < a; });
+	return it != m_changing.end() && start[*it] <= b;
+}
+
+void GenomeSeqFetch::set_edits(std::vector<SeqEdits> &&edits, int anchor)
+{
+	m_edits = std::move(edits);
+	m_row_edits.reset();
+	m_row_cur = nullptr;
+	m_row_idx = 0;
+	m_anchor = anchor;
+	m_piece_on = false;
+	m_cache_valid = false;
+}
+
+void GenomeSeqFetch::set_row_edits(std::shared_ptr<const SeqRowEdits> edits, int anchor)
+{
+	m_row_edits = edits && !edits->empty() ? std::move(edits) : nullptr;
+	m_row_buf.ref_case = m_row_edits && m_row_edits->ref_case;
+	m_edits.clear();
+	m_row_cur = nullptr;
+	m_row_idx = m_row_edits ? m_row_edits->rows.size() : 0;
+	m_row_hint = 0;
+	m_row_chromid = -1;
+	m_anchor = anchor;
+	m_piece_on = false;
+	m_cache_valid = false;
+}
+
+bool GenomeSeqFetch::set_row(int64_t row, int chromid)
+{
+	const SeqRowEdits &all = *m_row_edits;   // has_row_edits()
+	const size_t idx = all.find(row, m_row_hint);
+	const bool has = idx < all.rows.size();
+	// Rows without edits read the same bases
+	if (idx == m_row_idx && (!has || chromid == m_row_chromid))
+		return false;
+	m_row_cur = nullptr;
+	if (has) {
+		m_row_hint = idx;
+		if (all.changing[idx]) {
+			const size_t lo = all.first[idx];
+			m_row_buf.assign_sorted(all.start + lo, all.end + lo, all.bases.data(),
+			                        all.seq_at.data() + lo, all.first[idx + 1] - lo);
+			m_row_cur = &m_row_buf;
+		}
+	}
+	m_row_idx = idx;
+	m_row_chromid = chromid;
+	m_piece_on = false;
+	m_cache_valid = false;
+	return true;
+}
+
+bool GenomeSeqFetch::set_piece(int chromid, int64_t start, int64_t end, const GenomeChromKey &chromkey)
+{
+	const SeqEdits *edits = edits_of(chromid);
+	const bool touched = edits && end > start && edits->changes_length(start, end);
+	if (!touched) {
+		if (!m_piece_on)
+			return false;
+		m_piece_on = false;
+		m_cache_valid = false;
+		return true;
+	}
+	if (m_piece_on && m_piece_chromid == chromid && m_piece_start == start && (int64_t)m_piece.size() == end - start)
+		return false;
+	m_piece_on = false;
+	m_cache_valid = false;
+	m_piece.resize(end - start);
+	edits->window(start, end - start, m_anchor, [&](int64_t pos, int64_t n, char *dst) {
+		read_reference(chromid, pos, n, chromkey, dst);
+	}, m_piece.data());
+	m_piece_chromid = chromid;
+	m_piece_start = start;
+	m_piece_on = true;
+	return true;
+}
+
+void GenomeSeqFetch::read_reference(int chromid, int64_t pos, int64_t n, const GenomeChromKey &chromkey, char *dst)
+{
+	const int64_t from = std::max<int64_t>(pos, 0);
+	const int64_t to = std::min<int64_t>(pos + n, (int64_t)chromkey.get_chrom_size(chromid));
+	memset(dst, 'N', n);
+	if (from >= to)
+		return;
+	read_raw(GInterval(chromid, from, to, 0), chromkey, m_ref_buf);
+	// a per-chromosome sequence file shorter than its chromosome gives fewer bases
+	memcpy(dst + (from - pos), m_ref_buf.data(), std::min<int64_t>((int64_t)m_ref_buf.size(), to - from));
+}
+
 void GenomeSeqFetch::read_interval(const GInterval &interval, const GenomeChromKey &chromkey, vector<char> &result)
 {
 	// Check cache first
@@ -306,6 +578,59 @@ void GenomeSeqFetch::read_interval(const GInterval &interval, const GenomeChromK
 		return;
 	}
 
+	result.clear();
+
+	// Inside the piece: its edited bases. No scorer reads past the piece while one is set
+	// (exact_reads()); a read that did would take the usual path below.
+	if (m_piece_on && interval.chromid == m_piece_chromid && interval.start >= m_piece_start &&
+	    interval.end > interval.start && interval.end <= m_piece_start + (int64_t)m_piece.size()) {
+		result.assign(m_piece.begin() + (interval.start - m_piece_start), m_piece.begin() + (interval.end - m_piece_start));
+	} else {
+		read_raw(interval, chromkey, result);
+
+		// Edits that keep the length, in genome coordinates, before the reverse complement.
+		// Their bases carry their case, or take that of the bases they replace (ref_case).
+		if (const SeqEdits *edits = edits_of(interval.chromid))
+			edits->overwrite(interval.start, result.data(), (int64_t)result.size());
+		else if (row_has_edits() && interval.chromid == m_row_chromid)
+			m_row_edits->overwrite(m_row_idx, interval.start, result.data(), (int64_t)result.size());
+
+		// The substituted base takes the case of the base it replaces, so masked.*
+		// sees the same mask. Applied before the reverse complement, in genome
+		// coordinates; the read starts at interval.start in both modes.
+		if (m_sub.chromid == interval.chromid && m_sub.pos >= interval.start &&
+		    m_sub.pos < interval.start + (int64_t)result.size()) {
+			char &c = result[m_sub.pos - interval.start];
+			c = islower((unsigned char)c) ? (char)tolower(m_sub.base) : m_sub.base;
+		}
+	}
+
+	// Apply reverse-complement if needed (same for both modes)
+	if (interval.strand == -1) {
+		size_t len = result.size();
+		for (size_t i = 0; i < len / 2; ++i) {
+			char tmp = basepair2complementary(result[len - 1 - i]);
+			result[len - 1 - i] = basepair2complementary(result[i]);
+			result[i] = tmp;
+		}
+		// Handle middle element for odd-length sequences
+		if (len % 2 == 1) {
+			result[len / 2] = basepair2complementary(result[len / 2]);
+		}
+	}
+
+	// Update cache only for reasonably small sequences to avoid expensive copies
+	if (result.size() <= 131072) { // <=128KB
+		m_cached_interval = interval;
+		m_cached_seq = result;
+		m_cache_valid = true;
+	} else {
+		m_cache_valid = false;
+	}
+}
+
+void GenomeSeqFetch::read_raw(const GInterval &interval, const GenomeChromKey &chromkey, vector<char> &result)
+{
 	result.clear();
 
 	if (m_fasta_mode) {
@@ -397,38 +722,6 @@ void GenomeSeqFetch::read_interval(const GInterval &interval, const GenomeChromK
 
 			TGLError<GenomeSeqFetch>(FILE_READ_FAILED, "Reading sequence file %s failed", m_bfile.file_name().c_str());
 		}
-	}
-
-	// The substituted base takes the case of the base it replaces, so masked.*
-	// sees the same mask. Applied before the reverse complement, in genome
-	// coordinates; the read starts at interval.start in both modes.
-	if (m_sub.chromid == interval.chromid && m_sub.pos >= interval.start &&
-	    m_sub.pos < interval.start + (int64_t)result.size()) {
-		char &c = result[m_sub.pos - interval.start];
-		c = islower((unsigned char)c) ? (char)tolower(m_sub.base) : m_sub.base;
-	}
-
-	// Apply reverse-complement if needed (same for both modes)
-	if (interval.strand == -1) {
-		size_t len = result.size();
-		for (size_t i = 0; i < len / 2; ++i) {
-			char tmp = basepair2complementary(result[len - 1 - i]);
-			result[len - 1 - i] = basepair2complementary(result[i]);
-			result[i] = tmp;
-		}
-		// Handle middle element for odd-length sequences
-		if (len % 2 == 1) {
-			result[len / 2] = basepair2complementary(result[len / 2]);
-		}
-	}
-
-	// Update cache only for reasonably small sequences to avoid expensive copies
-	if (result.size() <= 131072) { // <=128KB
-		m_cached_interval = interval;
-		m_cached_seq = result;
-		m_cache_valid = true;
-	} else {
-		m_cache_valid = false;
 	}
 }
 
