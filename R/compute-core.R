@@ -187,6 +187,11 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
         fullpath <- .gintervals.check_new_set(intervals.set.out)
     }
 
+    # Virtual tracks whose edits address rows of the iterator: their literal edits for this query
+    if (.gvtrack_edits_set_rows(tracks, intervals, .iterator)) {
+        on.exit(.gvtrack_edits_clear_rows(), add = TRUE)
+    }
+
     # intervals can be NULL if gextract is piped with gscreen and the latter returns NULL
     success <- FALSE
     res <- NULL

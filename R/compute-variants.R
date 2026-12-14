@@ -103,6 +103,10 @@ gextract.variants <- function(expr = NULL, intervals = NULL, variants = NULL, it
     if (!is.null(score.thresh)) {
         score.thresh <- .coerce_score_thresh(score.thresh)
     }
+    edited <- .gvtrack_edits_in_exprs(expr)
+    if (length(edited)) {
+        stop(sprintf("gextract.variants: virtual track %s has edits of its own", sort(edited)[1]), call. = FALSE)
+    }
     reach <- .gvariants_reach(expr)
     if (!is.null(variants)) {
         variants <- .gvariants_check(variants)

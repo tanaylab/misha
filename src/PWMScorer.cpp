@@ -801,7 +801,8 @@ double PWMScorer::score_with_spatial(const std::string& target, int64_t motif_le
 const float* PWMScorer::scores_ahead(const std::string& target, const GInterval& expanded_interval,
                                      size_t in_lo, size_t n, const GenomeChromKey& chromkey)
 {
-    if (n >= kScoreBlock)
+    // Not past the read asked for while reads depend on the interval scored
+    if (n >= kScoreBlock || m_seqfetch_ptr->exact_reads())
         return nullptr;
     const size_t m = m_pssm.size();
     const size_t nlet = n + m - 1;

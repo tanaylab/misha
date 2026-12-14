@@ -64,6 +64,12 @@ class TrackExpressionVars {
 public:
 	void set_substitution(const SeqSubstitution &sub);
 
+	// Whether a sequence virtual track has edits by iterator row
+	bool has_row_edits() const { return m_has_row_edits; }
+	// The row (0-based) of the caller's intervals of the interval that set_vars() is given
+	// next: a sequence virtual track with edits by iterator row reads that row's edits.
+	void set_edit_row(int64_t row) { m_edit_row = row; }
+
     struct Binned_pv {
    		vector<double> bins;
         BinFinder  binfinder;
@@ -194,6 +200,10 @@ public:
         Iterator_modifier1D *seq_imdf1d{NULL};
         // Filter for masking genomic regions (applied after iterator modifiers)
         std::shared_ptr<Genome1DFilter> filter;
+        // The fetcher a sequence-based virtual track reads through: the shared one, or its
+        // own when it has edits (has_edits)
+        GenomeSeqFetch *seqfetch{NULL};
+        bool has_edits{false};
     };
 
     typedef vector<Track_var> Track_vars;
@@ -388,6 +398,12 @@ private:
 	// Shared sequence fetcher for all sequence-based vtracks to enable caching
 	GenomeSeqFetch          m_shared_seqfetch;
 	SeqSubstitution         m_substitution;
+	// The fetchers of the sequence virtual tracks that have edits, one each
+	std::vector<std::unique_ptr<GenomeSeqFetch>> m_edit_seqfetches;
+	bool                    m_has_row_edits{false};
+	int64_t                 m_edit_row{-1};
+	// A virtual track with edits by iterator row that the query left without literal edits
+	string                  m_unresolved_row_edits;
 
 	// Processors for different variable types (using pointers to avoid circular dependency)
 	std::unique_ptr<TrackVarProcessor>       m_track_processor;
@@ -411,6 +427,7 @@ private:
 										  const vector<unsigned> &slice, GenomeTrackArrays::SliceFunctions slice_func, double slice_percentile,
 										  const Iterator_modifier1D &imdf1d, const Iterator_modifier2D &imdf2d);
 	Track_var           &add_track_var(const string &track);
+	GenomeSeqFetch      *vtrack_seqfetch(Track_var &var, SEXP rvtrack, const string &vtrack);
 	void                 add_vtrack_var(const string &track, SEXP rvtrack);
 	Track_var           &add_vtrack_var_src_track(SEXP rvtrack, const string &vtrack, const string &track);
 	Interv_var          &add_vtrack_var_src_interv(SEXP rvtrack, const string &vtrack, GIntervals &intervs1d, GIntervals2D &intervs2d);

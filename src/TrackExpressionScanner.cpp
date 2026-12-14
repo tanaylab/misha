@@ -455,6 +455,9 @@ void TrackExprScanner::fill_slot1d(unsigned idx, bool set_vars)
 	if (set_vars) {
 		if (m_row_subs)
 			m_expr_vars.set_substitution((*m_row_subs)[((TrackExpression1DIterator *)m_expr_itr)->get_cur_scope_idx()]);
+		// Edits by iterator row: the row is that of the caller's intervals, as intervalID reports it
+		if (m_expr_vars.has_row_edits())
+			m_expr_vars.set_edit_row((int64_t)m_iu.get_orig_interv_idx(m_1d.expr_itr_scope_intervals[idx]));
 		m_expr_vars.set_vars(interval, idx);
 	}
 	m_expr_itr->next();

@@ -182,6 +182,134 @@ void TrackExpressionVars::set_substitution(const SeqSubstitution &sub)
 	}
 }
 
+// The columns of a table of literal edits: starts and ends (numeric) and the bases (strings)
+namespace {
+struct EditColumns {
+	SEXP     starts, ends, seqs;
+	R_xlen_t num;
+
+	EditColumns(SEXP redits, const string &vtrack) {
+		if (!Rf_isVectorList(redits))
+			verror("Virtual track %s: invalid format of the edits", vtrack.c_str());
+		starts = get_rvector_col(redits, "start", vtrack.c_str(), false);
+		ends = get_rvector_col(redits, "end", vtrack.c_str(), false);
+		seqs = get_rvector_col(redits, "seq", vtrack.c_str(), false);
+		if (!Rf_isReal(starts) || !Rf_isReal(ends) || !Rf_isString(seqs) ||
+			Rf_xlength(starts) != Rf_xlength(seqs) || Rf_xlength(ends) != Rf_xlength(seqs))
+			verror("Virtual track %s: invalid format of the edits", vtrack.c_str());
+		num = Rf_xlength(seqs);
+	}
+
+	int64_t start(R_xlen_t i) const { return (int64_t)REAL(starts)[i]; }
+	int64_t end(R_xlen_t i) const { return (int64_t)REAL(ends)[i]; }
+	const char *bases(R_xlen_t i) const { return CHAR(STRING_ELT(seqs, i)); }
+};
+}  // namespace
+
+// The fetcher a sequence virtual track reads through: the shared one, or one of its own that
+// carries the virtual track's edits. The virtual track holds them as a list element "edits": for
+// edits_by "chrom", literal edits (chrom, start, end, seq) against the genome; for edits_by "row",
+// a table by iterator row, whose literal edits for this query (row, 0-based, start, end, seq)
+// gextract() leaves in GVTRACK_ROW_EDITS under the virtual track's name. A query that does not
+// leave them cannot apply the table: init() refuses it.
+GenomeSeqFetch *TrackExpressionVars::vtrack_seqfetch(Track_var &var, SEXP rvtrack, const string &vtrack)
+{
+	var.seqfetch = &m_shared_seqfetch;
+	SEXP redits = get_rvector_col(rvtrack, "edits", vtrack.c_str(), false);
+	if (Rf_isNull(redits))
+		return var.seqfetch;
+
+	SEXP rby = get_rvector_col(rvtrack, "edits_by", vtrack.c_str(), false);
+	if (!Rf_isString(rby) || Rf_length(rby) != 1)
+		verror("Virtual track %s: invalid format of the edits", vtrack.c_str());
+	const bool by_row = !strcmp(CHAR(STRING_ELT(rby, 0)), "row");
+
+	// left 0, right 1, center 2; without an anchor every edit keeps the length
+	SEXP ranchor = get_rvector_col(rvtrack, "anchor", vtrack.c_str(), false);
+	int anchor = 0;
+	if (Rf_isString(ranchor) && Rf_length(ranchor) == 1) {
+		const char *a = CHAR(STRING_ELT(ranchor, 0));
+		anchor = !strcmp(a, "right") ? 1 : !strcmp(a, "center") ? 2 : 0;
+	}
+
+	m_edit_seqfetches.emplace_back(new GenomeSeqFetch());
+	GenomeSeqFetch *fetch = m_edit_seqfetches.back().get();
+	fetch->set_seqdir(m_groot + "/seq");
+	var.seqfetch = fetch;
+	var.has_edits = true;
+
+	string why;
+	if (by_row) {
+		SEXP rall = find_in_misha(m_iu.get_env(), "GVTRACK_ROW_EDITS");
+		SEXP rrows = R_NilValue;
+		if (rall != R_UnboundValue && Rf_isVectorList(rall) && Rf_length(rall))
+			rrows = get_rvector_col(rall, vtrack.c_str(), "GVTRACK_ROW_EDITS", false);
+		if (Rf_isNull(rrows)) {
+			if (m_unresolved_row_edits.empty())
+				m_unresolved_row_edits = vtrack;
+			return fetch;
+		}
+		const EditColumns cols(rrows, vtrack);
+		SEXP rrow = get_rvector_col(rrows, "row", vtrack.c_str(), false);
+		if (!Rf_isReal(rrow) || Rf_xlength(rrow) != cols.num)
+			verror("Virtual track %s: invalid format of the edits", vtrack.c_str());
+		if (!cols.num)
+			return fetch;
+		vector<int64_t> row(cols.num), start(cols.num), end(cols.num);
+		vector<char> chars;
+		vector<uint32_t> at(cols.num + 1);
+		for (R_xlen_t i = 0; i < cols.num; ++i) {
+			const char *s = cols.bases(i);
+			const size_t len = strlen(s);
+			if ((uint64_t)cols.num >= UINT32_MAX || chars.size() + len >= UINT32_MAX)
+				verror("Virtual track %s: too many edits by row, or too many bases in them", vtrack.c_str());
+			row[i] = (int64_t)REAL(rrow)[i];
+			start[i] = cols.start(i);
+			end[i] = cols.end(i);
+			at[i] = (uint32_t)chars.size();
+			chars.insert(chars.end(), s, s + len);
+		}
+		at[cols.num] = (uint32_t)chars.size();
+		auto edits = std::make_shared<SeqRowEdits>();
+		try {
+			edits->set(row.data(), start.data(), end.data(), std::move(chars), std::move(at));
+		} catch (TGLException &e) {
+			why = e.msg();
+		}
+		if (!why.empty())
+			verror("Virtual track %s: %s", vtrack.c_str(), why.c_str());
+		fetch->set_row_edits(std::move(edits), anchor);
+		m_has_row_edits = true;
+		return fetch;
+	}
+
+	const EditColumns cols(redits, vtrack);
+	SEXP rchroms = get_rvector_col(redits, "chrom", vtrack.c_str(), false);
+	if (!Rf_isString(rchroms) || Rf_xlength(rchroms) != cols.num)
+		verror("Virtual track %s: invalid format of the edits", vtrack.c_str());
+	const GenomeChromKey &chromkey = m_iu.get_chromkey();
+	vector<SeqEdits> edits(chromkey.get_num_chroms());
+	for (R_xlen_t i = 0; i < cols.num; ++i) {
+		const char *chrom = CHAR(STRING_ELT(rchroms, i));
+		const int chromid = chromkey.find_chromid(chrom);
+		if (chromid < 0)
+			verror("Virtual track %s: edits on chromosome %s, which is not in the genome", vtrack.c_str(), chrom);
+		if (cols.start(i) < 0 || cols.end(i) > (int64_t)chromkey.get_chrom_size(chromid))
+			verror("Virtual track %s: an edit is not inside its chromosome in the current genome", vtrack.c_str());
+		edits[chromid].add(cols.start(i), cols.end(i), cols.bases(i));
+	}
+	try {
+		for (SeqEdits &e : edits)
+			e.finish();
+	} catch (TGLException &e) {
+		why = e.msg();
+	}
+	if (!why.empty())
+		verror("Virtual track %s: %s", vtrack.c_str(), why.c_str());
+	fetch->set_edits(std::move(edits), anchor);
+	return fetch;
+}
+
 TrackExpressionVars::~TrackExpressionVars()
 {
 	for (Track_vars::iterator ivar = m_track_vars.begin(); ivar != m_track_vars.end(); ivar++)
@@ -509,7 +637,7 @@ void TrackExpressionVars::add_vtrack_var(const string &vtrack, SEXP rvtrack)
 			// Construct scorer with shared sequence fetcher for caching
 			var.pwm_scorer = std::make_unique<PWMScorer>(
 				pwm_params.core.pssm,
-				&m_shared_seqfetch,
+				vtrack_seqfetch(var, rvtrack, vtrack),
 				pwm_params.extend_flag,
 				func == "pwm" ? PWMScorer::TOTAL_LIKELIHOOD :
 				func == "pwm.max" ? PWMScorer::MAX_LIKELIHOOD :
@@ -547,7 +675,7 @@ void TrackExpressionVars::add_vtrack_var(const string &vtrack, SEXP rvtrack)
 			TrackExprParams::KmerParams kmer_params = TrackExprParams::KmerParams::parse(rparams, vtrack);
 
 			KmerCounter::CountMode mode = func == "kmer.count" ? KmerCounter::SUM : KmerCounter::FRACTION;
-			var.kmer_counter = std::make_unique<KmerCounter>(kmer_params.kmer.c_str(), &m_shared_seqfetch, mode,
+			var.kmer_counter = std::make_unique<KmerCounter>(kmer_params.kmer.c_str(), vtrack_seqfetch(var, rvtrack, vtrack), mode,
 			                                                   kmer_params.extend, kmer_params.strand);
 
             // Parse optional iterator modifier (sshift/eshift) for sequence-based vtracks
@@ -574,7 +702,7 @@ void TrackExpressionVars::add_vtrack_var(const string &vtrack, SEXP rvtrack)
 			// Just create the counter with the appropriate mode
 			MaskedBpCounter::CountMode mode =
 				func == "masked.count" ? MaskedBpCounter::COUNT : MaskedBpCounter::FRACTION;
-			var.masked_counter = std::make_unique<MaskedBpCounter>(&m_shared_seqfetch, mode);
+			var.masked_counter = std::make_unique<MaskedBpCounter>(vtrack_seqfetch(var, rvtrack, vtrack), mode);
 
 			// Parse optional iterator modifier (sshift/eshift) for sequence-based vtracks
 			Iterator_modifier1D imdf1d;
@@ -698,7 +826,7 @@ void TrackExpressionVars::add_vtrack_var(const string &vtrack, SEXP rvtrack)
             // Construct scorer with shared sequence fetcher for caching
             var.pwm_edit_distance_scorer = std::make_unique<PWMEditDistanceScorer>(
                 pwm_params.core.pssm,
-                &m_shared_seqfetch,
+                vtrack_seqfetch(var, rvtrack, vtrack),
                 static_cast<float>(pwm_params.core.score_thresh),
                 max_edits,
                 pwm_params.extend_flag,
@@ -807,7 +935,7 @@ void TrackExpressionVars::add_vtrack_var(const string &vtrack, SEXP rvtrack)
             // Construct LSE scorer with shared sequence fetcher
             var.pwm_lse_edit_distance_scorer = std::make_unique<PWMLseEditDistanceScorer>(
                 pwm_params.core.pssm,
-                &m_shared_seqfetch,
+                vtrack_seqfetch(var, rvtrack, vtrack),
                 static_cast<float>(pwm_params.core.score_thresh),
                 max_edits,
                 pwm_params.extend_flag,
@@ -884,7 +1012,7 @@ void TrackExpressionVars::add_vtrack_var(const string &vtrack, SEXP rvtrack)
             // Construct scorer with N_MUTATIONS mode, no max_edits or max_indels
             var.pwm_edit_distance_scorer = std::make_unique<PWMEditDistanceScorer>(
                 pwm_params.core.pssm,
-                &m_shared_seqfetch,
+                vtrack_seqfetch(var, rvtrack, vtrack),
                 static_cast<float>(pwm_params.core.score_thresh),
                 -1,  // max_edits: not applicable for n_mutations
                 pwm_params.extend_flag,
@@ -932,7 +1060,7 @@ void TrackExpressionVars::add_vtrack_var(const string &vtrack, SEXP rvtrack)
             // Construct scorer with shared sequence fetcher for caching
             var.potts_scorer = std::make_unique<PottsScorer>(
                 potts_params.model,
-                &m_shared_seqfetch,
+                vtrack_seqfetch(var, rvtrack, vtrack),
                 potts_params.extend_flag,
                 func == "potts" ? PottsScorer::TOTAL_LIKELIHOOD :
                 func == "potts.max" ? PottsScorer::MAX_LIKELIHOOD :
@@ -957,6 +1085,10 @@ void TrackExpressionVars::add_vtrack_var(const string &vtrack, SEXP rvtrack)
             return;
         }
 	}
+
+	if (!Rf_isNull(get_rvector_col(rvtrack, "edits", vtrack.c_str(), false)))
+		verror("Virtual track %s: edits apply only to a virtual track that reads sequence "
+			   "(src = NULL with a pwm, kmer, masked or potts function)", vtrack.c_str());
 
 	// Only check source if not a sequence-based function
 	SEXP rsrc = get_rvector_col(rvtrack, "src", vtrack.c_str(), false);
@@ -1766,6 +1898,11 @@ void TrackExpressionVars::register_track_functions()
 
 void TrackExpressionVars::init(const TrackExpressionIteratorBase &expr_itr)
 {
+	if (!m_unresolved_row_edits.empty())
+		verror("Virtual track %s: its edits address rows of the iterator (a 'row' table), which only "
+			   "gextract applies, with an intervals data frame as both the intervals and the iterator: "
+			   "gextract(expr, lib, iterator = lib)", m_unresolved_row_edits.c_str());
+
 	m_has_sequence_vars = m_has_track_vars = false;
 	for (const Track_var &var : m_track_vars) {
 		if (is_sequence_based_function(var.val_func))
@@ -2293,7 +2430,7 @@ void TrackExpressionVars::set_vars(unsigned idx)
 
 	// Process sequence-based variables first (PWM, kmer, masked)
 	if (m_has_sequence_vars)
-		m_sequence_processor->process_sequence_vars(m_track_vars, m_interval1d, idx);
+		m_sequence_processor->process_sequence_vars(m_track_vars, m_interval1d, idx, m_edit_row);
 
 	// Process regular track variables
 	if (m_has_track_vars)

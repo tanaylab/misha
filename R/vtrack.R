@@ -1376,16 +1376,16 @@
 #' )
 #' @seealso \code{\link{gvtrack.iterator}}, \code{\link{gvtrack.iterator.2d}}, \code{\link{gvtrack.filter}}
 #' @export gvtrack.create
-gvtrack.create <- function(vtrack = NULL, src = NULL, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ...) {
+gvtrack.create <- function(vtrack = NULL, src = NULL, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ..., edits = NULL, anchor = "center") {
     if (is.null(substitute(vtrack))) {
-        stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ...)", call. = FALSE)
+        stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ..., edits = NULL, anchor = \"center\")", call. = FALSE)
     }
     # aliases: "mean" for "avg", "std" for "stddev", in any case, as the function names are
     if (is.character(func) && length(func) == 1 && !is.na(func) && tolower(func) %in% c("mean", "std")) {
         func <- c(mean = "avg", std = "stddev")[[tolower(func)]]
     }
     if (is.null(substitute(src)) && !(func %in% .VTRACK_SOURCELESS_FUNCS)) {
-        stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ...)", call. = FALSE)
+        stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ..., edits = NULL, anchor = \"center\")", call. = FALSE)
     }
 
     .gcheckroot()
@@ -1428,6 +1428,13 @@ gvtrack.create <- function(vtrack = NULL, src = NULL, func = NULL, params = NULL
     }
     var$func <- func
     var$params <- params
+
+    # Edits of the sequence the virtual track reads
+    .gvtrack_edits_check_source(vtrackstr, var$src, func, edits, anchor)
+    if (!is.null(edits)) {
+        var <- c(var, .gvtrack_edits_prepare(edits, anchor, vtrackstr))
+        .gvtrack_edits_warn_unseeded(edits, vtrackstr)
+    }
 
     .gvtrack.set(vtrackstr, var)
 
@@ -1478,6 +1485,7 @@ gvtrack.info <- function(vtrack = NULL) {
 
     vtrackstr <- do.call(.gvtrack, list(substitute(vtrack)), envir = parent.frame())
     info <- .gvtrack.get(vtrackstr)
+    info$edits_by <- NULL # internal: whether the edits table has chrom or row
 
     # If filter is present, add filter statistics
     if (!is.null(info$filter)) {

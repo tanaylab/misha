@@ -705,7 +705,9 @@ bool PottsScorer::target_from_chunk(const GInterval &expanded, const GenomeChrom
     // The chunk holds the genome as it is; a read under a substitution must
     // see the substituted base, so it fetches. The chunk stays valid for the
     // calls after the substitution is cleared, since it was built without one.
-    if (m_seqfetch_ptr->has_substitution())
+    // The same for a read of an iterator row that has edits, or of a piece that
+    // an edit changes the length of: it must see its own bases.
+    if (m_seqfetch_ptr->has_substitution() || m_seqfetch_ptr->exact_reads())
         return false;
 
     SeqChunk &ch = m_chunk;
