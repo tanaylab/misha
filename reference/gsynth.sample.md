@@ -17,7 +17,10 @@ gsynth.sample(
   intervals = NULL,
   n_samples = 1,
   bin_merge = NULL,
-  cell_merge = NULL
+  cell_merge = NULL,
+  allow_parallel = TRUE,
+  num_cores = NULL,
+  max_chunk_size = NULL
 )
 ```
 
@@ -119,6 +122,44 @@ gsynth.sample(
   cell's CDF (a pointer-level copy inside `cdf_list` — no matrix
   duplication and no change to the C++ hot path).
 
+- allow_parallel:
+
+  Whether several chunks (see `max_chunk_size`) are sampled in parallel
+  processes. When `FALSE` they are sampled one after the other in this
+  process. The sequences are the same either way. Parallel processes
+  share `num_cores`: each extracts its chunks with `gmax.processes` set
+  to `num_cores` divided by the number of processes (at most
+  `gmax.processes`), and with multitasking off when that is 1. With
+  `options(gmultitasking = FALSE)`, `num_cores = 1` or one chunk, the
+  chunks are also sampled one after the other in this process. Chunks
+  sampled in this process are extracted with the session's
+  `gmax.processes` and `gmultitasking`, whatever `num_cores` is.
+
+- num_cores:
+
+  The most parallel processes that sample chunks at once (and the most
+  chunks sampled at once). Defaults to `getOption("gmax.processes")`.
+  With 1, the chunks are sampled in this process (see `allow_parallel`),
+  so their extraction can run more processes than `num_cores`. It does
+  not change the sequences.
+
+- max_chunk_size:
+
+  The most bases a chunk holds. The intervals, in genome order, are cut
+  into chunks of consecutive whole rows of at most `max_chunk_size`
+  bases, a row counting the iterator bins it spans times the bin size
+  (its length for an unstratified model or an iterator that is not a bin
+  size); a row of more bases is a chunk of its own. Defaults to
+  `gmax.data.size` times the bin size of the model's iterator, so that
+  the track values of a chunk fit in one extraction (a row of more bins
+  is extracted in parts); for an unstratified model or an iterator that
+  is not a bin size, one chunk. A call of one chunk draws from `seed` as
+  is. With several chunks each chunk draws from a seed of its own, drawn
+  from `seed` (or from the current random state when `seed` is `NULL`):
+  the sequences do not depend on `allow_parallel` and `num_cores`, but
+  differ from those of one chunk. Nor does the random state the call
+  leaves: it is the state right after the seeds of the chunks are drawn.
+
 ## Value
 
 When output_format is "misha" or "fasta", returns invisible NULL and
@@ -144,6 +185,11 @@ valid context is re-established. Similarly, if a bin has no learned
 statistics (sparse bin with NA CDF), uniform sampling is used for that
 position. Pass `preserve_n = FALSE` to recover the pre-5.6.22 behavior
 of sampling every position regardless of the reference.
+
+**Positions without a bin:** A position without a bin (in a row without
+iterator intervals, or where a track value is `NaN` or outside the
+breaks) is drawn uniformly from A, C, G and T; with `preserve_n = TRUE`
+an N in the reference is still kept as N.
 
 **Sparse bins:** If the model has sparse bins (from `min_obs` during
 training), a warning is issued when sampling regions that fall into
@@ -201,9 +247,9 @@ gsynth.sample(model, synthetic_genome_file,
         list(list(from = 0.04, to = c(0.03, 0.04)))
     )
 )
+#> Sampling synthetic genome...
 #> Extracting track values for sampling...
 #> Warning: 18 sparse bins (with < 1000 observations) will be used during sampling.
 #> These bins will use uniform base distribution. Consider using bin_merge to merge them.
-#> Sampling synthetic genome...
-#> Synthetic genome written to: /tmp/RtmpN2Zika/synthetic_genome.fa
+#> Synthetic genome written to: /tmp/Rtmp96dD4R/synthetic_genome.fa
 ```

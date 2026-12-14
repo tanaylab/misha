@@ -11,7 +11,8 @@ gtrack.import(
   file = NULL,
   binsize = NULL,
   defval = NaN,
-  attrs = NULL
+  attrs = NULL,
+  func = "weighted.mean"
 )
 ```
 
@@ -50,6 +51,19 @@ gtrack.import(
 
   a named vector or list of attributes to be set on the track after
   import
+
+- func:
+
+  per-bin aggregation of the values of a 'Dense' track (positive
+  'binsize'), as in
+  [`gtrack.create_dense`](https://tanaylab.github.io/misha/reference/gtrack.create_dense.md):
+  one of `"weighted.mean"` (default), `"weighted.sum"`, `"max"`,
+  `"min"`, `"median"`, `"count"` and `"coverage"`. `func = "coverage"`
+  on a BED file without scores gives a pileup track (mean number of
+  records per base). A bin gets what
+  [`gtrack.create_dense`](https://tanaylab.github.io/misha/reference/gtrack.create_dense.md)
+  gives it for the records of the file and 'defval'. Must be left at the
+  default for a 'Sparse' track ('binsize' 0) and for a Parquet file.
 
 ## Value
 

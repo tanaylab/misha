@@ -41,5 +41,6 @@ gdb.init_examples()
 outdir <- tempdir()
 gwget("ftp://hgdownload.soe.ucsc.edu/goldenPath/hg19/chromosomes/md5sum.txt", path = outdir)
 #> Downloading ftp://hgdownload.soe.ucsc.edu/goldenPath/hg19/chromosomes/md5sum.txt
+#> Warning: Failed to download ftp://hgdownload.soe.ucsc.edu/goldenPath/hg19/chromosomes/md5sum.txt
 # }
 ```

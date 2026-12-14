@@ -34,7 +34,8 @@ gvtrack.create(
 
 - func:
 
-  function name (see above)
+  function name (see above). `"mean"` is accepted for `"avg"` and
+  `"std"` for `"stddev"`; the virtual track stores the canonical name.
 
 - params:
 

@@ -10,6 +10,12 @@ Functions to manipulate and create tracks
   : Creates a 2D track from tab-delimited file
 - [`gtrack.2d.import_contacts()`](https://tanaylab.github.io/misha/reference/gtrack.2d.import_contacts.md)
   : Creates a track from a file of inter-genomic contacts
+- [`gtrack.2d.get_insu_doms()`](https://tanaylab.github.io/misha/reference/gtrack.2d.get_insu_doms.md)
+  : Domains of an insulation track
+- [`gtrack.2d.get_insu_borders()`](https://tanaylab.github.io/misha/reference/gtrack.2d.get_insu_borders.md)
+  : Borders of an insulation track
+- [`gtrack.array.create()`](https://tanaylab.github.io/misha/reference/gtrack.array.create.md)
+  : Creates an array track from intervals and a matrix of values
 - [`gtrack.array.extract()`](https://tanaylab.github.io/misha/reference/gtrack.array.extract.md)
   : Returns values from 'Array' track
 - [`gtrack.array.get_colnames()`](https://tanaylab.github.io/misha/reference/gtrack.array.get_colnames.md)
@@ -36,6 +42,8 @@ Functions to manipulate and create tracks
   : Creates a 'Sparse' track from intervals and values
 - [`gtrack.create_dense()`](https://tanaylab.github.io/misha/reference/gtrack.create_dense.md)
   : Creates a 'Dense' track from intervals and values
+- [`gtrack.writer()`](https://tanaylab.github.io/misha/reference/gtrack.writer.md)
+  : Creates 'Dense' tracks one chromosome at a time
 - [`gtrack.create_dirs()`](https://tanaylab.github.io/misha/reference/gtrack.create_dirs.md)
   : Create directories needed for track creation
 - [`gtrack.dbs()`](https://tanaylab.github.io/misha/reference/gtrack.dbs.md)
@@ -114,6 +122,8 @@ Functions to manipulate and create virtual tracks
   : Deletes all virtual tracks
 - [`gvtrack.filter()`](https://tanaylab.github.io/misha/reference/gvtrack.filter.md)
   : Attach or clear a genomic mask filter on a virtual track
+- [`gwith.vtracks()`](https://tanaylab.github.io/misha/reference/gwith.vtracks.md)
+  : Evaluates code and undoes the virtual track changes it made
 
 ## Intervals functions
 
@@ -190,6 +200,8 @@ Functions to manipulate and create intervals
   : Calculates an intersection of two sets of intervals
 - [`gintervals.is.bigset()`](https://tanaylab.github.io/misha/reference/gintervals.is.bigset.md)
   : Tests for big intervals set
+- [`gintervals.is_indexed()`](https://tanaylab.github.io/misha/reference/gintervals.is_indexed.md)
+  : Tests whether an intervals set is in indexed format
 - [`gintervals.liftover()`](https://tanaylab.github.io/misha/reference/gintervals.liftover.md)
   : Converts intervals from another assembly
 - [`gintervals.load()`](https://tanaylab.github.io/misha/reference/gintervals.load.md)
@@ -294,6 +306,8 @@ Sequence functions
   : Show optimal edits to reach a PWM score threshold
 - [`gseq.pwm_hits()`](https://tanaylab.github.io/misha/reference/gseq.pwm_hits.md)
   : Find PWM motif hits in DNA sequences
+- [`gseq.pwm_sample()`](https://tanaylab.github.io/misha/reference/gseq.pwm_sample.md)
+  : Draw sequences from a position weight matrix
 - [`gseq.potts()`](https://tanaylab.github.io/misha/reference/gseq.potts.md)
   : Score sequences under a Potts (pairwise energy) model
 - [`gseq.kmer()`](https://tanaylab.github.io/misha/reference/gseq.kmer.md)
@@ -402,6 +416,8 @@ Database functions
   : Pre-install UCSC's gff3ToGenePred binary
 - [`gdb.install_gtf_converter()`](https://tanaylab.github.io/misha/reference/gdb.install_gtf_converter.md)
   : Pre-install UCSC's gtfToGenePred binary
+- [`gdb.install_gc_track()`](https://tanaylab.github.io/misha/reference/gdb.install_gc_track.md)
+  : Create the G or C track of a database from its sequence
 - [`gdb.install_intervals()`](https://tanaylab.github.io/misha/reference/gdb.install_intervals.md)
   : Install interval sets onto an existing groot
 - [`gdb.list_genomes()`](https://tanaylab.github.io/misha/reference/gdb.list_genomes.md)
@@ -412,8 +428,12 @@ Database functions
   : Reloads database from the disk
 - [`gdb.set_readonly_attrs()`](https://tanaylab.github.io/misha/reference/gdb.set_readonly_attrs.md)
   : Sets read-only track attributes
+- [`gdb.subset()`](https://tanaylab.github.io/misha/reference/gdb.subset.md)
+  : Write a self-contained database holding part of the current one
 - [`gdb.unload()`](https://tanaylab.github.io/misha/reference/gdb.unload.md)
   : Unloads the genome database
+- [`gwith.db()`](https://tanaylab.github.io/misha/reference/gwith.db.md)
+  : Evaluates code with another database as the current one
 - [`gdb.convert_to_indexed()`](https://tanaylab.github.io/misha/reference/gdb.convert_to_indexed.md)
   : Change Database to Indexed Genome Format
 - [`gdb.export_fasta()`](https://tanaylab.github.io/misha/reference/gdb.export_fasta.md)

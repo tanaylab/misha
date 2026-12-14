@@ -7,7 +7,12 @@ equal length.
 ## Usage
 
 ``` r
-gseq.onehot(x = NULL, pad = FALSE, dtype = c("raw", "integer", "double"))
+gseq.onehot(
+  x = NULL,
+  pad = FALSE,
+  dtype = c("raw", "integer", "double"),
+  mask = NULL
+)
 ```
 
 ## Arguments
@@ -28,6 +33,16 @@ gseq.onehot(x = NULL, pad = FALSE, dtype = c("raw", "integer", "double"))
 
   storage type of the result: "raw" (one byte per value, the default),
   "integer" or "double"
+
+- mask:
+
+  optional intervals of the genome (a data frame with 'chrom', 'start'
+  and 'end' columns) whose bases read as N (all four channels 0), for
+  example held-out regions a model must not see. On a strand -1 row the
+  masked bases are the same genome positions, reverse complemented with
+  the rest. Only for intervals. A row with an NA start or end is an
+  error; `end = Inf` masks to the chromosome end. Fractional coordinates
+  are rounded down and a negative one is 0.
 
 ## Value
 

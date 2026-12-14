@@ -15,7 +15,8 @@ gsetroot(groot = NULL, dir = NULL, rescan = FALSE)
 
 - groot:
 
-  the root directory of the Genomic Database
+  the root directory of the Genomic Database, or a FASTA file with its
+  '.fai' index (see Details)
 
 - dir:
 
@@ -74,6 +75,30 @@ names: the order R's [`order()`](https://rdrr.io/r/base/order.html)
 gives in an en_US.UTF-8 session of an R built with ICU, whatever the
 session's locale. A name with a character outside ASCII sorts after the
 ASCII ones, byte by byte, which may differ from that order.
+
+'groot' may also be the path of an uncompressed FASTA file with its
+'.fai' index ('samtools faidx'), next to the path given or, for a link,
+next to the file it points to. Such a FASTA is a genome without tracks:
+its chromosomes are the sequences of the index, in its order, and every
+sequence function
+([`gseq.extract`](https://tanaylab.github.io/misha/reference/gseq.extract.md),
+[`gseq.onehot`](https://tanaylab.github.io/misha/reference/gseq.onehot.md),
+the sequence virtual tracks such as "kmer.count", "pwm" and
+"masked.count", ...) reads it through the index. The chromosomes keep
+the names and the order of the '.fai', while
+[`gdb.create`](https://tanaylab.github.io/misha/reference/gdb.create.md)
+sorts and sanitizes the names, so the row order of
+[`gintervals.all`](https://tanaylab.github.io/misha/reference/gintervals.all.md)
+and the intervals that a seeded
+[`gintervals.random`](https://tanaylab.github.io/misha/reference/gintervals.random.md)
+draws can differ from those of a database made from the same FASTA. A
+private root in [`tempdir()`](https://rdrr.io/r/base/tempfile.html)
+holds its 'chrom_sizes.txt' and a link to the FASTA, and is removed when
+the R session ends. Nothing can be written to such a genome: creating
+tracks, interval sets or directories, or converting it, stops with an
+error and leaves the FASTA and its index untouched.
+[`gdb.create`](https://tanaylab.github.io/misha/reference/gdb.create.md)
+makes a database from the FASTA for that.
 
 ## See also
 

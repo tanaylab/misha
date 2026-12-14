@@ -13,7 +13,7 @@ not NaN are used."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">misha</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.22.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.23.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -89,8 +89,16 @@ not NaN are used.</p>
 
 
 <dt id="arg-iterator">iterator<a class="anchor" aria-label="anchor" href="#arg-iterator"></a></dt>
-<dd><p>track expression iterator. If 'NULL' iterator is determined
-implicitly based on track expression.</p></dd>
+<dd><p>track expression iterator. If 'NULL' the iterator is
+determined implicitly. When all the expressions of the call together imply
+one iterator, every pair is computed over it in one scan, so a pair whose
+two expressions imply no iterator of their own (such as two sequence virtual
+tracks) is computed over the iterator the other expressions imply.
+Otherwise, when the expressions are one-dimensional, each pair gets the
+iterator its own two expressions imply, so different pairs may use tracks of
+different bin sizes or formats; a pair whose two expressions do not imply an
+iterator then raises an error. A call with a 2D track, a 2D scope or a band
+uses one iterator for all the pairs, as before.</p></dd>
 
 
 <dt id="arg-band">band<a class="anchor" aria-label="anchor" href="#arg-band"></a></dt>

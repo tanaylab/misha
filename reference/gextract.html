@@ -9,7 +9,7 @@ intervals."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">misha</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.22.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.23.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -75,7 +75,9 @@ intervals.</p>
 
 <dt id="arg-colnames">colnames<a class="anchor" aria-label="anchor" href="#arg-colnames"></a></dt>
 <dd><p>sets the columns names in the returned value. If 'NULL'
-names are set to track expression.</p></dd>
+names are set to track expression. The names must differ from each other
+and from the columns gextract adds ('chrom', 'start', 'end', 'chrom1', ...,
+'end2', 'intervalID').</p></dd>
 
 
 <dt id="arg-iterator">iterator<a class="anchor" aria-label="anchor" href="#arg-iterator"></a></dt>

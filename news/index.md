@@ -1,5 +1,180 @@
 # Changelog
 
+## misha 5.23.0
+
+#### Features
+
+- [`gsetroot()`](https://tanaylab.github.io/misha/reference/gdb.init.md)
+  and
+  [`gdb.init()`](https://tanaylab.github.io/misha/reference/gdb.init.md)
+  open a FASTA file with its `.fai` index as a read-only genome without
+  tracks: sequence functions and sequence virtual tracks read it through
+  the index, and creating tracks, interval sets or directories stops
+  with an error. Chromosomes keep the names and the order of the `.fai`.
+  The index is checked when the file is opened, and a read whose index
+  does not match the file is an error.
+- [`gseq.extract()`](https://tanaylab.github.io/misha/reference/gseq.extract.md)
+  and
+  [`gseq.onehot()`](https://tanaylab.github.io/misha/reference/gseq.onehot.md)
+  gain `mask`: bases inside the given genome intervals come back as N
+  (one-hot: all-zero columns), at the same genome positions on strand -1
+  rows. Mask coordinates that are not whole numbers are rounded down.
+- New
+  [`gseq.pwm_sample()`](https://tanaylab.github.io/misha/reference/gseq.pwm_sample.md)
+  draws sequences from a position weight matrix, each position
+  independently.
+- [`gdb.subset()`](https://tanaylab.github.io/misha/reference/gdb.subset.md)
+  writes a self-contained database with chosen tracks (names or shell
+  patterns), interval sets and chromosomes, with their sequence, to copy
+  to a machine that cannot see the source. With `chroms`, Dense, Sparse
+  and Array tracks are cut to the kept chromosomes.
+- [`gwith.vtracks()`](https://tanaylab.github.io/misha/reference/gwith.vtracks.md)
+  evaluates code and then undoes the virtual tracks it created, changed
+  or removed;
+  [`gwith.db()`](https://tanaylab.github.io/misha/reference/gwith.db.md)
+  evaluates code with another database as the current one and then
+  restores the session. Both restore also when the code fails.
+- [`gdb.install_gc_track()`](https://tanaylab.github.io/misha/reference/gdb.install_gc_track.md)
+  creates the `seq.G_or_C` track (1 at every G or C base) from a
+  database’s sequence; `gdb.build_genome(gc_track = TRUE)` creates it
+  after the build.
+- [`gdb.install_intervals()`](https://tanaylab.github.io/misha/reference/gdb.install_intervals.md)
+  and
+  [`gdb.build_genome()`](https://tanaylab.github.io/misha/reference/gdb.build_genome.md)
+  gain `naming = "tgdb"`, which stores the sets under the Tanay lab
+  names (`intervs.global.tss`, `intervs.global.exon`,
+  `intervs.global.rmsk_line`, `ENCODE.blacklist`, …), and a
+  `"blacklist"` set, the ENCODE blacklist from `blacklist =` (a file or
+  URL) or downloaded for hg19, hg38, mm10, dm3, dm6, ce10 and ce11. It
+  is not installed by default.
+- [`gtrack.writer()`](https://tanaylab.github.io/misha/reference/gtrack.writer.md)
+  creates Dense tracks one chromosome at a time, for values computed per
+  chromosome (such as model predictions with one column per output). The
+  tracks appear together when the writer is closed; `overwrite = TRUE`
+  keeps the old tracks if the write fails.
+- [`gtrack.array.create()`](https://tanaylab.github.io/misha/reference/gtrack.array.create.md)
+  creates an Array track from intervals and a matrix of values.
+- [`gtrack.import()`](https://tanaylab.github.io/misha/reference/gtrack.import.md)
+  gains `func`, the per-bin aggregation of
+  [`gtrack.create_dense()`](https://tanaylab.github.io/misha/reference/gtrack.create_dense.md),
+  for Dense tracks from BED, WIG, bedGraph, bigWig and tab-delimited
+  files (`func = "coverage"` on a BED file gives a pileup track).
+- [`gtrack.export_bedgraph()`](https://tanaylab.github.io/misha/reference/gtrack.export_bedgraph.md)
+  gains `header`; `header = FALSE` leaves out the `track type=bedGraph`
+  line.
+- [`gintervals.covered_bp()`](https://tanaylab.github.io/misha/reference/gintervals.covered_bp.md)
+  gains `src`, to count only the bases inside another set of intervals.
+- [`gtrack.2d.get_insu_doms()`](https://tanaylab.github.io/misha/reference/gtrack.2d.get_insu_doms.md),
+  [`gtrack.2d.get_insu_borders()`](https://tanaylab.github.io/misha/reference/gtrack.2d.get_insu_borders.md)
+  and
+  [`gintervals.is_indexed()`](https://tanaylab.github.io/misha/reference/gintervals.is_indexed.md)
+  are exported.
+- [`gcor()`](https://tanaylab.github.io/misha/reference/gcor.md) without
+  an iterator: when one-dimensional expressions do not all imply one
+  iterator, each pair gets the iterator its own two expressions imply,
+  so pairs of 1D tracks with different bin sizes or formats can be
+  correlated in one call; a pair that implies no iterator by itself is
+  then an error. Calls with a 2D track, a 2D scope or a band use one
+  iterator for all the pairs, as before. When all the expressions imply
+  one iterator, every pair is computed over it, as before. Calls that
+  worked before return the same values.
+- **Behavior fix:**
+  [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md)
+  errors when `colnames` repeats a name, or names a column it adds
+  itself (`chrom`, `start`, `end`, `chrom1` … `end2`, `intervalID`);
+  `colnames = "intervalID"` used to return two columns named
+  `intervalID`.
+- [`gsynth.train()`](https://tanaylab.github.io/misha/reference/gsynth.train.md)
+  and
+  [`gsynth.sample()`](https://tanaylab.github.io/misha/reference/gsynth.sample.md)
+  work on scopes with more iterator bins than `gmax.data.size`: they
+  process the intervals in chunks of whole rows, one after the other or
+  in parallel, set by the new arguments `max_chunk_size`,
+  `allow_parallel` and `num_cores`. A trained model does not depend on
+  the chunks. A sample of several chunks draws each chunk from a seed of
+  its own, drawn from `seed`, so it does not depend on the number of
+  processes; calls that fit in one chunk, which includes every call that
+  worked before, return the same sequences as before.
+- **Behavior fix:**
+  [`gsynth.sample()`](https://tanaylab.github.io/misha/reference/gsynth.sample.md)
+  keeps the CDF that
+  [`gsynth.forbid_kmer()`](https://tanaylab.github.io/misha/reference/gsynth.forbid_kmer.md)
+  rebuilt for a sparse bin (fewer than `min_obs` k-mers) instead of
+  sampling it uniformly, so the forbidden k-mer no longer appears there.
+  A sparse bin used only as a `cell_merge` target is now sampled
+  uniformly too.
+- [`gvtrack.create()`](https://tanaylab.github.io/misha/reference/gvtrack.create.md)
+  accepts `func = "mean"` for `"avg"` and `func = "std"` for `"stddev"`.
+- [`gtrack.writer()`](https://tanaylab.github.io/misha/reference/gtrack.writer.md):
+  closing a writer after
+  [`gdir.cd()`](https://tanaylab.github.io/misha/reference/gdir.cd.md)
+  to another directory creates the tracks it named, with their
+  attributes, in the directory it was created in. A writer whose
+  directory was removed can only be aborted. `write`, `close` and
+  `abort` from another process (such as an `mclapply` worker) are
+  errors.
+- [`gsynth.sample()`](https://tanaylab.github.io/misha/reference/gsynth.sample.md)
+  in chunks leaves the same random state whatever `allow_parallel` and
+  `num_cores` are, checks the output path before sampling, and writes
+  its output as one chunk does (through symbolic links, to FIFOs and
+  devices).
+  [`gsynth.train()`](https://tanaylab.github.io/misha/reference/gsynth.train.md)
+  and
+  [`gsynth.sample()`](https://tanaylab.github.io/misha/reference/gsynth.sample.md)
+  report the lowest-numbered failing chunk with and without workers.
+  Parallel chunk workers share `num_cores` between them, and with
+  `options(gmultitasking = FALSE)` the chunks run one after the other.
+- The blacklist BED of
+  [`gdb.install_intervals()`](https://tanaylab.github.io/misha/reference/gdb.install_intervals.md)
+  may have a header, track and browser lines and comments; a line that
+  cannot be parsed stops the call before anything is downloaded or
+  installed. `gene_sets = NULL` is refused before any download when the
+  genes set is installed.
+- [`gwith.db()`](https://tanaylab.github.io/misha/reference/gwith.db.md)
+  on exit opens the previous database again, so its track and interval
+  lists are those on disk, and warns about a dataset or working
+  directory that is gone.
+- On a FASTA genome, sequence virtual tracks (kmer, pwm, masked and
+  potts families) stop with the same error as
+  [`gseq.extract()`](https://tanaylab.github.io/misha/reference/gseq.extract.md)
+  when the FASTA cannot be read, instead of returning 0 or NaN.
+- [`gsetroot()`](https://tanaylab.github.io/misha/reference/gdb.init.md)
+  on a FASTA refuses chromosome names that are empty or contain
+  whitespace, and reuses the private root of an unchanged FASTA instead
+  of making a new one each call.
+- A blacklist line with a negative start, an end before its start or a
+  coordinate that is not finite is an error.
+- [`gsynth.sample()`](https://tanaylab.github.io/misha/reference/gsynth.sample.md)
+  stops with “Failed to write …” when writing its FASTA output or `.fai`
+  fails (a full disk, the file size limit), instead of returning with a
+  truncated file and a full index, and removes the `.fai` of an earlier
+  file at that path. A pipe or FIFO whose reader goes away gives the
+  same error in
+  [`gsynth.sample()`](https://tanaylab.github.io/misha/reference/gsynth.sample.md)
+  and
+  [`gsynth.random()`](https://tanaylab.github.io/misha/reference/gsynth.random.md),
+  instead of R’s “ignoring SIGPIPE signal” error with leaked file
+  descriptors.
+- **Behavior fix:** sequence virtual tracks (kmer, masked, pwm, edit
+  distance, potts) on a per-chromosome database with a missing `.seq`
+  file no longer crash R. Every row of that chromosome gives 0 for kmer
+  counts and fractions and NaN for the others, instead of values read
+  from another chromosome’s sequence.
+- [`gsynth.sample()`](https://tanaylab.github.io/misha/reference/gsynth.sample.md)
+  and
+  [`gsynth.random()`](https://tanaylab.github.io/misha/reference/gsynth.random.md)
+  writing FASTA in one chunk no longer leave the `.fai` of an earlier
+  file next to a partly written output when they stop after opening it.
+- **Behavior fix:**
+  [`gsynth.sample()`](https://tanaylab.github.io/misha/reference/gsynth.sample.md),
+  [`gsynth.random()`](https://tanaylab.github.io/misha/reference/gsynth.random.md)
+  and
+  [`gsynth.replace_kmer()`](https://tanaylab.github.io/misha/reference/gsynth.replace_kmer.md)
+  refuse an output path that is a file of the current database (one of
+  its sequence files, the FASTA of a FASTA genome or its `.fai`, or
+  `chrom_sizes.txt`), also through a link or another spelling of the
+  path, instead of emptying it.
+
 ## misha 5.22.2
 
 - [`gcluster.run()`](https://tanaylab.github.io/misha/reference/gcluster.run.md)

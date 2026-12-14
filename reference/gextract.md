@@ -31,7 +31,9 @@ gextract(
 - colnames:
 
   sets the columns names in the returned value. If 'NULL' names are set
-  to track expression.
+  to track expression. The names must differ from each other and from
+  the columns gextract adds ('chrom', 'start', 'end', 'chrom1', ...,
+  'end2', 'intervalID').
 
 - iterator:
 

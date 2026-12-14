@@ -18,7 +18,10 @@ gsynth.train(
   pseudocount = 1,
   min_obs = 0,
   k = 5L,
-  prior = "marginal"
+  prior = "marginal",
+  allow_parallel = TRUE,
+  num_cores = NULL,
+  max_chunk_size = NULL
 )
 ```
 
@@ -112,6 +115,39 @@ gsynth.train(
   Together with `pseudocount`, this defines the Dirichlet posterior. To
   reproduce the pre-5.6.21 Laplace-add-one behavior, pass
   `prior = NULL, pseudocount = 4`.
+
+- allow_parallel:
+
+  Whether several chunks (see `max_chunk_size`) are trained in parallel
+  processes. When `FALSE` they are trained one after the other in this
+  process. The model is the same either way. Parallel processes share
+  `num_cores`: each extracts its chunks with `gmax.processes` set to
+  `num_cores` divided by the number of processes (at most
+  `gmax.processes`), and with multitasking off when that is 1. With
+  `options(gmultitasking = FALSE)`, `num_cores = 1` or one chunk, the
+  chunks are also trained one after the other in this process. Chunks
+  trained in this process are extracted with the session's
+  `gmax.processes` and `gmultitasking`, whatever `num_cores` is.
+
+- num_cores:
+
+  The most parallel processes that train chunks at once (and the most
+  chunks trained at once). Defaults to `getOption("gmax.processes")`.
+  With 1, the chunks are trained in this process (see `allow_parallel`),
+  so their extraction can run more processes than `num_cores`.
+
+- max_chunk_size:
+
+  The most bases a chunk holds. The intervals (after overlapping ones
+  are unified) are cut, in order, into chunks of consecutive whole rows
+  of at most `max_chunk_size` bases, a row counting the iterator bins it
+  spans times the bin size (its length when the iterator is not a bin
+  size); a row of more bases is a chunk of its own. The counts of the
+  chunks are summed before the model is computed, so the model does not
+  depend on the chunks. Defaults to `gmax.data.size` times the bin size
+  of the iterator, so that the track values of a chunk fit in one
+  extraction (a row of more bins is extracted in parts); without a fixed
+  bin size, one chunk.
 
 ## Value
 

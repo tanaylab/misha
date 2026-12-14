@@ -15,7 +15,7 @@ for the requested sets."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">misha</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.22.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.23.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -72,7 +72,10 @@ for the requested sets.</p>
 <span>  min_coverage <span class="op">=</span> <span class="fl">1</span>,</span>
 <span>  match_by_length <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  format <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  verbose <span class="op">=</span> <span class="cn">TRUE</span></span>
+<span>  verbose <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  gc_track <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  naming <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  blacklist <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -93,8 +96,10 @@ for the requested sets.</p>
 
 
 <dt id="arg-sets">sets<a class="anchor" aria-label="anchor" href="#arg-sets"></a></dt>
-<dd><p>Subset of <code>c("genes", "rmsk", "cgi", "cytoband")</code>.
-Empty vector <code>character(0)</code> = sequence-only build.</p></dd>
+<dd><p>Subset of <code>c("genes", "rmsk", "cgi", "cytoband",
+"blacklist")</code>. Empty vector <code>character(0)</code> = sequence-only build.
+<code>"blacklist"</code> is not installed by default; see
+<code><a href="gdb.install_intervals.html">gdb.install_intervals</a></code>.</p></dd>
 
 
 <dt id="arg-prefix">prefix<a class="anchor" aria-label="anchor" href="#arg-prefix"></a></dt>
@@ -176,6 +181,15 @@ stricter single-column-only behavior.</p></dd>
 
 <dt id="arg-verbose">verbose<a class="anchor" aria-label="anchor" href="#arg-verbose"></a></dt>
 <dd><p>If <code>TRUE</code>, prints progress.</p></dd>
+
+
+<dt id="arg-gc-track">gc_track<a class="anchor" aria-label="anchor" href="#arg-gc-track"></a></dt>
+<dd><p>If <code>TRUE</code>, also creates the <code>seq.G_or_C</code> track
+with <code><a href="gdb.install_gc_track.html">gdb.install_gc_track</a></code>.</p></dd>
+
+
+<dt id="arg-naming-blacklist">naming, blacklist<a class="anchor" aria-label="anchor" href="#arg-naming-blacklist"></a></dt>
+<dd><p>Forwarded to <code><a href="gdb.install_intervals.html">gdb.install_intervals</a></code>.</p></dd>
 
 </dl></div>
     <div class="section level2">

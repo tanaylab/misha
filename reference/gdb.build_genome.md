@@ -25,7 +25,10 @@ gdb.build_genome(
   min_coverage = 1,
   match_by_length = TRUE,
   format = NULL,
-  verbose = TRUE
+  verbose = TRUE,
+  gc_track = FALSE,
+  naming = NULL,
+  blacklist = NULL
 )
 ```
 
@@ -45,8 +48,10 @@ gdb.build_genome(
 
 - sets:
 
-  Subset of `c("genes", "rmsk", "cgi", "cytoband")`. Empty vector
-  `character(0)` = sequence-only build.
+  Subset of `c("genes", "rmsk", "cgi", "cytoband", "blacklist")`. Empty
+  vector `character(0)` = sequence-only build. `"blacklist"` is not
+  installed by default; see
+  [`gdb.install_intervals`](https://tanaylab.github.io/misha/reference/gdb.install_intervals.md).
 
 - prefix:
 
@@ -128,6 +133,16 @@ gdb.build_genome(
 - verbose:
 
   If `TRUE`, prints progress.
+
+- gc_track:
+
+  If `TRUE`, also creates the `seq.G_or_C` track with
+  [`gdb.install_gc_track`](https://tanaylab.github.io/misha/reference/gdb.install_gc_track.md).
+
+- naming, blacklist:
+
+  Forwarded to
+  [`gdb.install_intervals`](https://tanaylab.github.io/misha/reference/gdb.install_intervals.md).
 
 ## Value
 

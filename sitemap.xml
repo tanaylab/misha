@@ -39,6 +39,7 @@
 <url><loc>https://tanaylab.github.io/misha/reference/gdb.info.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gdb.init.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gdb.init_examples.html</loc></url>
+<url><loc>https://tanaylab.github.io/misha/reference/gdb.install_gc_track.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gdb.install_gff3_converter.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gdb.install_gtf_converter.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gdb.install_intervals.html</loc></url>
@@ -46,6 +47,7 @@
 <url><loc>https://tanaylab.github.io/misha/reference/gdb.mark_cache_dirty.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gdb.reload.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gdb.set_readonly_attrs.html</loc></url>
+<url><loc>https://tanaylab.github.io/misha/reference/gdb.subset.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gdb.unload.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gdir.cd.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gdir.create.html</loc></url>
@@ -92,6 +94,7 @@
 <url><loc>https://tanaylab.github.io/misha/reference/gintervals.import_vcf.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gintervals.intersect.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gintervals.is.bigset.html</loc></url>
+<url><loc>https://tanaylab.github.io/misha/reference/gintervals.is_indexed.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gintervals.liftover.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gintervals.load.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gintervals.load_chain.html</loc></url>
@@ -131,6 +134,7 @@
 <url><loc>https://tanaylab.github.io/misha/reference/gseq.pwm.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gseq.pwm_edits.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gseq.pwm_hits.html</loc></url>
+<url><loc>https://tanaylab.github.io/misha/reference/gseq.pwm_sample.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gseq.read_homer.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gseq.read_jaspar.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gseq.read_meme.html</loc></url>
@@ -154,8 +158,11 @@
 <url><loc>https://tanaylab.github.io/misha/reference/gsynth.train.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gtrack.2d.convert_to_indexed.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gtrack.2d.create.html</loc></url>
+<url><loc>https://tanaylab.github.io/misha/reference/gtrack.2d.get_insu_borders.html</loc></url>
+<url><loc>https://tanaylab.github.io/misha/reference/gtrack.2d.get_insu_doms.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gtrack.2d.import.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gtrack.2d.import_contacts.html</loc></url>
+<url><loc>https://tanaylab.github.io/misha/reference/gtrack.array.create.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gtrack.array.extract.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gtrack.array.get_colnames.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gtrack.array.import.html</loc></url>
@@ -195,6 +202,7 @@
 <url><loc>https://tanaylab.github.io/misha/reference/gtrack.var.ls.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gtrack.var.rm.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gtrack.var.set.html</loc></url>
+<url><loc>https://tanaylab.github.io/misha/reference/gtrack.writer.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gvtrack.array.slice.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gvtrack.clear.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gvtrack.create.html</loc></url>
@@ -206,6 +214,8 @@
 <url><loc>https://tanaylab.github.io/misha/reference/gvtrack.rm.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gwget.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gwilcox.html</loc></url>
+<url><loc>https://tanaylab.github.io/misha/reference/gwith.db.html</loc></url>
+<url><loc>https://tanaylab.github.io/misha/reference/gwith.vtracks.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/index.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/misha-NaN.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/misha-package.html</loc></url>

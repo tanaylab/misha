@@ -5,7 +5,7 @@ Returns DNA sequences for given intervals
 ## Usage
 
 ``` r
-gseq.extract(intervals = NULL, pad = FALSE)
+gseq.extract(intervals = NULL, pad = FALSE, mask = NULL)
 ```
 
 ## Arguments
@@ -19,6 +19,17 @@ gseq.extract(intervals = NULL, pad = FALSE)
   if TRUE, the part of an interval outside its chromosome is returned as
   "N" (see Details). If FALSE (the default), an interval that runs past
   a chromosome end is an error.
+
+- mask:
+
+  optional intervals of the genome (a data frame with 'chrom', 'start'
+  and 'end' columns) whose bases are returned as "N", for example
+  held-out regions a model must not see. On a strand -1 row the masked
+  bases are the same genome positions, reverse complemented with the
+  rest. Chromosome names are resolved as elsewhere ("1" for "chr1"). A
+  row with an NA start or end is an error; `end = Inf` masks to the
+  chromosome end. Fractional coordinates are rounded down and a negative
+  one is 0.
 
 ## Value
 
@@ -93,4 +104,8 @@ nchar(seqs)
 #> [1] 100 100
 seqs[2]
 #> [1] "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNtaaccctaaccctaaccctaaccctaaccctaaccctaaccctaaccctaaccctaaccctaaccctaac"
+
+# The bases of a held-out region come back as N
+gseq.extract(gintervals(1, 10000, 10020), mask = gintervals(1, 10005, 10010))
+#> [1] "ccaggNNNNNgcactgctcg"
 ```

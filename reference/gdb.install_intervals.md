@@ -2,7 +2,7 @@
 
 Given an existing groot and a source recipe (or registry name, or
 accession), fetches the relevant annotation files and installs interval
-sets - one or more of `genes / rmsk / cgi / cytoband`.
+sets - one or more of `genes / rmsk / cgi / cytoband / blacklist`.
 
 ## Usage
 
@@ -22,6 +22,8 @@ gdb.install_intervals(
   match_by_length = TRUE,
   force = FALSE,
   verbose = TRUE,
+  naming = NULL,
+  blacklist = NULL,
   prefetched_alias = NULL,
   .from_build_genome = FALSE
 )
@@ -40,7 +42,9 @@ gdb.install_intervals(
 
 - sets:
 
-  Subset of `c("genes", "rmsk", "cgi", "cytoband")`.
+  Subset of `c("genes", "rmsk", "cgi", "cytoband", "blacklist")`.
+  `"blacklist"`, the ENCODE blacklist, is not installed by default; see
+  `blacklist`.
 
 - prefix:
 
@@ -124,6 +128,25 @@ gdb.install_intervals(
 
   If `TRUE`, prints progress.
 
+- naming:
+
+  `NULL` (default) or `"tgdb"`. `"tgdb"` stores the sets under the names
+  of the Tanay lab databases: `intervs.global.tss`,
+  `intervs.global.exon`, `intervs.global.utr3`, `intervs.global.utr5`,
+  `intervs.global.rmsk`, `intervs.global.rmsk_<class>` (e.g.
+  `intervs.global.rmsk_line`), `intervs.global.cgi`,
+  `intervs.global.cytoband` and `ENCODE.blacklist`. Only the names
+  change, not the columns. Cannot be combined with `prefix` or
+  `gene_sets`.
+
+- blacklist:
+
+  Path or URL of a BED file (gzip allowed) for the `"blacklist"` set,
+  stored as `<prefix>blacklist` with the fourth BED column, if there is
+  one, as `type`. When `NULL`, the list is downloaded from
+  <https://github.com/Boyle-Lab/Blacklist> for a `ucsc` recipe of hg19,
+  hg38, mm10, dm3, dm6, ce10 or ce11; other recipes do not provide it.
+
 - prefetched_alias:
 
   Optional pre-fetched chromAlias bundle (the return value of
@@ -163,7 +186,8 @@ so that:
 ## See also
 
 [`gdb.build_genome`](https://tanaylab.github.io/misha/reference/gdb.build_genome.md),
-[`gdb.install_gtf_converter`](https://tanaylab.github.io/misha/reference/gdb.install_gtf_converter.md).
+[`gdb.install_gtf_converter`](https://tanaylab.github.io/misha/reference/gdb.install_gtf_converter.md),
+[`gdb.install_gc_track`](https://tanaylab.github.io/misha/reference/gdb.install_gc_track.md).
 
 ## Examples
 

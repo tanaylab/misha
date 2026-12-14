@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">misha</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.22.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.23.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -39,6 +39,66 @@
       <small>Source: <a href="https://github.com/tanaylab/misha/blob/master/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="5.23.0" id="misha-5230">misha 5.23.0<a class="anchor" aria-label="anchor" href="#misha-5230"></a></h2>
+<div class="section level4">
+<h4 id="features-5-23-0">Features<a class="anchor" aria-label="anchor" href="#features-5-23-0"></a></h4>
+<ul><li>
+<code><a href="../reference/gdb.init.html">gsetroot()</a></code> and <code><a href="../reference/gdb.init.html">gdb.init()</a></code> open a FASTA file with its <code>.fai</code> index as a read-only genome without tracks: sequence functions and sequence virtual tracks read it through the index, and creating tracks, interval sets or directories stops with an error. Chromosomes keep the names and the order of the <code>.fai</code>. The index is checked when the file is opened, and a read whose index does not match the file is an error.</li>
+<li>
+<code><a href="../reference/gseq.extract.html">gseq.extract()</a></code> and <code><a href="../reference/gseq.onehot.html">gseq.onehot()</a></code> gain <code>mask</code>: bases inside the given genome intervals come back as N (one-hot: all-zero columns), at the same genome positions on strand -1 rows. Mask coordinates that are not whole numbers are rounded down.</li>
+<li>New <code><a href="../reference/gseq.pwm_sample.html">gseq.pwm_sample()</a></code> draws sequences from a position weight matrix, each position independently.</li>
+<li>
+<code><a href="../reference/gdb.subset.html">gdb.subset()</a></code> writes a self-contained database with chosen tracks (names or shell patterns), interval sets and chromosomes, with their sequence, to copy to a machine that cannot see the source. With <code>chroms</code>, Dense, Sparse and Array tracks are cut to the kept chromosomes.</li>
+<li>
+<code><a href="../reference/gwith.vtracks.html">gwith.vtracks()</a></code> evaluates code and then undoes the virtual tracks it created, changed or removed; <code><a href="../reference/gwith.db.html">gwith.db()</a></code> evaluates code with another database as the current one and then restores the session. Both restore also when the code fails.</li>
+<li>
+<code><a href="../reference/gdb.install_gc_track.html">gdb.install_gc_track()</a></code> creates the <code>seq.G_or_C</code> track (1 at every G or C base) from a database’s sequence; <code>gdb.build_genome(gc_track = TRUE)</code> creates it after the build.</li>
+<li>
+<code><a href="../reference/gdb.install_intervals.html">gdb.install_intervals()</a></code> and <code><a href="../reference/gdb.build_genome.html">gdb.build_genome()</a></code> gain <code>naming = "tgdb"</code>, which stores the sets under the Tanay lab names (<code>intervs.global.tss</code>, <code>intervs.global.exon</code>, <code>intervs.global.rmsk_line</code>, <code>ENCODE.blacklist</code>, …), and a <code>"blacklist"</code> set, the ENCODE blacklist from <code>blacklist =</code> (a file or URL) or downloaded for hg19, hg38, mm10, dm3, dm6, ce10 and ce11. It is not installed by default.</li>
+<li>
+<code><a href="../reference/gtrack.writer.html">gtrack.writer()</a></code> creates Dense tracks one chromosome at a time, for values computed per chromosome (such as model predictions with one column per output). The tracks appear together when the writer is closed; <code>overwrite = TRUE</code> keeps the old tracks if the write fails.</li>
+<li>
+<code><a href="../reference/gtrack.array.create.html">gtrack.array.create()</a></code> creates an Array track from intervals and a matrix of values.</li>
+<li>
+<code><a href="../reference/gtrack.import.html">gtrack.import()</a></code> gains <code>func</code>, the per-bin aggregation of <code><a href="../reference/gtrack.create_dense.html">gtrack.create_dense()</a></code>, for Dense tracks from BED, WIG, bedGraph, bigWig and tab-delimited files (<code>func = "coverage"</code> on a BED file gives a pileup track).</li>
+<li>
+<code><a href="../reference/gtrack.export_bedgraph.html">gtrack.export_bedgraph()</a></code> gains <code>header</code>; <code>header = FALSE</code> leaves out the <code>track type=bedGraph</code> line.</li>
+<li>
+<code><a href="../reference/gintervals.covered_bp.html">gintervals.covered_bp()</a></code> gains <code>src</code>, to count only the bases inside another set of intervals.</li>
+<li>
+<code><a href="../reference/gtrack.2d.get_insu_doms.html">gtrack.2d.get_insu_doms()</a></code>, <code><a href="../reference/gtrack.2d.get_insu_borders.html">gtrack.2d.get_insu_borders()</a></code> and <code><a href="../reference/gintervals.is_indexed.html">gintervals.is_indexed()</a></code> are exported.</li>
+<li>
+<code><a href="../reference/gcor.html">gcor()</a></code> without an iterator: when one-dimensional expressions do not all imply one iterator, each pair gets the iterator its own two expressions imply, so pairs of 1D tracks with different bin sizes or formats can be correlated in one call; a pair that implies no iterator by itself is then an error. Calls with a 2D track, a 2D scope or a band use one iterator for all the pairs, as before. When all the expressions imply one iterator, every pair is computed over it, as before. Calls that worked before return the same values.</li>
+<li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gextract.html">gextract()</a></code> errors when <code>colnames</code> repeats a name, or names a column it adds itself (<code>chrom</code>, <code>start</code>, <code>end</code>, <code>chrom1</code> … <code>end2</code>, <code>intervalID</code>); <code>colnames = "intervalID"</code> used to return two columns named <code>intervalID</code>.</li>
+<li>
+<code><a href="../reference/gsynth.train.html">gsynth.train()</a></code> and <code><a href="../reference/gsynth.sample.html">gsynth.sample()</a></code> work on scopes with more iterator bins than <code>gmax.data.size</code>: they process the intervals in chunks of whole rows, one after the other or in parallel, set by the new arguments <code>max_chunk_size</code>, <code>allow_parallel</code> and <code>num_cores</code>. A trained model does not depend on the chunks. A sample of several chunks draws each chunk from a seed of its own, drawn from <code>seed</code>, so it does not depend on the number of processes; calls that fit in one chunk, which includes every call that worked before, return the same sequences as before.</li>
+<li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gsynth.sample.html">gsynth.sample()</a></code> keeps the CDF that <code><a href="../reference/gsynth.forbid_kmer.html">gsynth.forbid_kmer()</a></code> rebuilt for a sparse bin (fewer than <code>min_obs</code> k-mers) instead of sampling it uniformly, so the forbidden k-mer no longer appears there. A sparse bin used only as a <code>cell_merge</code> target is now sampled uniformly too.</li>
+<li>
+<code><a href="../reference/gvtrack.create.html">gvtrack.create()</a></code> accepts <code>func = "mean"</code> for <code>"avg"</code> and <code>func = "std"</code> for <code>"stddev"</code>.</li>
+<li>
+<code><a href="../reference/gtrack.writer.html">gtrack.writer()</a></code>: closing a writer after <code><a href="../reference/gdir.cd.html">gdir.cd()</a></code> to another directory creates the tracks it named, with their attributes, in the directory it was created in. A writer whose directory was removed can only be aborted. <code>write</code>, <code>close</code> and <code>abort</code> from another process (such as an <code>mclapply</code> worker) are errors.</li>
+<li>
+<code><a href="../reference/gsynth.sample.html">gsynth.sample()</a></code> in chunks leaves the same random state whatever <code>allow_parallel</code> and <code>num_cores</code> are, checks the output path before sampling, and writes its output as one chunk does (through symbolic links, to FIFOs and devices). <code><a href="../reference/gsynth.train.html">gsynth.train()</a></code> and <code><a href="../reference/gsynth.sample.html">gsynth.sample()</a></code> report the lowest-numbered failing chunk with and without workers. Parallel chunk workers share <code>num_cores</code> between them, and with <code>options(gmultitasking = FALSE)</code> the chunks run one after the other.</li>
+<li>The blacklist BED of <code><a href="../reference/gdb.install_intervals.html">gdb.install_intervals()</a></code> may have a header, track and browser lines and comments; a line that cannot be parsed stops the call before anything is downloaded or installed. <code>gene_sets = NULL</code> is refused before any download when the genes set is installed.</li>
+<li>
+<code><a href="../reference/gwith.db.html">gwith.db()</a></code> on exit opens the previous database again, so its track and interval lists are those on disk, and warns about a dataset or working directory that is gone.</li>
+<li>On a FASTA genome, sequence virtual tracks (kmer, pwm, masked and potts families) stop with the same error as <code><a href="../reference/gseq.extract.html">gseq.extract()</a></code> when the FASTA cannot be read, instead of returning 0 or NaN.</li>
+<li>
+<code><a href="../reference/gdb.init.html">gsetroot()</a></code> on a FASTA refuses chromosome names that are empty or contain whitespace, and reuses the private root of an unchanged FASTA instead of making a new one each call.</li>
+<li>A blacklist line with a negative start, an end before its start or a coordinate that is not finite is an error.</li>
+<li>
+<code><a href="../reference/gsynth.sample.html">gsynth.sample()</a></code> stops with “Failed to write …” when writing its FASTA output or <code>.fai</code> fails (a full disk, the file size limit), instead of returning with a truncated file and a full index, and removes the <code>.fai</code> of an earlier file at that path. A pipe or FIFO whose reader goes away gives the same error in <code><a href="../reference/gsynth.sample.html">gsynth.sample()</a></code> and <code><a href="../reference/gsynth.random.html">gsynth.random()</a></code>, instead of R’s “ignoring SIGPIPE signal” error with leaked file descriptors.</li>
+<li>
+<strong>Behavior fix:</strong> sequence virtual tracks (kmer, masked, pwm, edit distance, potts) on a per-chromosome database with a missing <code>.seq</code> file no longer crash R. Every row of that chromosome gives 0 for kmer counts and fractions and NaN for the others, instead of values read from another chromosome’s sequence.</li>
+<li>
+<code><a href="../reference/gsynth.sample.html">gsynth.sample()</a></code> and <code><a href="../reference/gsynth.random.html">gsynth.random()</a></code> writing FASTA in one chunk no longer leave the <code>.fai</code> of an earlier file next to a partly written output when they stop after opening it.</li>
+<li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gsynth.sample.html">gsynth.sample()</a></code>, <code><a href="../reference/gsynth.random.html">gsynth.random()</a></code> and <code><a href="../reference/gsynth.replace_kmer.html">gsynth.replace_kmer()</a></code> refuse an output path that is a file of the current database (one of its sequence files, the FASTA of a FASTA genome or its <code>.fai</code>, or <code>chrom_sizes.txt</code>), also through a link or another spelling of the path, instead of emptying it.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="5.22.2" id="misha-5222">misha 5.22.2<a class="anchor" aria-label="anchor" href="#misha-5222"></a></h2>
 <ul><li>

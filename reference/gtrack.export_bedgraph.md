@@ -10,7 +10,8 @@ gtrack.export_bedgraph(
   file,
   intervals = NULL,
   iterator = NULL,
-  name = NULL
+  name = NULL,
+  header = TRUE
 )
 ```
 
@@ -38,6 +39,12 @@ gtrack.export_bedgraph(
 
   track name for the bedGraph header line. If `NULL` (default), uses the
   `track` parameter value.
+
+- header:
+
+  if `TRUE` (default), the first line is the `track type=bedGraph`
+  header. Set to `FALSE` for consumers that reject it (e.g.
+  `bedGraphToBigWig`).
 
 ## Value
 

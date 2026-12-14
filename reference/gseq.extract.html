@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">misha</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.22.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.23.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -46,7 +46,7 @@
 
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">gseq.extract</span><span class="op">(</span>intervals <span class="op">=</span> <span class="cn">NULL</span>, pad <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">gseq.extract</span><span class="op">(</span>intervals <span class="op">=</span> <span class="cn">NULL</span>, pad <span class="op">=</span> <span class="cn">FALSE</span>, mask <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div class="section level2">
@@ -61,6 +61,16 @@
 <dd><p>if TRUE, the part of an interval outside its chromosome is
 returned as "N" (see Details). If FALSE (the default), an interval that runs
 past a chromosome end is an error.</p></dd>
+
+
+<dt id="arg-mask">mask<a class="anchor" aria-label="anchor" href="#arg-mask"></a></dt>
+<dd><p>optional intervals of the genome (a data frame with 'chrom',
+'start' and 'end' columns) whose bases are returned as "N", for example
+held-out regions a model must not see. On a strand -1 row the masked bases
+are the same genome positions, reverse complemented with the rest.
+Chromosome names are resolved as elsewhere ("1" for "chr1"). A row with an
+NA start or end is an error; <code>end = Inf</code> masks to the chromosome end.
+Fractional coordinates are rounded down and a negative one is 0.</p></dd>
 
 </dl></div>
     <div class="section level2">
@@ -129,6 +139,10 @@ requests the maximum number of processes, a large value never distributes.
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 100 100</span>
 <span class="r-in"><span><span class="va">seqs</span><span class="op">[</span><span class="fl">2</span><span class="op">]</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNtaaccctaaccctaaccctaaccctaaccctaaccctaaccctaaccctaaccctaaccctaaccctaac"</span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># The bases of a held-out region come back as N</span></span></span>
+<span class="r-in"><span><span class="fu">gseq.extract</span><span class="op">(</span><span class="fu"><a href="gintervals.html">gintervals</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">10000</span>, <span class="fl">10020</span><span class="op">)</span>, mask <span class="op">=</span> <span class="fu"><a href="gintervals.html">gintervals</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">10005</span>, <span class="fl">10010</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "ccaggNNNNNgcactgctcg"</span>
 <span class="r-in"><span></span></span>
 </code></pre></div>
     </div>

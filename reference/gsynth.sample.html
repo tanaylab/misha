@@ -11,7 +11,7 @@ genome within each stratification bin."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">misha</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.22.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.23.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -62,7 +62,10 @@ genome within each stratification bin.</p>
 <span>  intervals <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  n_samples <span class="op">=</span> <span class="fl">1</span>,</span>
 <span>  bin_merge <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  cell_merge <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  cell_merge <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  allow_parallel <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  num_cores <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  max_chunk_size <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -150,6 +153,49 @@ CDF is replaced with the target cell's CDF (a pointer-level copy
 inside <code>cdf_list</code> — no matrix duplication and no change to
 the C++ hot path).</p></dd>
 
+
+<dt id="arg-allow-parallel">allow_parallel<a class="anchor" aria-label="anchor" href="#arg-allow-parallel"></a></dt>
+<dd><p>Whether several chunks (see <code>max_chunk_size</code>)
+are sampled in parallel processes. When <code>FALSE</code> they are sampled
+one after the other in this process. The sequences are the same
+either way. Parallel processes share <code>num_cores</code>: each extracts
+its chunks with <code>gmax.processes</code> set to <code>num_cores</code> divided
+by the number of processes (at most <code>gmax.processes</code>), and with
+multitasking off when that is 1. With
+<code>options(gmultitasking = FALSE)</code>, <code>num_cores = 1</code> or one
+chunk, the chunks are also sampled one after the other in this
+process. Chunks sampled in this process are extracted with the
+session's <code>gmax.processes</code> and <code>gmultitasking</code>, whatever
+<code>num_cores</code> is.</p></dd>
+
+
+<dt id="arg-num-cores">num_cores<a class="anchor" aria-label="anchor" href="#arg-num-cores"></a></dt>
+<dd><p>The most parallel processes that sample chunks at once
+(and the most chunks sampled at once). Defaults to
+<code>getOption("gmax.processes")</code>. With 1, the chunks are sampled in
+this process (see <code>allow_parallel</code>), so their extraction can run
+more processes than <code>num_cores</code>. It does not change the
+sequences.</p></dd>
+
+
+<dt id="arg-max-chunk-size">max_chunk_size<a class="anchor" aria-label="anchor" href="#arg-max-chunk-size"></a></dt>
+<dd><p>The most bases a chunk holds. The intervals, in
+genome order, are cut into chunks of consecutive whole rows of at most
+<code>max_chunk_size</code> bases, a row counting the iterator bins it spans
+times the bin size (its length for an unstratified model or an
+iterator that is not a bin size); a row of more bases is a chunk of
+its own. Defaults to <code>gmax.data.size</code> times the bin size of the
+model's iterator, so that the track values of a chunk fit in one
+extraction (a row of more bins is extracted in parts); for an
+unstratified model or an iterator that is not a bin size, one chunk.
+A call of one chunk draws from <code>seed</code> as is. With several chunks
+each chunk draws from a seed of its own, drawn from <code>seed</code> (or
+from the current random state when <code>seed</code> is <code>NULL</code>): the
+sequences do not depend on <code>allow_parallel</code> and
+<code>num_cores</code>, but differ from those of one chunk. Nor does the
+random state the call leaves: it is the state right after the seeds
+of the chunks are drawn.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
@@ -174,6 +220,10 @@ valid context is re-established. Similarly, if a bin has no learned
 statistics (sparse bin with NA CDF), uniform sampling is used for that
 position. Pass <code>preserve_n = FALSE</code> to recover the pre-5.6.22
 behavior of sampling every position regardless of the reference.</p>
+<p><strong>Positions without a bin:</strong> A position without a bin (in a row
+without iterator intervals, or where a track value is <code>NaN</code> or outside
+the breaks) is drawn uniformly from A, C, G and T; with
+<code>preserve_n = TRUE</code> an N in the reference is still kept as N.</p>
 <p><strong>Sparse bins:</strong> If the model has sparse bins (from <code>min_obs</code> during
 training), a warning is issued when sampling regions that fall into these bins.
 Consider using <code>bin_merge</code> to redirect sparse bins to well-populated ones.</p>
@@ -228,11 +278,11 @@ Consider using <code>bin_merge</code> to redirect sparse bins to well-populated 
 <span class="r-in"><span>        <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>from <span class="op">=</span> <span class="fl">0.04</span>, to <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.03</span>, <span class="fl">0.04</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-in"><span>    <span class="op">)</span></span></span>
 <span class="r-in"><span><span class="op">)</span></span></span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> Sampling synthetic genome...</span>
 <span class="r-msg co"><span class="r-pr">#&gt;</span> Extracting track values for sampling...</span>
 <span class="r-wrn co"><span class="r-pr">#&gt;</span> <span class="warning">Warning: </span>18 sparse bins (with &lt; 1000 observations) will be used during sampling.</span>
 <span class="r-wrn co"><span class="r-pr">#&gt;</span> These bins will use uniform base distribution. Consider using bin_merge to merge them.</span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> Sampling synthetic genome...</span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> Synthetic genome written to: /tmp/RtmpN2Zika/synthetic_genome.fa</span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> Synthetic genome written to: /tmp/Rtmp96dD4R/synthetic_genome.fa</span>
 <span class="r-in"><span></span></span>
 </code></pre></div>
     </div>
