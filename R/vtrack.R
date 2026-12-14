@@ -1376,19 +1376,31 @@
 #' )
 #' @seealso \code{\link{gvtrack.iterator}}, \code{\link{gvtrack.iterator.2d}}, \code{\link{gvtrack.filter}}
 #' @export gvtrack.create
-gvtrack.create <- function(vtrack = NULL, src = NULL, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ...) {
+gvtrack.create <- function(vtrack = NULL, src = NULL, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, edits = NULL, anchor = "center", ...) {
     if (is.null(substitute(vtrack))) {
-        stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ...)", call. = FALSE)
+        stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, edits = NULL, anchor = \"center\", ...)", call. = FALSE)
     }
     # aliases: "mean" for "avg", "std" for "stddev", in any case, as the function names are
     if (is.character(func) && length(func) == 1 && !is.na(func) && tolower(func) %in% c("mean", "std")) {
         func <- c(mean = "avg", std = "stddev")[[tolower(func)]]
     }
     if (is.null(substitute(src)) && !(func %in% .VTRACK_SOURCELESS_FUNCS)) {
-        stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ...)", call. = FALSE)
+        stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, edits = NULL, anchor = \"center\", ...)", call. = FALSE)
     }
 
     .gcheckroot()
+
+    # A function of the iterator intervals as the source: checked before the function-specific
+    # parameters, as it takes none.
+    function_fields <- NULL
+    srcstr <- do.call(.gexpr2str, list(substitute(src)), envir = parent.frame())
+    if (!(is.character(srcstr) && !is.na(match(srcstr, get("GTRACKS", envir = .misha)))) &&
+        tryCatch(is.function(src), error = function(e) FALSE)) {
+        function_fields <- .gvtrack_function_create(
+            do.call(.gexpr2str, list(substitute(vtrack)), envir = parent.frame()), src, func, params, dim, edits, anchor
+        )
+        func <- NULL
+    }
 
     # Process function-specific parameters using dispatch table
     if (!is.null(func) && func %in% names(.VTRACK_PARAM_HANDLERS)) {
@@ -1420,6 +1432,19 @@ gvtrack.create <- function(vtrack = NULL, src = NULL, func = NULL, params = NULL
         stop(sprintf("\"%s\" is not a syntactically valid name for a variable", vtrackstr), call. = FALSE)
     }
 
+    if (is.null(function_fields)) {
+        # MERGE: edits= on the virtual tracks that read sequence is ported separately
+        if (!is.null(edits)) {
+            stop(sprintf(
+                "Virtual track %s: edits apply only to a virtual track that reads sequence (src = NULL with a pwm, kmer, masked or potts function) or to a function source",
+                vtrackstr
+            ), call. = FALSE)
+        }
+        if (!identical(anchor, "center")) {
+            stop(sprintf("Virtual track %s: anchor applies only with edits", vtrackstr), call. = FALSE)
+        }
+    }
+
     var <- list()
     if (is.character(srcstr) && !is.na(match(srcstr, get("GTRACKS", envir = .misha)))) {
         var$src <- srcstr
@@ -1428,6 +1453,9 @@ gvtrack.create <- function(vtrack = NULL, src = NULL, func = NULL, params = NULL
     }
     var$func <- func
     var$params <- params
+    if (!is.null(function_fields)) {
+        var[names(function_fields)] <- function_fields
+    }
 
     .gvtrack.set(vtrackstr, var)
 

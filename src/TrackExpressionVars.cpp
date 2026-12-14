@@ -190,6 +190,8 @@ TrackExpressionVars::~TrackExpressionVars()
 		runprotect(ivar->rvar);
 	for (Value_vars::iterator ivar = m_value_vars.begin(); ivar != m_value_vars.end(); ivar++)
 		runprotect(ivar->rvar);
+	for (Function_var &var : m_function_vars)
+		runprotect(var.rvar);
 }
 
 void TrackExpressionVars::parse_exprs(const vector<string> &track_exprs)
@@ -459,6 +461,7 @@ void TrackExpressionVars::attach_filter_to_var(SEXP rvtrack, const string &vtrac
 template void TrackExpressionVars::attach_filter_to_var<TrackExpressionVars::Track_var>(SEXP, const string &, Track_var &);
 template void TrackExpressionVars::attach_filter_to_var<TrackExpressionVars::Interv_var>(SEXP, const string &, Interv_var &);
 template void TrackExpressionVars::attach_filter_to_var<TrackExpressionVars::Value_var>(SEXP, const string &, Value_var &);
+template void TrackExpressionVars::attach_filter_to_var<TrackExpressionVars::Function_var>(SEXP, const string &, Function_var &);
 
 void TrackExpressionVars::add_vtrack_var(const string &vtrack, SEXP rvtrack)
 {
@@ -481,6 +484,26 @@ void TrackExpressionVars::add_vtrack_var(const string &vtrack, SEXP rvtrack)
 	{
 		if (ivar->var_name == vtrack)
 			return;
+	}
+
+	for (const Function_var &var : m_function_vars) {
+		if (var.var_name == vtrack)
+			return;
+	}
+
+	// A function of the iterator intervals as the source
+	if (Rf_isFunction(get_rvector_col(rvtrack, "src", vtrack.c_str(), false))) {
+		Iterator_modifier1D imdf1d;
+		parse_imdf(rvtrack, vtrack, &imdf1d, NULL);
+		if (imdf1d.dim != Iterator_modifier1D::DIM_NONE)
+			verror("Virtual track %s: dim cannot be used with a function source", vtrack.c_str());
+		m_function_vars.push_back(Function_var());
+		Function_var &var = m_function_vars.back();
+		var.var_name = vtrack;
+		var.sshift = imdf1d.sshift;
+		var.eshift = imdf1d.eshift;
+		attach_filter_to_var(rvtrack, vtrack, var);
+		return;
 	}
 
 	// First check if this is a PWM function
@@ -1766,6 +1789,9 @@ void TrackExpressionVars::register_track_functions()
 
 void TrackExpressionVars::init(const TrackExpressionIteratorBase &expr_itr)
 {
+	if (expr_itr.is_2d() && !m_function_vars.empty())
+		verror("Virtual track %s: a function source needs a 1D scope and iterator", m_function_vars.front().var_name.c_str());
+
 	m_has_sequence_vars = m_has_track_vars = false;
 	for (const Track_var &var : m_track_vars) {
 		if (is_sequence_based_function(var.val_func))
@@ -1973,6 +1999,98 @@ void TrackExpressionVars::define_r_vars(unsigned size)
 		init_eval_buf(ivar->rvar, size);
 		Rf_defineVar(Rf_install(ivar->var_name.c_str()), ivar->rvar, m_iu.get_env());
 		ivar->var = REAL(ivar->rvar);
+	}
+	for (Function_var &var : m_function_vars) {
+		rprotect(var.rvar = RSaneAllocVector(REALSXP, size));
+		init_eval_buf(var.rvar, size);
+		Rf_defineVar(Rf_install(var.var_name.c_str()), var.rvar, m_iu.get_env());
+		var.var = REAL(var.rvar);
+	}
+}
+
+// The call misha:::.gvtrack_function_values(name, chromid, start, end, row, sub_pos, sub_base).
+// Runs under R_ToplevelExec (RSaneAlloc), so it only allocates.
+static SEXP function_values_call(SEXP name, SEXP chromid, SEXP start, SEXP end, SEXP row, SEXP sub_pos, SEXP sub_base)
+{
+	return RSaneAlloc([&]() {
+		SEXP head = PROTECT(Rf_lang3(Rf_install(":::"), Rf_install("misha"), Rf_install(".gvtrack_function_values")));
+		SEXP args = PROTECT(Rf_list4(end, row, sub_pos, sub_base));
+		args = PROTECT(Rf_cons(name, Rf_cons(chromid, Rf_cons(start, args))));
+		SEXP call = Rf_lcons(head, args);
+		UNPROTECT(3);
+		return call;
+	});
+}
+
+void TrackExpressionVars::set_function_vars(const GInterval *intervals, unsigned num_intervals, const GInterval *scope_intervals,
+											const int64_t *scope_idx, const vector<SeqSubstitution> *subs)
+{
+	static const char BASES[] = "ACGT";
+	const GenomeChromKey &chromkey = m_iu.get_chromkey();
+	vector<unsigned> slots;
+	vector<GInterval> parts;
+
+	for (Function_var &var : m_function_vars) {
+		const unsigned depth = protect_depth();
+
+		slots.clear();
+		for (unsigned i = 0; i < num_intervals; ++i) {
+			const int64_t start = max(intervals[i].start + var.sshift, (int64_t)0);
+			const int64_t end = min(intervals[i].end + var.eshift, (int64_t)chromkey.get_chrom_size(intervals[i].chromid));
+			if (start < end)
+				slots.push_back(i);
+			else
+				var.var[i] = numeric_limits<double>::quiet_NaN();
+		}
+		if (slots.empty())
+			continue;
+
+		const R_xlen_t n = slots.size();
+		SEXP rname = rprotect_ptr(RSaneAllocVector(STRSXP, 1));
+		SET_STRING_ELT(rname, 0, RSaneMkChar(var.var_name.c_str()));
+		SEXP rchromid = rprotect_ptr(RSaneAllocVector(INTSXP, n));
+		SEXP rstart = rprotect_ptr(RSaneAllocVector(REALSXP, n));
+		SEXP rend = rprotect_ptr(RSaneAllocVector(REALSXP, n));
+		SEXP rrow = rprotect_ptr(RSaneAllocVector(REALSXP, n));
+		SEXP rsub_pos = R_NilValue;
+		SEXP rsub_base = R_NilValue;
+		if (subs) {
+			rsub_pos = rprotect_ptr(RSaneAllocVector(REALSXP, n));
+			rsub_base = rprotect_ptr(RSaneAllocVector(INTSXP, n));
+		}
+
+		for (R_xlen_t k = 0; k < n; ++k) {
+			const GInterval &interval = intervals[slots[k]];
+			INTEGER(rchromid)[k] = interval.chromid + 1;
+			REAL(rstart)[k] = (double)max(interval.start + var.sshift, (int64_t)0);
+			REAL(rend)[k] = (double)min(interval.end + var.eshift, (int64_t)chromkey.get_chrom_size(interval.chromid));
+			REAL(rrow)[k] = (double)(m_iu.get_orig_interv_idx(scope_intervals[slots[k]]) + 1);
+			if (subs) {
+				const SeqSubstitution &sub = (*subs)[scope_idx[slots[k]]];
+				const char *base = sub.base ? strchr(BASES, sub.base) : NULL;
+				REAL(rsub_pos)[k] = (double)sub.pos;
+				INTEGER(rsub_base)[k] = base ? (int)(base - BASES) : -1;
+			}
+		}
+
+		SEXP call = rprotect_ptr(function_values_call(rname, rchromid, rstart, rend, rrow, rsub_pos, rsub_base));
+		SEXP res = eval_in_R(call, m_iu.get_env());
+		if (!Rf_isReal(res) || Rf_xlength(res) != n)
+			verror("Virtual track %s: invalid values of the function source", var.var_name.c_str());
+
+		for (R_xlen_t k = 0; k < n; ++k) {
+			// one float per interval, as the values of an in-memory value source
+			var.var[slots[k]] = (double)(float)REAL(res)[k];
+			if (var.filter) {
+				// as a value source: no value on an interval the filter covers whole
+				const GInterval &interval = intervals[slots[k]];
+				parts.clear();
+				var.filter->subtract(GInterval(interval.chromid, (int64_t)REAL(rstart)[k], (int64_t)REAL(rend)[k], 0), parts);
+				if (parts.empty())
+					var.var[slots[k]] = numeric_limits<double>::quiet_NaN();
+			}
+		}
+		runprotect_to(depth);
 	}
 }
 
@@ -2311,7 +2429,7 @@ void TrackExpressionVars::set_vars(unsigned idx)
 
 bool TrackExpressionVars::dense_tracks_only() const
 {
-	if (!m_interv_vars.empty() || !m_value_vars.empty())
+	if (!m_interv_vars.empty() || !m_value_vars.empty() || !m_function_vars.empty())
 		return false;
 
 	for (const Track_var &var : m_track_vars) {
@@ -2509,7 +2627,7 @@ void TrackExpressionVars::set_vars_intervals(const GInterval *intervals, unsigne
 
 bool TrackExpressionVars::minmax_tracks_only() const
 {
-	if (!m_interv_vars.empty() || !m_value_vars.empty() || m_track_vars.empty())
+	if (!m_interv_vars.empty() || !m_value_vars.empty() || !m_function_vars.empty() || m_track_vars.empty())
 		return false;
 
 	for (const Track_var &var : m_track_vars) {

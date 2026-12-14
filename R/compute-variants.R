@@ -1,11 +1,16 @@
 # A numeric matrix with columns lo and hi, one row per sequence vtrack in
-# `expr`: a bin [s, e) of that vtrack reads [s + lo, e + hi).
+# `expr`: a bin [s, e) of that vtrack reads [s + lo, e + hi). Function vtracks
+# do not add to it; an expression with no sequence vtrack has one row per
+# function vtrack, its shifts. The attribute "function.vtracks" names the
+# function vtracks of `expr`.
 .gvariants_reach <- function(expr) {
     x <- .gcall("C_gvariants_reach", expr, .misha_env())
     if (!length(x)) {
         stop(sprintf("Expression \"%s\" has no sequence virtual track, so no substitution can change it", expr), call. = FALSE)
     }
-    matrix(x, ncol = 2, dimnames = list(NULL, c("lo", "hi")))
+    reach <- matrix(x, ncol = 2, dimnames = list(NULL, c("lo", "hi")))
+    attr(reach, "function.vtracks") <- attr(x, "function.vtracks")
+    reach
 }
 
 # The value of `expr` on each row, with base `base` (0..3 = A, C, G, T; -1 =
@@ -104,6 +109,7 @@ gextract.variants <- function(expr = NULL, intervals = NULL, variants = NULL, it
         score.thresh <- .coerce_score_thresh(score.thresh)
     }
     reach <- .gvariants_reach(expr)
+    .gvtrack_function_check_variants(attr(reach, "function.vtracks"))
     if (!is.null(variants)) {
         variants <- .gvariants_check(variants)
         # Checked once, against the genome, whether or not any bin reads them.
