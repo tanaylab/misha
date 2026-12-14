@@ -163,7 +163,12 @@ gintervals.random <- function(size, n, dist_from_edge = 3e6, chromosomes = NULL,
 #' touching intervals, then sums up the lengths of all resulting intervals.
 #' Overlapping intervals are counted only once.
 #'
+#' If 'src' is given, only the base pairs of 'intervals' that also fall in
+#' 'src' are counted.
+#'
 #' @param intervals set of one-dimensional intervals
+#' @param src set of one-dimensional intervals to restrict the count to, or
+#' \code{NULL} (default) to count all the base pairs of 'intervals'
 #' @return A single numeric value representing the total number of base pairs
 #' covered by the intervals.
 #' @seealso \code{\link{gintervals}}, \code{\link{gintervals.canonic}},
@@ -189,10 +194,13 @@ gintervals.random <- function(size, n, dist_from_edge = 3e6, chromosomes = NULL,
 #' # But after canonicalization: [100,250) + [1000,2000) = 150 + 1000 = 1150
 #' gintervals.covered_bp(intervs)
 #'
+#' # Only the part inside chr1:120-1000: [120,250) = 130
+#' gintervals.covered_bp(intervs, src = gintervals("chr1", 120, 1000))
+#'
 #' @export gintervals.covered_bp
-gintervals.covered_bp <- function(intervals = NULL) {
+gintervals.covered_bp <- function(intervals = NULL, src = NULL) {
     if (is.null(intervals)) {
-        stop("Usage: gintervals.covered_bp(intervals)", call. = FALSE)
+        stop("Usage: gintervals.covered_bp(intervals, src = NULL)", call. = FALSE)
     }
 
     # Handle empty intervals before rescue_ALLGENOME
@@ -201,6 +209,17 @@ gintervals.covered_bp <- function(intervals = NULL) {
     }
 
     intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
+
+    if (!is.null(src)) {
+        if (is.data.frame(src) && nrow(src) == 0) {
+            return(0)
+        }
+        src <- rescue_ALLGENOME(src, substitute(src))
+        intervals <- gintervals.intersect(intervals, src)
+        if (is.null(intervals) || nrow(intervals) == 0) {
+            return(0)
+        }
+    }
 
     # Canonicalize to remove overlaps
     canonical <- gintervals.canonic(intervals, unify_touching_intervals = TRUE)

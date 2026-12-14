@@ -54,6 +54,8 @@ double MaskedBpCounter::score_interval(const GInterval &interval, const GenomeCh
     }
     catch (TGLException &e)
     {
+        if (GenomeSeqFetch::is_fasta_read_error(e))
+            throw;
         // Return NaN on error
         return std::numeric_limits<float>::quiet_NaN();
     }

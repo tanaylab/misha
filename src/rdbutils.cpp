@@ -1611,6 +1611,42 @@ SEXP C_take_write_error(SEXP restore)
 	return msg;
 }
 
+// The device and inode of each file in `paths` as "dev:ino" (stat(), so a link gives its target's),
+// NA for one that cannot be read. No RdbInitializer: it only calls stat().
+SEXP C_gfile_ids(SEXP paths)
+{
+	R_xlen_t n = Rf_xlength(paths);
+	SEXP res = PROTECT(Rf_allocVector(STRSXP, n));
+	for (R_xlen_t i = 0; i < n; ++i) {
+		struct stat st;
+		SEXP p = STRING_ELT(paths, i);
+		if (p == NA_STRING || stat(R_ExpandFileName(Rf_translateChar(p)), &st)) {
+			SET_STRING_ELT(res, i, NA_STRING);
+			continue;
+		}
+		char buf[64];
+		snprintf(buf, sizeof(buf), "%llu:%llu", (unsigned long long)st.st_dev, (unsigned long long)st.st_ino);
+		SET_STRING_ELT(res, i, Rf_mkChar(buf));
+	}
+	UNPROTECT(1);
+	return res;
+}
+
+// The number of hard links of each file in `paths` (stat(), so a link gives its target's), NA for
+// one that cannot be read.
+SEXP C_gfile_nlinks(SEXP paths)
+{
+	R_xlen_t n = Rf_xlength(paths);
+	SEXP res = PROTECT(Rf_allocVector(REALSXP, n));
+	for (R_xlen_t i = 0; i < n; ++i) {
+		struct stat st;
+		SEXP p = STRING_ELT(paths, i);
+		REAL(res)[i] = p == NA_STRING || stat(R_ExpandFileName(Rf_translateChar(p)), &st) ? NA_REAL : (double)st.st_nlink;
+	}
+	UNPROTECT(1);
+	return res;
+}
+
 // Test support: breaks C3 on purpose. An R error raised inside an RdbInitializer scope longjmps
 // past ~RdbInitializer and leaves both counters above zero, which is what a test of
 // repair_leaked_scope() needs to start from.

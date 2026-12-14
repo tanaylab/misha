@@ -379,7 +379,7 @@ gtrack.create_dense <- function(track = NULL, description = NULL, intervals = NU
     if (!is.character(func) || length(func) != 1L || !(func %in% valid_funcs)) {
         stop(sprintf(
             "Invalid 'func': must be one of %s",
-            paste(sQuote(valid_funcs), collapse = ", ")
+            paste0("\"", valid_funcs, "\"", collapse = ", ")
         ), call. = FALSE)
     }
     func_canonical <- if (func == "median") "weighted.median" else func

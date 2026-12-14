@@ -21,6 +21,9 @@
 #'   is determined automatically from the track expression.
 #' @param name track name for the bedGraph header line. If \code{NULL}
 #'   (default), uses the \code{track} parameter value.
+#' @param header if \code{TRUE} (default), the first line is the
+#'   \code{track type=bedGraph} header. Set to \code{FALSE} for consumers that
+#'   reject it (e.g. \code{bedGraphToBigWig}).
 #' @return \code{NULL} (invisible). Called for its side effect of writing a
 #'   file.
 #' @seealso \code{\link{gextract}}, \code{\link{gtrack.export_bigwig}},
@@ -49,16 +52,16 @@
 #' }
 #'
 #' @export gtrack.export_bedgraph
-gtrack.export_bedgraph <- function(track, file, intervals = NULL, iterator = NULL, name = NULL) {
+gtrack.export_bedgraph <- function(track, file, intervals = NULL, iterator = NULL, name = NULL, header = TRUE) {
     if (missing(track) || missing(file)) {
-        stop("Usage: gtrack.export_bedgraph(track, file, intervals = NULL, iterator = NULL, name = NULL)",
+        stop("Usage: gtrack.export_bedgraph(track, file, intervals = NULL, iterator = NULL, name = NULL, header = TRUE)",
             call. = FALSE
         )
     }
-    .gtrack_export_bedgraph(track, file, intervals, iterator, name)
+    .gtrack_export_bedgraph(track, file, intervals, iterator, name, header)
 }
 
-.gtrack_export_bedgraph <- function(track, file, intervals, iterator, name) {
+.gtrack_export_bedgraph <- function(track, file, intervals, iterator, name, header = TRUE) {
     .gcheckroot()
 
     if (!is.character(track) || length(track) != 1) {
@@ -71,6 +74,10 @@ gtrack.export_bedgraph <- function(track, file, intervals = NULL, iterator = NUL
         stop("'file' must be a single character string (output file path)",
             call. = FALSE
         )
+    }
+
+    if (!is.logical(header) || length(header) != 1 || is.na(header)) {
+        stop("'header' must be TRUE or FALSE", call. = FALSE)
     }
 
     # Check for 2D tracks: if the track name matches a known track, verify it's not 2D
@@ -154,8 +161,9 @@ gtrack.export_bedgraph <- function(track, file, intervals = NULL, iterator = NUL
     con <- if (use_gz) gzfile(file, "wt") else base::file(file, "wt")
     on.exit(close(con))
 
-    # Write header
-    writeLines(sprintf("track type=bedGraph name=\"%s\"", name), con)
+    if (header) {
+        writeLines(sprintf("track type=bedGraph name=\"%s\"", name), con)
+    }
 
     # Write data lines (tab-separated: chrom, start, end, value).
     if (!is.null(data)) {

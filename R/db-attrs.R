@@ -16,6 +16,7 @@
 #' @export gdb.set_readonly_attrs
 gdb.set_readonly_attrs <- function(attrs) {
     .gcheckroot()
+    .gcheck_writable("set read-only attributes")
 
     filename <- paste(get("GROOT", envir = .misha), ".ro_attributes", sep = "/")
 

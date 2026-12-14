@@ -21,7 +21,9 @@ gextract(
 \item{intervals}{genomic scope for which the function is applied}
 
 \item{colnames}{sets the columns names in the returned value. If 'NULL'
-names are set to track expression.}
+names are set to track expression. The names must differ from each other
+and from the columns gextract adds ('chrom', 'start', 'end', 'chrom1', ...,
+'end2', 'intervalID').}
 
 \item{iterator}{track expression iterator. If 'NULL' iterator is determined
 implicitly based on track expressions.}

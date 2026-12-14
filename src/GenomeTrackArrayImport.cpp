@@ -355,4 +355,80 @@ SEXP garrays_import(SEXP _track, SEXP _src, SEXP _colnames, SEXP _envir)
 	return R_NilValue;
 }
 
+
+// Writes an array track from a data frame of 1D intervals and a numeric matrix of a row per interval and a
+// column per array slice. NaN cells are not written; an interval with no value is not written at all.
+SEXP garrays_create(SEXP _track, SEXP _intervals, SEXP _values, SEXP _envir)
+{
+	try {
+		RdbInitializer rdb_init;
+
+		if (!Rf_isString(_track) || Rf_length(_track) != 1)
+			verror("Track argument is not a string");
+
+		if (!Rf_isReal(_values) || !Rf_isMatrix(_values))
+			verror("Values argument is not a numeric matrix");
+
+		IntervUtils iu(_envir);
+		GIntervals intervals;
+		iu.convert_rintervs(_intervals, &intervals, NULL);
+
+		uint64_t num_rows = Rf_nrows(_values);
+		unsigned num_cols = Rf_ncols(_values);
+		if (num_rows != intervals.size())
+			verror("The number of rows of values (%llu) does not match the number of intervals (%llu)",
+			       (unsigned long long)num_rows, (unsigned long long)intervals.size());
+
+		const double *vals = REAL(_values);
+		intervals.sort();
+		for (uint64_t i = 1; i < intervals.size(); ++i) {
+			if (intervals[i - 1].chromid == intervals[i].chromid && intervals[i - 1].end > intervals[i].start)
+				verror("Intervals (%s, %lld, %lld) and (%s, %lld, %lld) overlap: the intervals of an array track must not overlap",
+				       iu.get_chromkey().id2chrom(intervals[i - 1].chromid).c_str(), (long long)intervals[i - 1].start, (long long)intervals[i - 1].end,
+				       iu.get_chromkey().id2chrom(intervals[i].chromid).c_str(), (long long)intervals[i].start, (long long)intervals[i].end);
+		}
+
+		const char *track_str = CHAR(STRING_ELT(_track, 0));
+		string dirname = create_track_dir(_envir, track_str);
+		GenomeTrackArrays track;
+		GenomeTrackArrays::ArrayVals array_vals;
+		char filename[FILENAME_MAX];
+		int num_chroms = iu.get_chromkey().get_num_chroms();
+		GIntervals::const_iterator iinterval = intervals.begin();
+		Progress_reporter progress;
+
+		progress.init(num_chroms, 1);
+
+		for (int chromid = 0; chromid < num_chroms; ++chromid) {
+			snprintf(filename, sizeof(filename), "%s/%s", dirname.c_str(), GenomeTrack::get_1d_filename(iu.get_chromkey(), chromid).c_str());
+			track.init_write(filename, chromid);
+
+			for (; iinterval != intervals.end() && iinterval->chromid == chromid; ++iinterval) {
+				uint64_t row = iu.get_orig_interv_idx(*iinterval);
+
+				array_vals.clear();
+				for (unsigned col = 0; col < num_cols; ++col) {
+					double v = vals[row + col * num_rows];
+					if (!std::isnan(v))
+						array_vals.push_back(GenomeTrackArrays::ArrayVal((float)v, col));
+				}
+				if (array_vals.size())
+					track.write_next_interval(*iinterval, array_vals.begin(), array_vals.end());
+				check_interrupt();
+			}
+			progress.report(1);
+		}
+
+		// as garrays_import: the footer of the last chromosome is written here, not by the destructor
+		track.finish_writing();
+		progress.report_last();
+	} catch (TGLException &e) {
+		rerror("%s", e.msg());
+	} catch (const bad_alloc &e) {
+		rerror("Out of memory");
+	}
+
+	return R_NilValue;
+}
+
 }

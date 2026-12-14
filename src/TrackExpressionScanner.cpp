@@ -1462,6 +1462,10 @@ for (unsigned ivar = 0; ivar < vars.get_num_track_vars(); ++ivar) {
 			}
 		}
 
+		// (the implicit iterator, for implicit_binsize() and implicit_track())
+		m_implicit_binsize = common_track_type == GenomeTrack::FIXED_BIN ? common_binsize : -1;
+		m_implicit_track = Rf_isString(giterator) ? CHAR(STRING_ELT(giterator, 0)) : track_names.front();
+
 		if (common_track_type == GenomeTrack::FIXED_BIN) {
 			verify_1d_iter(scope1d, scope2d);
 			expr_itr = new TrackExpressionFixedBinIterator();

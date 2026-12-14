@@ -46,6 +46,26 @@ test_that("gintervals.covered_bp works with actual track data", {
     expect_true(is.numeric(bp))
 })
 
+test_that("gintervals.covered_bp with src counts only the bases inside src", {
+    expect_equal(gintervals.covered_bp(gintervals(1, 0, 1000), src = gintervals(1, 500, 1500)), 500)
+    expect_equal(gintervals.covered_bp(gintervals(1, 0, 100), src = gintervals(1, 200, 300)), 0)
+    # [0,500) and [600,1000) inside [300,700): 300-500 and 600-700
+    expect_equal(gintervals.covered_bp(gintervals(1, c(0, 600), c(500, 1000)), src = gintervals(1, 300, 700)), 300)
+    # overlapping intervals and overlapping src are counted once
+    expect_equal(
+        gintervals.covered_bp(gintervals(1, c(0, 50), c(100, 200)), src = gintervals(1, c(80, 90), c(150, 160))),
+        80
+    )
+    expect_equal(gintervals.covered_bp(gintervals(1, 0, 100), src = gintervals(1, 0, 100)[0, ]), 0)
+    expect_equal(gintervals.covered_bp(gintervals(1, c(0, 200), c(300, 600))), 600)
+})
+
+test_that("gintervals.covered_bp takes src as the name of an intervals set", {
+    gintervals.save("test.covered_bp_src", gintervals(1, 500, 1500))
+    withr::defer(gintervals.rm("test.covered_bp_src", force = TRUE))
+    expect_equal(gintervals.covered_bp(gintervals(1, 0, 1000), src = "test.covered_bp_src"), 500)
+})
+
 test_that("gintervals.coverage_fraction works with simple intervals", {
     # Create intervals1 that covers half of intervals2
     intervs1 <- gintervals("chr1", 0, 500)

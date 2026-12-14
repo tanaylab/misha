@@ -944,3 +944,15 @@ test_that("spatial max values in grid pattern", {
     expect_equal(length(vtracks), (resolution - 1)^2)
     expect_true(all(vtracks %in% colnames(result)))
 })
+
+test_that("gtrack.2d.get_insu_doms and gtrack.2d.get_insu_borders screen an insulation track", {
+    withr::local_options(list(gmax.data.size = 1e8))
+    gsetroot(test_db_root("/net/mraid20/export/tgdata/db/tgdb/misha_snapshot/hg19"))
+
+    borders <- gtrack.2d.get_insu_borders("insulation.test", thresh = -3.0)
+    expect_equal(borders, gscreen("!is.na(insulation.test) & insulation.test < -3", iterator = 500))
+    domains <- gtrack.2d.get_insu_doms("insulation.test", thresh = -3.0, iterator = 1000)
+    expect_equal(domains, gscreen("is.na(insulation.test) | insulation.test > -3", iterator = 1000))
+    expect_error(gtrack.2d.get_insu_doms(c("a", "b"), -3), "insu_track")
+    expect_error(gtrack.2d.get_insu_borders("insulation.test", NA), "thresh")
+})

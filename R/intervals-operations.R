@@ -1050,7 +1050,14 @@ gintervals.import_genes <- function(genes.file = NULL, annots.file = NULL, annot
         stop("Usage: gintervals.import_genes(genes.file, annots.file = NULL, annots.names = NULL)", call. = FALSE)
     }
 
-    tmp.dirname <- tempfile(pattern = "", tmpdir = paste(get("GROOT", envir = .misha), "/downloads", sep = ""))
+    # downloads go to <groot>/downloads, or to tempdir() on a FASTA genome or a database that
+    # cannot be written to: the genes are returned, nothing is saved
+    downloads <- file.path(get("GROOT", envir = .misha), "downloads")
+    writable_dir <- if (dir.exists(downloads)) downloads else dirname(downloads)
+    if (!is.null(get0("FASTA", envir = .misha, inherits = FALSE)) || file.access(writable_dir, 2) != 0) {
+        downloads <- tempdir()
+    }
+    tmp.dirname <- tempfile(pattern = "", tmpdir = downloads)
     if (!.gwith_umask(dir.create(tmp.dirname, recursive = TRUE, mode = "0777"))) {
         stop(sprintf("Failed to create a directory %s", tmp.dirname), call. = FALSE)
     }
@@ -1262,6 +1269,43 @@ gintervals.is.bigset <- function(intervals.set = NULL) {
     .gcheckroot()
 
     .gintervals.is_bigset(intervals.set) && !.gintervals.loadable(intervals.set)
+}
+
+
+#' Tests whether an intervals set is in indexed format
+#'
+#' Tests whether an intervals set is a big intervals set stored in the indexed
+#' format: one \code{intervals.idx}/\code{intervals.dat} pair (1D) or
+#' \code{intervals2d.idx}/\code{intervals2d.dat} pair (2D) instead of a file
+#' per chromosome.
+#'
+#' @param intervals.set name of an intervals set
+#' @return 'TRUE' if the intervals set is stored in indexed format, otherwise
+#' 'FALSE' (also for a set that is not a big intervals set, or does not exist).
+#' @seealso \code{\link{gintervals.convert_to_indexed}},
+#' \code{\link{gintervals.2d.convert_to_indexed}},
+#' \code{\link{gintervals.is.bigset}}, \code{\link{gintervals.exists}}
+#' @keywords ~intervals
+#' @examples
+#' \dontshow{
+#' options(gmax.processes = 2)
+#' }
+#'
+#' gdb.init_examples()
+#' gintervals.is_indexed("annotations")
+#'
+#' @export gintervals.is_indexed
+gintervals.is_indexed <- function(intervals.set = NULL) {
+    if (is.null(intervals.set)) {
+        stop("Usage: gintervals.is_indexed(intervals.set)", call. = FALSE)
+    }
+    if (!is.character(intervals.set) || length(intervals.set) != 1 || is.na(intervals.set)) {
+        stop("'intervals.set' must be the name of an intervals set", call. = FALSE)
+    }
+    .gcheckroot()
+
+    .gintervals.is_bigset(intervals.set, err_if_non_exist = FALSE) &&
+        .gcall("gbigintervs_is_indexed", intervals.set, .misha_env())
 }
 
 

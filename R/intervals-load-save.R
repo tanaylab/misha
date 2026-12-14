@@ -290,6 +290,7 @@
     if (!is.na(match(intervals.set, get("GINTERVS", envir = .misha)))) {
         stop(sprintf("Intervals set %s already exists", intervals.set), call. = FALSE)
     }
+    .gcheck_writable("save interval sets")
 
     if (!length(grep("^[A-Za-z][\\w.]*$", intervals.set, perl = TRUE))) {
         stop(sprintf("Invalid interval name %s. Only alphanumeric characters and _ are allowed in the name.", intervals.set), call. = FALSE)

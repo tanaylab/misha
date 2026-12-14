@@ -38,9 +38,10 @@ Convention used throughout: `binsize > 0` produces a dense fixed-bin track (one 
 
 | Source | Function | Key args / caveats |
 |---|---|---|
-| In-memory R intervals + values | `gtrack.create_dense(name, desc, intervals, values, binsize, func = "weighted.mean"/"coverage"/"max"/"min"/"sum"/"median"/"count")` (5.6.31+) or `gtrack.create_sparse(name, desc, intervs, values)` | preferred whenever data is already in R — no TSV round-trip and no `scipen` traps |
+| In-memory R intervals + values | `gtrack.create_dense(name, desc, intervals, values, binsize, func = "weighted.mean"/"coverage"/"max"/"min"/"weighted.sum"/"median"/"count")` (5.6.31+) or `gtrack.create_sparse(name, desc, intervs, values)` | preferred whenever data is already in R - no TSV round-trip and no `scipen` traps |
+| Values computed one chromosome at a time in R (model predictions, per-chromosome pipelines; misha >= 5.23.0) | `w <- gtrack.writer(tracks, binsize)`; `w$write(chrom, starts, ends, values)` per chromosome; `w$close()` | one dense track per column of `values`; only one chromosome in memory; all tracks appear together on `close()`, and `on.exit(w$abort())` leaves nothing behind on failure. Write from the process that made the writer (not inside `mclapply`) |
 | Single WIG / bigWig file | `gtrack.import(name, desc, file, binsize, defval = NaN)` | auto-dispatch on `.wig` / `.bw` / `.bigWig` / magic bytes; pass `defval = NaN` (not `0`) for continuous signal so uncovered bins read as NA |
-| Single BED file (or 4-col TSV) | same `gtrack.import` — pass `binsize` for a dense track, omit it for a sparse track | misha ≥ 5.7.1 required if you pass `binsize` (5.7.0 errors with `func argument is not a string`) |
+| Single BED file (or 4-col TSV) | same `gtrack.import` - pass `binsize` for a dense track, omit it for a sparse track | misha ≥ 5.7.1 required if you pass `binsize` (5.7.0 errors with `func argument is not a string`). `func =` (misha >= 5.23.0) takes the `gtrack.create_dense` aggregations for any dense import; `func = "coverage"` on a BED without scores gives a pileup track |
 | R-computed values via TSV (chrom/start/end/value) | `gtrack.import(name, desc, file, binsize)` | run `options(scipen = 20)` BEFORE `write.table` — scientific-notation coords parse as malformed |
 | Parquet file(s): chrom/start/end + value columns (misha >= 5.14.0) | `gtrack.import_parquet(description, path, binsize, track.prefix = NULL, columns = NULL, defval = NaN)`; one value column: `gtrack.import(name, desc, file, binsize)` | one dense track per column; see "Deep-learning bridge" below |
 | Directory or URL-with-wildcards of WIG/bigWig files | `gtrack.import_set(description, path, binsize, track.prefix = "", defval = NaN)` | bulk import; `path` may be a glob (`/data/*.bw`) or an `ftp://` URL; continues on per-file errors and returns successes/failures |
@@ -58,6 +59,7 @@ Convention used throughout: `binsize > 0` produces a dense fixed-bin track (one 
 | Per-CpG methylation from bismark `.cov.gz` (per sample) | Read TSV in R, build the 4-track quartet (`.cov` / `.meth` / `.unmeth` / `.avg`) via `gtrack.create_sparse`. See "Methylation tracks" below | bismark is 1-based, misha is 0-based half-open — convert. Always CG-validate against the genome before importing |
 | 450k / EPIC array methylation matrix (TCGA-style wide TSV) | `gtrack.array.import(name, desc, ...)` + `gtrack.var.set` for per-sample metadata | varargs: each `...` entry is either a wide TSV (chrom/start/end + N value columns, one per sample) or another array track; columns from multiple sources are merged by interval. Use `gtrack.array.extract` to query later |
 | Wide feature matrix (non-methylation, e.g. signature scores) | `gtrack.array.import(name, desc, ...)` + `gtrack.var.set` for per-feature metadata | same varargs shape as above - one wide TSV per source |
+| Interval x column matrix already in R (misha >= 5.23.0) | `gtrack.array.create(name, desc, intervals, values, colnames = colnames(values))` | the in-memory form of `gtrack.array.import`: no wide TSV; intervals must not overlap; all-NA rows are not stored |
 | Track from another misha DB (same assembly) | `gtrack.copy(src, dest, db = "/path/to/other/trackdb", overwrite = FALSE)` | format conversion (per-chrom ↔ indexed) and chrom-order remap handled automatically; vector `src` supported |
 | Intervals from another assembly (liftover via chain) | `gintervals.liftover(intervs, chain = "<srcToTgt>.over.chain.fixed1")` after `gsetroot(target_assembly)` | lifted intervals may extend past chrom ends and may overlap each other — always follow with `gintervals.force_range()` and (if you need disjoint output) `gintervals.canonic()`. See "Liftover" below |
 | Track from another assembly (liftover via chain) | `gtrack.liftover(track, desc, src.track.dir, chain, multi_target_agg = "mean")` | requires a chain (`gintervals.load_chain`); aggregation policy controls how multiple source bins folded into one target bin combine — pick deliberately. Much less used in the lab than the intervals-side liftover above |
@@ -67,6 +69,7 @@ Convention used throughout: `binsize > 0` produces a dense fixed-bin track (one 
 
 - **Paired-end BAM / SAM, or a fragment file** (misha ≥ 5.13.0): `gtrack.import_mappedseq(..., binsize = 20, paired = TRUE)`. Each fragment covers its real span, and the file is streamed, so it never has to fit in R. This is what nf-core, MACS3 `-f BAMPE` and deepTools do for paired-end data.
 - **Single-end reads:** `gtrack.import_mappedseq(..., pileup = <fragment length>, binsize = 20)`. A `pileup` shorter than the fragments leaves the + and - strand reads in two humps with a dip at the binding site; use the cross-correlation estimate, or 200 when unknown.
+- **Reads or fragments in a BED file** (misha >= 5.23.0): `gtrack.import(name, desc, "reads.bed", binsize = 20, defval = 0, func = "coverage")`, the same bin values as the `gtrack.create_dense` route below without loading the file into R first.
 - **Reads or fragments already in R:** `gtrack.create_dense(..., func = "coverage")` with `values = rep(1, nrow(reads))`. Bin value = `sum(overlap_i) / binsize` = average per-base coverage, the ChIP-seq pileup definition, in one C++ pass over the data frame.
 
 Bin values from all three routes are mean coverage per base, so tracks built either way are on the same scale. For integer fragment counts per region (count models, downsampling), count fragment midpoints per position in R, write them with `gtrack.create_sparse`, and sum them per region with a `sum` virtual track.
@@ -243,7 +246,19 @@ fwrite(borzoi_data, here("output/data-for-borzoi/borzoi_data.tsv"), sep = "\t")
 
 **Parquet (misha >= 5.14.0).** For a genome-wide matrix, `gextract(exprs, intervals = gintervals.all(), iterator = 32, colnames = cols, file = "x.parquet")` writes Parquet directly, in parallel: `chrom`, `start`, `end`, then one column per expression, which pyarrow and pandas read as is: double (float64) since misha 5.17.0, float32 before. Nothing passes through R, so put per-column transforms in the expressions (e.g. `ifelse(is.na(v1), 0, v1) / 6.1 * (blacklisted == 0)`). The other way, `gtrack.import_parquet(description, path, binsize, track.prefix = NULL, columns = NULL, defval = NaN)` creates one dense track per value column, named `<track.prefix><column>`; `path` may be a glob over per-chromosome files, columns are matched by name, and the import is all or nothing. A Parquet file with a single value column also goes through `gtrack.import(name, desc, file, binsize)`.
 
-Prediction-side import (after the external model run produces per-bin TSVs):
+Prediction-side import, when the predictions are computed in R chromosome by chromosome: write them with `gtrack.writer` (misha >= 5.23.0), one track per model output, with no TSV round trip:
+
+```r
+w <- gtrack.writer(sprintf("seq.IQ.pcg.flashzoi.mm10.rf524k_%s", targets), binsize = 32)
+on.exit(w$abort())                            # inside a function: cleans up if a write fails
+for (chrom in gintervals.all()$chrom) {
+    p <- predict_chrom(chrom)                 # start, end, then one column per target
+    w$write(chrom, p$start, p$end, as.matrix(p[, targets]))
+}
+w$close()
+```
+
+When the external model run produces per-bin TSVs:
 
 ```r
 options(scipen = 20)
@@ -434,7 +449,7 @@ Use `gtrack.var.set(track, var, value)` (not `attr.set`) when you need to attach
 ## Common mistakes
 
 - Mistaking `gtrack.import_set` (current bulk importer) for the legacy `gtrack.import.wigs` name. The dot-form is not an exported function in current misha — calls fail at the R level. Use `gtrack.import_set(description, path, binsize, track.prefix)`.
-- Round-tripping data already in R through a temp TSV. `gtrack.create_dense` / `gtrack.create_sparse` take the data.frame directly — faster and avoids `scipen` traps.
+- Round-tripping data already in R through a temp TSV. `gtrack.create_dense` / `gtrack.create_sparse` / `gtrack.array.create` take the data directly, and `gtrack.writer` takes it one chromosome at a time - faster and avoids `scipen` traps.
 - Using `gtrack.import_mappedseq` for reads already loaded in R, instead of `gtrack.create_dense(..., func = "coverage")`. The latter is the modern one-call path.
 - Importing paired-end BAMs as single-end reads with a fixed `pileup`. Use `paired = TRUE`; each mate extended by a fixed length throws away the real fragment span and counts every fragment twice.
 - A single-end `pileup` copied from an old script rather than set to the fragment length (100 is too short for typical 150-300bp ChIP fragments).

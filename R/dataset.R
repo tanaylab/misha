@@ -32,6 +32,10 @@ gdataset.load <- function(path, force = FALSE, verbose = FALSE) {
         stop("No working database. Call gsetroot() first.", call. = FALSE)
     }
 
+    if (file.exists(path) && !is.null(.gdb.fasta_of(path))) {
+        stop(sprintf("%s is a FASTA genome, which cannot be a dataset: a dataset is a database with tracks; open the FASTA with gsetroot()", path), call. = FALSE)
+    }
+
     # Check path exists before normalizing
     if (!dir.exists(path)) {
         stop(sprintf("Dataset path '%s' does not exist", path), call. = FALSE)
@@ -54,7 +58,7 @@ gdataset.load <- function(path, force = FALSE, verbose = FALSE) {
     if (path_norm %in% gdatasets) {
         restore <- .gdb.session_restorer()
         reloaded <- FALSE
-        on.exit(if (!reloaded) restore(), add = TRUE)
+        on.exit(restore(discard = reloaded), add = TRUE)
         gdataset.unload(path_norm)
         gdatasets <- get("GDATASETS", envir = .misha)
     }

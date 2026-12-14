@@ -1073,7 +1073,9 @@
 #' tracks, provide a data frame with columns \code{chrom}, \code{start}, \code{end},
 #' and one numeric value column. The data frame functions as an in-memory sparse
 #' track and supports all track-based summarizer functions. Intervals must not overlap.
-#' @param func function name (see above)
+#' @param func function name (see above). \code{"mean"} is accepted for
+#' \code{"avg"} and \code{"std"} for \code{"stddev"}; the virtual track
+#' stores the canonical name.
 #' @param params function parameters (see above)
 #' @param ... additional named parameters for functions that accept them this
 #' way instead of \code{params} - currently the PWM, k-mer and edit-distance
@@ -1377,6 +1379,10 @@
 gvtrack.create <- function(vtrack = NULL, src = NULL, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ...) {
     if (is.null(substitute(vtrack))) {
         stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ...)", call. = FALSE)
+    }
+    # aliases: "mean" for "avg", "std" for "stddev", in any case, as the function names are
+    if (is.character(func) && length(func) == 1 && !is.na(func) && tolower(func) %in% c("mean", "std")) {
+        func <- c(mean = "avg", std = "stddev")[[tolower(func)]]
     }
     if (is.null(substitute(src)) && !(func %in% .VTRACK_SOURCELESS_FUNCS)) {
         stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ...)", call. = FALSE)
@@ -2054,4 +2060,50 @@ gvtrack.filter <- function(vtrack = NULL, filter = NULL) {
     # Call C function to register filter (idempotent - returns early if already registered)
     .gcall("C_register_filter", filter_df, key, .misha_env())
     invisible(NULL)
+}
+
+
+#' Evaluates code and undoes the virtual track changes it made
+#'
+#' Evaluates \code{code}, then puts the virtual tracks back as they were before
+#' it: those created in it are removed, and those it removed, replaced or
+#' changed (e.g. with \code{\link{gvtrack.iterator}} or
+#' \code{\link{gvtrack.filter}}) are restored. This happens also when
+#' \code{code} fails.
+#'
+#' The virtual tracks of every working directory are restored, not only those
+#' of the current one.
+#'
+#' @param code the code to evaluate
+#' @return The value of \code{code}.
+#' @seealso \code{\link{gvtrack.create}}, \code{\link{gvtrack.clear}},
+#' \code{\link{gwith.db}}
+#' @keywords ~virtual
+#' @examples
+#' \dontshow{
+#' options(gmax.processes = 2)
+#' }
+#'
+#' gdb.init_examples()
+#' gvtrack.clear()
+#' gwith.vtracks({
+#'     gvtrack.create("vt", "dense_track", "avg")
+#'     gvtrack.ls()
+#' })
+#' gvtrack.ls()
+#'
+#' @export gwith.vtracks
+gwith.vtracks <- function(code) {
+    saved <- get0("GVTRACKS", envir = .misha, inherits = FALSE)
+    on.exit(
+        if (is.null(saved)) {
+            if (exists("GVTRACKS", envir = .misha, inherits = FALSE)) {
+                remove(list = "GVTRACKS", envir = .misha)
+            }
+        } else {
+            assign("GVTRACKS", saved, envir = .misha)
+        },
+        add = TRUE
+    )
+    code
 }

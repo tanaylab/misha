@@ -10,7 +10,8 @@ gtrack.import(
   file = NULL,
   binsize = NULL,
   defval = NaN,
-  attrs = NULL
+  attrs = NULL,
+  func = "weighted.mean"
 )
 }
 \arguments{
@@ -30,6 +31,16 @@ over it). Use \code{\link{gtrack.import_parquet}} for several columns.}
 \item{defval}{default track value}
 
 \item{attrs}{a named vector or list of attributes to be set on the track after import}
+
+\item{func}{per-bin aggregation of the values of a 'Dense' track (positive
+'binsize'), as in \code{\link{gtrack.create_dense}}: one of
+\code{"weighted.mean"} (default), \code{"weighted.sum"}, \code{"max"},
+\code{"min"}, \code{"median"}, \code{"count"} and \code{"coverage"}.
+\code{func = "coverage"} on a BED file without scores gives a pileup track
+(mean number of records per base). A bin gets what
+\code{\link{gtrack.create_dense}} gives it for the records of the file and
+'defval'. Must be left at the default for a 'Sparse' track ('binsize' 0) and
+for a Parquet file.}
 }
 \value{
 None.

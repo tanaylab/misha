@@ -2,6 +2,7 @@
 // sequence store (no character strings in between), and of character strings. The encoding
 // itself is in SeqOneHot.h, shared verbatim with pymisha.
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -53,12 +54,51 @@ static SEXP alloc_onehot(SEXPTYPE type, int64_t num, int64_t width)
 	return answer;
 }
 
+// The spans of gseq.onehot(mask = ) and gseq.extract(mask = ): _rows (integer, 1-based), _from and
+// _to (numeric, 1-based, inclusive), checked against num rows of len positions (len < 0: the length
+// of each row is checked by the caller).
+static void check_mask_spans(SEXP _rows, SEXP _from, SEXP _to, int64_t num, int64_t len)
+{
+	if (!Rf_isInteger(_rows) || !Rf_isReal(_from) || !Rf_isReal(_to))
+		verror("rows must be integer, from and to numeric");
+	int64_t nspans = Rf_xlength(_rows);
+	if (Rf_xlength(_from) != nspans || Rf_xlength(_to) != nspans)
+		verror("rows, from and to must have the same length");
+	for (int64_t i = 0; i < nspans; ++i) {
+		int row = INTEGER(_rows)[i];
+		double from = REAL(_from)[i];
+		double to = REAL(_to)[i];
+		if (row == NA_INTEGER || row < 1 || row > num || !R_FINITE(from) || !R_FINITE(to) || from < 1 || to < from ||
+			(len >= 0 && to > len))
+			verror("Mask span %lld (row %d, %g to %g) is outside the sequences", (long long)(i + 1), row, from, to);
+	}
+}
+
+template <typename T>
+static void zero_spans(T *x, SEXP _rows, SEXP _from, SEXP _to, int64_t num)
+{
+	int64_t nspans = Rf_xlength(_rows);
+	for (int64_t i = 0; i < nspans; ++i) {
+		int64_t row = INTEGER(_rows)[i] - 1;
+		int64_t to = (int64_t)REAL(_to)[i];
+		for (int64_t pos = (int64_t)REAL(_from)[i] - 1; pos < to; ++pos) {
+			T *cell = x + row + pos * 4 * num;
+			cell[0] = cell[num] = cell[2 * num] = cell[3 * num] = 0;
+		}
+		if (!(i % 65536))
+			check_interrupt();
+	}
+}
+
 // _chroms: character (normalized chromosome names), _starts: numeric window starts, _width: the
 // window width, _revcomp: logical (one per window), _pad: TRUE lets a window run past the ends of
-// its chromosome (the outside positions are all zero), _dtype: see OneHotType.
+// its chromosome (the outside positions are all zero), _dtype: see OneHotType. _mrows, _mfrom, _mto:
+// the spans of mask = (see check_mask_spans), whose four channels are set to 0 in the new array, or
+// NULL for none.
 extern "C" {
 
-SEXP C_gseq_onehot(SEXP _chroms, SEXP _starts, SEXP _width, SEXP _revcomp, SEXP _pad, SEXP _dtype, SEXP _envir)
+SEXP C_gseq_onehot(SEXP _chroms, SEXP _starts, SEXP _width, SEXP _revcomp, SEXP _pad, SEXP _dtype, SEXP _mrows, SEXP _mfrom,
+				   SEXP _mto, SEXP _envir)
 {
 	try {
 		RdbInitializer rdb_init;
@@ -103,6 +143,10 @@ SEXP C_gseq_onehot(SEXP _chroms, SEXP _starts, SEXP _width, SEXP _revcomp, SEXP 
 			revcomp[i] = LOGICAL(_revcomp)[i] == TRUE;
 		}
 
+		bool masked = !Rf_isNull(_mrows);
+		if (masked)
+			check_mask_spans(_mrows, _mfrom, _mto, num, width);
+
 		iu.verify_max_data_size((uint64_t)num * width, "Result one-hot array");
 
 		SEXP answer = alloc_onehot(type, num, width);
@@ -118,6 +162,15 @@ SEXP C_gseq_onehot(SEXP _chroms, SEXP _starts, SEXP _width, SEXP _revcomp, SEXP 
 			seqonehot::encode_windows(seqfetch, chromkey, chromids.data(), starts.data(), revcomp.data(), num, width, 0, INTEGER(answer), s, interrupt);
 		else
 			seqonehot::encode_windows(seqfetch, chromkey, chromids.data(), starts.data(), revcomp.data(), num, width, 0, REAL(answer), s, interrupt);
+
+		if (masked) {
+			if (type == RAWSXP)
+				zero_spans(RAW(answer), _mrows, _mfrom, _mto, num);
+			else if (type == INTSXP)
+				zero_spans(INTEGER(answer), _mrows, _mfrom, _mto, num);
+			else
+				zero_spans(REAL(answer), _mrows, _mfrom, _mto, num);
+		}
 
 		// still protected: ~RdbInitializer unprotects it on the way out
 		return answer;
@@ -176,6 +229,61 @@ SEXP C_gseq_onehot_strings(SEXP _seqs, SEXP _revcomp, SEXP _dtype)
 		}
 
 		// still protected: ~RdbInitializer unprotects it on the way out
+		return answer;
+	} catch (TGLException &e) {
+		rerror("%s", e.msg());
+	} catch (const bad_alloc &e) {
+		rerror("Out of memory");
+	}
+	return R_NilValue;
+}
+
+}
+
+extern "C" {
+
+// The strings _seqs with bytes from..to of string `row` set to 'N' for every span (_rows, _from,
+// _to: 1-based, inclusive; bytes, as the sequences hold one byte a position). The strings without
+// a span are the same objects.
+SEXP C_gseq_mask_strings(SEXP _seqs, SEXP _rows, SEXP _from, SEXP _to)
+{
+	try {
+		RdbInitializer rdb_init;
+
+		if (!Rf_isString(_seqs))
+			verror("seqs must be a character vector");
+		int64_t num = Rf_xlength(_seqs);
+		check_mask_spans(_rows, _from, _to, num, -1);
+		int64_t nspans = Rf_xlength(_rows);
+
+		// the spans of each row together, in their order
+		vector<int64_t> order(nspans);
+		for (int64_t i = 0; i < nspans; ++i)
+			order[i] = i;
+		const int *rows = INTEGER(_rows);
+		stable_sort(order.begin(), order.end(), [rows](int64_t a, int64_t b) { return rows[a] < rows[b]; });
+
+		SEXP answer;
+		rprotect(answer = Rf_shallow_duplicate(_seqs));
+		string buf;
+		for (int64_t k = 0; k < nspans;) {
+			int64_t row = rows[order[k]] - 1;
+			SEXP s = STRING_ELT(_seqs, row);
+			if (s == NA_STRING)
+				verror("Sequence %lld is NA", (long long)(row + 1));
+			int64_t len = Rf_xlength(s);
+			buf.assign(CHAR(s), len);
+			for (; k < nspans && rows[order[k]] - 1 == row; ++k) {
+				int64_t from = (int64_t)REAL(_from)[order[k]];
+				int64_t to = (int64_t)REAL(_to)[order[k]];
+				if (to > len)
+					verror("Mask span %lld (row %lld, %lld to %lld) is outside the sequence of %lld bytes",
+						   (long long)(order[k] + 1), (long long)(row + 1), (long long)from, (long long)to, (long long)len);
+				memset(&buf[from - 1], 'N', to - from + 1);
+			}
+			SET_STRING_ELT(answer, row, Rf_mkCharLenCE(buf.data(), (int)len, Rf_getCharCE(s)));
+			check_interrupt();
+		}
 		return answer;
 	} catch (TGLException &e) {
 		rerror("%s", e.msg());

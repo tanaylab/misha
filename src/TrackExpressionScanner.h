@@ -79,6 +79,11 @@ public:
 	}
 
 	const TrackExpressionIteratorBase *get_iterator() { return m_expr_itr; }
+	// The iterator create_expr_iterator() determined from the tracks of the expressions when no
+	// iterator was given: the bin size of a fixed-bin iterator (-1 for another iterator), and the
+	// track it was determined from
+	int64_t implicit_binsize() const { return m_implicit_binsize; }
+	const string &implicit_track() const { return m_implicit_track; }
 	bool has_motif_vars() const { return m_expr_vars.has_motif_vars(); }
 
 	// Gets the tracks names that appear in the track expression, returns a TrackExpressionIterator after begin is being called.
@@ -146,6 +151,8 @@ private:
 	DiagonalBand                 m_band;
 	TrackExpressionIteratorBase *m_expr_itr;
 	TrackExpressionVars          m_expr_vars;
+	int64_t                      m_implicit_binsize{-1};
+	string                       m_implicit_track;
 
 	static const int INIT_REPORT_STEP;
 	static const unsigned DEFAULT_EVAL_BUF_SIZE;

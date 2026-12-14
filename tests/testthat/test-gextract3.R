@@ -103,3 +103,33 @@ test_that("an expression uses the tracks it names as whole identifiers, wherever
     # an iterator naming no track or interval set
     expect_error(gextract("test.fixedbin", iv, iterator = "no.such.track"), "neither a name of a track")
 })
+
+test_that("gextract rejects colnames that repeat a column it adds or each other", {
+    iv <- gintervals(1, 0, 200)
+    for (multitask in c(FALSE, TRUE)) {
+        withr::local_options(list(gmultitasking = multitask))
+        for (join in c("id", "none", "intervals")) {
+            expect_error(
+                gextract("test.fixedbin", iv, colnames = "intervalID", intervals_join = join),
+                "value column named \"intervalID\""
+            )
+        }
+        for (name in c("chrom", "start", "end", "chrom1", "end2")) {
+            expect_error(gextract("test.fixedbin", iv, colnames = name), sprintf("value column named \"%s\"", name))
+        }
+        expect_error(gextract("test.fixedbin", "test.fixedbin * 2", iv, colnames = c("v", "v")), "two columns named \"v\"")
+        # names that are not strings get the type error, before the check of repeated names
+        for (bad in list(c(NA, NA), NA, c(1, 1), factor(c("v", "v")))) {
+            expect_error(
+                gextract("test.fixedbin", "test.fixedbin * 2", iv, colnames = bad),
+                "^Column names argument must be a vector of strings$"
+            )
+        }
+        res <- gextract("test.fixedbin", iv, colnames = "value")
+        expect_identical(names(res), c("chrom", "start", "end", "value", "intervalID"))
+    }
+    f <- tempfile()
+    withr::defer(unlink(f))
+    expect_error(gextract("test.fixedbin", iv, colnames = "intervalID", file = f), "value column named \"intervalID\"")
+    expect_false(file.exists(f))
+})

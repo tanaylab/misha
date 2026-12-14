@@ -18,7 +18,10 @@ gdb.build_genome(
   min_coverage = 1,
   match_by_length = TRUE,
   format = NULL,
-  verbose = TRUE
+  verbose = TRUE,
+  gc_track = FALSE,
+  naming = NULL,
+  blacklist = NULL
 )
 }
 \arguments{
@@ -28,8 +31,10 @@ gdb.build_genome(
 
 \item{registry}{Optional path to an explicit registry YAML.}
 
-\item{sets}{Subset of \code{c("genes", "rmsk", "cgi", "cytoband")}.
-Empty vector \code{character(0)} = sequence-only build.}
+\item{sets}{Subset of \code{c("genes", "rmsk", "cgi", "cytoband",
+"blacklist")}. Empty vector \code{character(0)} = sequence-only build.
+\code{"blacklist"} is not installed by default; see
+\code{\link{gdb.install_intervals}}.}
 
 \item{prefix}{Character scalar prepended to set names (see
 \code{\link{gdb.install_intervals}}).}
@@ -91,6 +96,11 @@ stricter single-column-only behavior.}
 \code{getOption("gmulticontig.indexed_format", TRUE)}.}
 
 \item{verbose}{If \code{TRUE}, prints progress.}
+
+\item{gc_track}{If \code{TRUE}, also creates the \code{seq.G_or_C} track
+with \code{\link{gdb.install_gc_track}}.}
+
+\item{naming, blacklist}{Forwarded to \code{\link{gdb.install_intervals}}.}
 }
 \value{
 None (invisible \code{NULL}). The installed gene-derived sets

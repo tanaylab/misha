@@ -6,6 +6,8 @@
  */
 
 #include <algorithm>
+#include <cerrno>
+#include <csignal>
 #include <climits>
 #include <tuple>
 #include <cstdint>
@@ -13,6 +15,8 @@
 #include <fstream>
 #include <memory>
 #include <vector>
+
+#include <unistd.h>
 
 #include <R_ext/Random.h>
 
@@ -79,8 +83,57 @@ static inline void write_fasta(ofstream& ofs, const string& chrom_name,
 }
 
 /**
+ * Helper: Stops with the error of a failed write of written_path (the FASTA output or its .fai;
+ * err: errno of the failure, 0 if unknown), after removing the .fai next to the FASTA output,
+ * which does not describe the output that was written.
+ */
+static void fasta_write_failed(const char* output_path, const string& written_path, int err) {
+    unlink((string(output_path) + ".fai").c_str());
+    verror("Failed to write %s: %s", written_path.c_str(),
+           err ? strerror(err) : "an earlier write failed");
+}
+
+/**
  * Helper: Write sequence to .seq binary format.
  */
+/**
+ * Ignores SIGPIPE while it exists (if active) and restores the previous action when it goes, so
+ * that a write to a pipe or FIFO without a reader fails with EPIPE and is reported as a failed
+ * write, instead of raising R's SIGPIPE error out of the C++ code.
+ */
+struct SigpipeIgnored {
+    bool active;
+    struct sigaction old_act;
+    explicit SigpipeIgnored(bool on) : active(on) {
+        if (active) {
+            struct sigaction act;
+            memset(&act, 0, sizeof(act));
+            act.sa_handler = SIG_IGN;
+            sigemptyset(&act.sa_mask);
+            active = !sigaction(SIGPIPE, &act, &old_act);
+        }
+    }
+    ~SigpipeIgnored() {
+        if (active) {
+            sigaction(SIGPIPE, &old_act, NULL);
+        }
+    }
+};
+
+/**
+ * Removes the .fai next to output_path (if set) when it goes: set while the FASTA output is open
+ * and its own .fai not yet written, so that a call that stops for any reason leaves no .fai of an
+ * earlier file next to it.
+ */
+struct StaleFaiRemover {
+    const char* output_path = nullptr;
+    ~StaleFaiRemover() {
+        if (output_path) {
+            unlink((string(output_path) + ".fai").c_str());
+        }
+    }
+};
+
 static void write_seq(BufferedFile& bfile, const vector<char>& seq) {
     bfile.write(&seq[0], seq.size());
 }
@@ -284,16 +337,20 @@ SEXP C_gsynth_sample(SEXP _cdf_list, SEXP _breaks, SEXP _bin_indices,
         GenomeSeqFetch seqfetch;
         seqfetch.set_seqdir(string(rdb::get_groot(_envir)) + "/seq");
 
-        // Open output file (only if not vector mode)
+        // Open output file (only if not vector mode). Declared before the output streams, so
+        // SIGPIPE stays ignored until they are closed, on every exit path.
+        SigpipeIgnored sigpipe_ignored(output_format != 2);
         ofstream fasta_ofs;
         BufferedFile seq_bfile;
         vector<FaiEntry> fai_entries;  // collected during FASTA write, flushed after
+        StaleFaiRemover stale_fai;
         if (output_format == 1) {
             // FASTA
             fasta_ofs.open(output_path);
             if (!fasta_ofs) {
                 verror("Failed to open output file: %s", output_path);
             }
+            stale_fai.output_path = output_path;
         } else if (output_format == 0) {
             // .seq binary
             seq_bfile.open(output_path, "wb");
@@ -489,8 +546,12 @@ SEXP C_gsynth_sample(SEXP _cdf_list, SEXP _breaks, SEXP _bin_indices,
                         }
                         long long header_offset = static_cast<long long>(fasta_ofs.tellp());
                         FaiEntry entry;
+                        errno = 0;
                         write_fasta(fasta_ofs, header, synth_seq, 60,
                                     header_offset, &entry);
+                        if (!fasta_ofs) {
+                            fasta_write_failed(output_path, output_path, errno);
+                        }
                         fai_entries.push_back(entry);
                     } else {
                         // .seq binary
@@ -508,20 +569,31 @@ SEXP C_gsynth_sample(SEXP _cdf_list, SEXP _breaks, SEXP _bin_indices,
 
         // Close output files
         if (output_format == 1) {
+            errno = 0;
             fasta_ofs.close();
+            if (!fasta_ofs) {
+                fasta_write_failed(output_path, output_path, errno);
+            }
             // Write .fai alongside the FASTA so the output is a drop-in replacement
             // for samtools-indexed references. Matches the format produced by
             // `samtools faidx`: <name>\t<length>\t<offset>\t<linebases>\t<linewidth>.
             string fai_path = string(output_path) + ".fai";
             FILE* ffai = fopen(fai_path.c_str(), "w");
             if (!ffai) {
+                // a .fai that cannot be opened for writing is left as it is
+                stale_fai.output_path = nullptr;
                 verror("Failed to open .fai file for writing: %s", fai_path.c_str());
             }
             for (const auto& e : fai_entries) {
                 fprintf(ffai, "%s\t%lld\t%lld\t%d\t%d\n",
                         e.name.c_str(), e.length, e.offset, e.linebases, e.linewidth);
             }
-            fclose(ffai);
+            bool fai_failed = ferror(ffai);
+            int fai_errno = errno;
+            if (fclose(ffai) || fai_failed) {
+                fasta_write_failed(output_path, fai_path, fai_failed ? fai_errno : errno);
+            }
+            stale_fai.output_path = nullptr;
         } else if (output_format == 0) {
             seq_bfile.close();
         }

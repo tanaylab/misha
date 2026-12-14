@@ -1116,4 +1116,79 @@ SEXP gtrackcor_spearman_multitask(SEXP _track_exprs, SEXP _intervals, SEXP _iter
     rreturn(R_NilValue);
 }
 
+// gcor_implicit_iterator: the iterator that track expressions imply when no iterator is given,
+// as an iterator gcor could pass: the bin size of a fixed-bin iterator, or else the name of the
+// track the iterator runs over. Raises the scanner's error when the expressions cannot share an
+// implicit iterator. gcor groups its pairs by it.
+SEXP gcor_implicit_iterator(SEXP _track_exprs, SEXP _intervals, SEXP _envir)
+{
+    try {
+        RdbInitializer rdb_init;
+
+        IntervUtils iu(_envir);
+        TrackExprScanner scanner(iu);
+        GIntervalsFetcher1D *intervals1d = NULL;
+        GIntervalsFetcher2D *intervals2d = NULL;
+        iu.convert_rintervs(_intervals, &intervals1d, &intervals2d);
+        unique_ptr<GIntervalsFetcher1D> intervals1d_guard(intervals1d);
+        unique_ptr<GIntervalsFetcher2D> intervals2d_guard(intervals2d);
+
+        scanner.create_expr_iterator(_track_exprs, intervals1d, intervals2d, R_NilValue, R_NilValue, false);
+
+        SEXP answer;
+        if (scanner.implicit_binsize() > 0) {
+            answer = rprotect_ptr(RSaneAllocVector(REALSXP, 1));
+            REAL(answer)[0] = (double)scanner.implicit_binsize();
+        } else {
+            answer = rprotect_ptr(RSaneAllocVector(STRSXP, 1));
+            SET_STRING_ELT(answer, 0, RSaneMkChar(scanner.implicit_track().c_str()));
+        }
+        return answer;
+    } catch (TGLException &e) {
+        rerror("%s", e.msg());
+    } catch (const bad_alloc &e) {
+        rerror("Out of memory");
+    }
+
+    return R_NilValue;
+}
+
+// gcor_is_2d: TRUE when the track expressions use a 2D track (also as the source of a virtual
+// track) or the scope holds only 2D intervals. gcor then scans all its pairs over one iterator.
+SEXP gcor_is_2d(SEXP _track_exprs, SEXP _intervals, SEXP _envir)
+{
+    try {
+        RdbInitializer rdb_init;
+
+        IntervUtils iu(_envir);
+        GIntervalsFetcher1D *intervals1d = NULL;
+        GIntervalsFetcher2D *intervals2d = NULL;
+        iu.convert_rintervs(_intervals, &intervals1d, &intervals2d);
+        unique_ptr<GIntervalsFetcher1D> intervals1d_guard(intervals1d);
+        unique_ptr<GIntervalsFetcher2D> intervals2d_guard(intervals2d);
+
+        bool is_2d = (!intervals1d || !intervals1d->size()) && intervals2d && intervals2d->size();
+
+        vector<string> track_exprs(Rf_length(_track_exprs));
+        for (int i = 0; i < Rf_length(_track_exprs); ++i)
+            track_exprs[i] = CHAR(STRING_ELT(_track_exprs, i));
+        TrackExpressionVars vars(iu);
+        vars.parse_exprs(track_exprs);
+        for (unsigned ivar = 0; ivar < vars.get_num_track_vars() && !is_2d; ++ivar) {
+            if (!vars.is_seq_variable(ivar) && GenomeTrack::is_2d(vars.get_track_type(ivar)))
+                is_2d = true;
+        }
+
+        SEXP answer = rprotect_ptr(RSaneAllocVector(LGLSXP, 1));
+        LOGICAL(answer)[0] = is_2d;
+        return answer;
+    } catch (TGLException &e) {
+        rerror("%s", e.msg());
+    } catch (const bad_alloc &e) {
+        rerror("Out of memory");
+    }
+
+    return R_NilValue;
+}
+
 }

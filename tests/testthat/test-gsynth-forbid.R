@@ -166,3 +166,28 @@ test_that("gsynth.forbid_kmer integrates with gsynth.sample on unaligned interva
 
     gvtrack.rm("test_vt")
 })
+
+test_that("gsynth.forbid_kmer holds in sparse bins", {
+    gdb.init_examples()
+    # bin 3 has fewer than min_obs k-mers: its CDF is NA until forbid_kmer rebuilds it
+    breaks <- c(0, 0.099999994039535522, 0.185000002384185791, 0.430000007152557373)
+    model <- suppressWarnings(suppressMessages(gsynth.train(
+        list(expr = "dense_track", breaks = breaks),
+        intervals = gintervals.all(), iterator = 200, k = 1, min_obs = 100000
+    )))
+    expect_equal(model$sparse_bins, 3L)
+    no_cg <- suppressMessages(gsynth.forbid_kmer(model, "CG", check = FALSE))
+    iv <- gintervals(1, 0, 100000)
+    # windows of the sparse bin are sampled
+    expect_true(any(gextract("dense_track", iv, iterator = 200)$dense_track > breaks[3]))
+    s <- suppressMessages(gsynth.sample(no_cg, intervals = iv, seed = 60427, output_format = "vector"))
+    # the first base is a uniform seed
+    expect_false(grepl("CG", substring(s, 2)))
+
+    # the model without forbid_kmer still samples its sparse bin uniformly, with the warning
+    expect_warning(
+        s0 <- suppressMessages(gsynth.sample(model, intervals = iv, seed = 60427, output_format = "vector")),
+        "1 sparse bins"
+    )
+    expect_true(grepl("CG", s0))
+})

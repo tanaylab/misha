@@ -410,6 +410,140 @@ gtrack.array.import <- function(track = NULL, description = NULL, ...) {
 }
 
 
+#' Creates an array track from intervals and a matrix of values
+#'
+#' Creates an 'Array' track from intervals and a matrix of values with a row
+#' per interval and a column per array column.
+#'
+#' This is the in-memory counterpart of \code{\link{gtrack.array.import}}:
+#' instead of files of tab-separated values, 'values' holds the values of the
+#' intervals. The intervals need not be sorted, but must not overlap. 'NaN' and
+#' 'NA' values are missing values: they are not stored, and an interval whose
+#' every value is missing is not stored at all, as in
+#' \code{\link{gtrack.array.import}}. Values are stored as 32-bit floats.
+#'
+#' 'description' is added as a track attribute. On an indexed database the track
+#' is written in the indexed format.
+#'
+#' @param track track name
+#' @param description a character string description
+#' @param intervals a set of one-dimensional intervals
+#' @param values a numeric matrix (or data frame) with a row per interval and a
+#' column per array column (at least one); a numeric vector for a track of one
+#' column
+#' @param colnames the names of the array columns, one per column of 'values'.
+#' Defaults to the column names of 'values'.
+#' @return None.
+#' @seealso \code{\link{gtrack.array.import}}, \code{\link{gtrack.array.extract}},
+#' \code{\link{gtrack.array.get_colnames}}, \code{\link{gtrack.create_sparse}}
+#' @keywords ~array ~create ~track
+#' @examples
+#' \dontshow{
+#' options(gmax.processes = 2)
+#' }
+#'
+#' gdb.init_examples()
+#' intervs <- gintervals(1, c(0, 200, 1000), c(100, 300, 1100))
+#' vals <- cbind(a = c(1, 2, NaN), b = c(4, NaN, 6))
+#' gtrack.array.create("test_array", "Test array track", intervs, vals)
+#' gtrack.array.extract("test_array", NULL, gintervals(1, 0, 2000))
+#' gtrack.rm("test_array", force = TRUE)
+#'
+#' @export gtrack.array.create
+gtrack.array.create <- function(track = NULL, description = NULL, intervals = NULL, values = NULL, colnames = base::colnames(values)) {
+    if (is.null(substitute(track)) || is.null(description) || is.null(intervals) || is.null(values)) {
+        stop("Usage: gtrack.array.create(track, description, intervals, values, colnames = colnames(values))", call. = FALSE)
+    }
+    .gcheckroot()
+
+    trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
+
+    if (is.data.frame(values)) {
+        values <- as.matrix(values)
+    } else if (is.null(dim(values))) {
+        values <- matrix(values, ncol = 1)
+    }
+    if (!is.numeric(values) && !is.logical(values) || length(dim(values)) != 2) {
+        stop("values must be a numeric matrix with a row per interval and a column per array column", call. = FALSE)
+    }
+    if (!ncol(values)) {
+        stop("values has no columns: an array track needs at least one column", call. = FALSE)
+    }
+    storage.mode(values) <- "double"
+
+    if (!is.data.frame(intervals) || !all(c("chrom", "start", "end") %in% names(intervals))) {
+        stop("intervals must be a set of one-dimensional intervals (chrom, start, end)", call. = FALSE)
+    }
+    if (!nrow(intervals)) {
+        stop("intervals is empty", call. = FALSE)
+    }
+    if (nrow(values) != nrow(intervals)) {
+        stop(sprintf(
+            "The number of rows of values (%d) does not match the number of intervals (%d)",
+            nrow(values), nrow(intervals)
+        ), call. = FALSE)
+    }
+    if (is.null(colnames)) {
+        stop("colnames must be given when values has no column names", call. = FALSE)
+    }
+    colnames <- as.character(colnames)
+    if (length(colnames) != ncol(values)) {
+        stop(sprintf(
+            "The number of column names (%d) does not match the number of columns of values (%d)",
+            length(colnames), ncol(values)
+        ), call. = FALSE)
+    }
+    if (anyNA(colnames) || "" %in% colnames) {
+        stop("Column names cannot be empty", call. = FALSE)
+    }
+    if (anyDuplicated(colnames)) {
+        stop(sprintf("Column %s appears more than once", colnames[duplicated(colnames)][1]), call. = FALSE)
+    }
+
+    .gconfirmtrackcreate(trackstr)
+
+    intervals <- data.frame(chrom = intervals$chrom, start = intervals$start, end = intervals$end)
+    .gtrack.create_atomic(trackstr, function() {
+        .gcall("garrays_create", trackstr, intervals, values, .misha_env())
+    })
+
+    final_dir <- .track_dir(trackstr)
+    success <- FALSE
+    tryCatch(
+        {
+            .gdb.add_track(trackstr)
+            .gtrack.array.set_colnames(trackstr, colnames, FALSE)
+            created.by <- sprintf(
+                "gtrack.array.create(\"%s\", description, intervals, values, colnames = c(\"%s\"))",
+                trackstr, paste(colnames, collapse = "\", \"")
+            )
+            .gtrack.attr.set(trackstr, "created.by", created.by, TRUE)
+            .gtrack.attr.set(trackstr, "created.date", date(), TRUE)
+            .gtrack.attr.set(trackstr, "created.user", Sys.getenv("USER"), TRUE)
+            .gtrack.attr.set(trackstr, "description", description, TRUE)
+
+            # If database is indexed, automatically convert the track to indexed format
+            if (.gdb.is_indexed()) {
+                gtrack.convert_to_indexed(trackstr)
+            }
+            success <- TRUE
+        },
+        finally = {
+            if (!success) {
+                if (!.gdb.trash(final_dir) && dir.exists(final_dir)) {
+                    warning(sprintf(
+                        "Track %s post-create cleanup left residue at %s; manual cleanup required",
+                        trackstr, final_dir
+                    ), call. = FALSE)
+                }
+                try(.gdb.rm_track(trackstr), silent = TRUE)
+            }
+        }
+    )
+    invisible(0)
+}
+
+
 #' Sets column names of array track
 #'
 #' Sets column names of array track.

@@ -9,12 +9,15 @@
 #define GENOMESEQFETCH_H_
 
 #include <string>
+#include <typeinfo>
+#include <unordered_map>
 #include <vector>
 
 #include "BufferedFile.h"
 #include "GenomeChromKey.h"
 #include "GenomeUtils.h"
 #include "GInterval.h"
+#include "TGLException.h"
 
 // Forward declaration
 class GenomeIndex;
@@ -39,12 +42,19 @@ struct SeqSubstitution {
 // children seeking and reading concurrently hand each other's bytes back -- silently, with the
 // right length and the wrong bases. Multitasking code must construct its GenomeSeqFetch (and
 // anything owning one, such as TrackExprScanner) AFTER distribute_task() returns in the child.
-// set_seqdir() opens genome.seq immediately on an indexed database, and the per-chromosome mode
-// keeps its file open across reads, so both formats are affected.
+// set_seqdir() opens genome.seq immediately on an indexed database (and genome.fa on a FASTA
+// genome), and the per-chromosome mode keeps its file open across reads, so every format is affected.
 
 class GenomeSeqFetch {
 public:
-	enum Errors { FILE_READ_FAILED, INVALID_INTERVAL };
+	// FASTA_READ_FAILED: the FASTA of a FASTA genome or its index cannot be read as the index says
+	enum Errors { FILE_READ_FAILED, INVALID_INTERVAL, FASTA_READ_FAILED };
+
+	// Whether e is a failed read of the FASTA of a FASTA genome. The sequence virtual tracks give 0
+	// or NaN for an interval whose sequence cannot be read, except for this, which they raise.
+	static bool is_fasta_read_error(const TGLException &e) {
+		return e.type() == typeid(GenomeSeqFetch) && e.code() == FASTA_READ_FAILED;
+	}
 
 	GenomeSeqFetch();
 	~GenomeSeqFetch();
@@ -82,6 +92,15 @@ private:
 	// Indexed genome support
 	bool               m_indexed_mode;
 	GenomeIndex*       m_index;
+
+	// FASTA genome (seq/genome.fa with its .fai in the root that gsetroot() makes for a FASTA file,
+	// marked by seq/fasta_genome): name -> .fai line
+	struct FaiEntry { int64_t size, offset, line_bases, line_bytes; };
+	bool                                      m_fasta_mode;
+	std::string                               m_fasta_name;
+	std::unordered_map<std::string, FaiEntry> m_fai;
+	void read_fasta(const GInterval &interval, const GenomeChromKey &chromkey, std::vector<char> &result);
+	void load_fai(const std::string &fai_path, int64_t fasta_size);
 };
 
 #endif /* GENOMESEQFETCH_H_ */

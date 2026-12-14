@@ -19,6 +19,8 @@ gdb.install_intervals(
   match_by_length = TRUE,
   force = FALSE,
   verbose = TRUE,
+  naming = NULL,
+  blacklist = NULL,
   prefetched_alias = NULL,
   .from_build_genome = FALSE
 )
@@ -29,7 +31,9 @@ gdb.install_intervals(
 \item{source}{Either a registry name, a recipe \code{list}, or a bare
 \code{GC[FA]_<digits>.<digits>} accession.}
 
-\item{sets}{Subset of \code{c("genes", "rmsk", "cgi", "cytoband")}.}
+\item{sets}{Subset of \code{c("genes", "rmsk", "cgi", "cytoband",
+"blacklist")}. \code{"blacklist"}, the ENCODE blacklist, is not installed
+by default; see \code{blacklist}.}
 
 \item{prefix}{Character scalar prepended verbatim to each set name. Include
 the trailing dot if you want one (e.g. \code{"intervs.global."}).}
@@ -91,6 +95,23 @@ warning and the available sets are installed.}
 
 \item{verbose}{If \code{TRUE}, prints progress.}
 
+\item{naming}{\code{NULL} (default) or \code{"tgdb"}. \code{"tgdb"} stores
+the sets under the names of the Tanay lab databases:
+\code{intervs.global.tss}, \code{intervs.global.exon},
+\code{intervs.global.utr3}, \code{intervs.global.utr5},
+\code{intervs.global.rmsk}, \code{intervs.global.rmsk_<class>} (e.g.
+\code{intervs.global.rmsk_line}), \code{intervs.global.cgi},
+\code{intervs.global.cytoband} and \code{ENCODE.blacklist}. Only the
+names change, not the columns. Cannot be combined with \code{prefix} or
+\code{gene_sets}.}
+
+\item{blacklist}{Path or URL of a BED file (gzip allowed) for the
+\code{"blacklist"} set, stored as \code{<prefix>blacklist} with the fourth
+BED column, if there is one, as \code{type}. When \code{NULL}, the list is
+downloaded from \url{https://github.com/Boyle-Lab/Blacklist} for a
+\code{ucsc} recipe of hg19, hg38, mm10, dm3, dm6, ce10 or ce11; other
+recipes do not provide it.}
+
 \item{prefetched_alias}{Optional pre-fetched chromAlias bundle (the
 return value of \code{.hub_preflight_coverage}). When supplied the
 ucsc-hub fetcher reuses it instead of re-downloading. Internal; users
@@ -113,7 +134,7 @@ Invisible \code{NULL}. Side effects: writes \code{.interv} files under
 \description{
 Given an existing groot and a source recipe (or registry name, or accession),
 fetches the relevant annotation files and installs interval sets - one or
-more of \code{genes / rmsk / cgi / cytoband}.
+more of \code{genes / rmsk / cgi / cytoband / blacklist}.
 }
 \details{
 Decoupled from \code{\link{gdb.build_genome}} so that:
@@ -142,5 +163,6 @@ gdb.install_intervals(
 }
 }
 \seealso{
-\code{\link{gdb.build_genome}}, \code{\link{gdb.install_gtf_converter}}.
+\code{\link{gdb.build_genome}}, \code{\link{gdb.install_gtf_converter}},
+  \code{\link{gdb.install_gc_track}}.
 }

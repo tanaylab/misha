@@ -28,6 +28,161 @@
 using namespace std;
 using namespace rdb;
 
+// The prior, the CDFs and the R list C_gsynth_train returns, from the counts of the model
+static SEXP train_answer(StratifiedMarkovModel &model, const vector<double> &breaks_vec, uint64_t total_masked,
+                         uint64_t total_n, const string &prior_mode, SEXP _prior_matrix, double pseudocount)
+{
+    int num_bins = model.get_num_bins();
+    int num_breaks = (int)breaks_vec.size();
+
+    // Resolve prior pi(b) from m_counts (post-merge), explicit matrix,
+    // or as a uniform/global broadcast — depending on prior_mode.
+    int marginal_fallbacks = 0;
+    if (prior_mode == "uniform") {
+        model.set_prior_uniform();
+    } else if (prior_mode == "marginal") {
+        marginal_fallbacks = model.set_prior_from_marginal();
+    } else if (prior_mode == "global") {
+        model.set_prior_from_global_marginal();
+    } else if (prior_mode == "explicit") {
+        if (Rf_isNull(_prior_matrix)) {
+            verror("prior_mode='explicit' requires a non-NULL prior_matrix");
+        }
+        int nrow = Rf_nrows(_prior_matrix);
+        int ncol = Rf_ncols(_prior_matrix);
+        int n_bins_out = model.get_num_bins();
+        if (nrow != n_bins_out || ncol != NUM_BASES) {
+            verror("prior_matrix must be %d x %d (got %d x %d)",
+                   n_bins_out, NUM_BASES, nrow, ncol);
+        }
+        std::vector<std::array<double, NUM_BASES>> pi_rows(n_bins_out);
+        double* mat = REAL(_prior_matrix);
+        for (int b = 0; b < n_bins_out; ++b) {
+            for (int a = 0; a < NUM_BASES; ++a) {
+                // R column-major: [b + a * nrow]
+                pi_rows[b][a] = mat[b + a * nrow];
+            }
+        }
+        model.set_prior_explicit(pi_rows);
+    } else {
+        verror("Unknown prior_mode: %s", prior_mode.c_str());
+    }
+
+    // Normalize and build CDFs (uses m_prior set above)
+    model.normalize_and_build_cdf(pseudocount);
+
+    // Build return list
+    SEXP answer, names;
+    rprotect(answer = Rf_allocVector(VECSXP, 9));
+    rprotect(names = Rf_allocVector(STRSXP, 9));
+
+    // num_bins
+    SET_VECTOR_ELT(answer, 0, Rf_ScalarInteger(num_bins));
+    SET_STRING_ELT(names, 0, Rf_mkChar("num_bins"));
+
+    // breaks
+    SEXP r_breaks;
+    rprotect(r_breaks = RSaneAllocVector(REALSXP, num_breaks));
+    memcpy(REAL(r_breaks), breaks_vec.data(), num_breaks * sizeof(double));
+    SET_VECTOR_ELT(answer, 1, r_breaks);
+    SET_STRING_ELT(names, 1, Rf_mkChar("breaks"));
+
+    // total_kmers
+    SET_VECTOR_ELT(answer, 2, Rf_ScalarReal(static_cast<double>(model.get_total_kmers())));
+    SET_STRING_ELT(names, 2, Rf_mkChar("total_kmers"));
+
+    // per_bin_kmers
+    SEXP r_per_bin;
+    rprotect(r_per_bin = RSaneAllocVector(REALSXP, num_bins));
+    for (int i = 0; i < num_bins; ++i) {
+        REAL(r_per_bin)[i] = static_cast<double>(model.get_bin_kmers(i));
+    }
+    SET_VECTOR_ELT(answer, 3, r_per_bin);
+    SET_STRING_ELT(names, 3, Rf_mkChar("per_bin_kmers"));
+
+    // total_masked
+    SET_VECTOR_ELT(answer, 4, Rf_ScalarReal(static_cast<double>(total_masked)));
+    SET_STRING_ELT(names, 4, Rf_mkChar("total_masked"));
+
+    // total_n
+    SET_VECTOR_ELT(answer, 5, Rf_ScalarReal(static_cast<double>(total_n)));
+    SET_STRING_ELT(names, 5, Rf_mkChar("total_n"));
+
+    // Store the model data as a raw vector for later use
+    // We'll serialize it to a temporary buffer
+    // For now, we store counts and CDFs as nested lists
+
+    // counts: list of matrices (num_bins x (num_kmers * 4))
+    SEXP r_counts, r_cdf;
+    rprotect(r_counts = RSaneAllocVector(VECSXP, num_bins));
+    rprotect(r_cdf = RSaneAllocVector(VECSXP, num_bins));
+
+    const auto& model_counts = model.get_counts();
+    const auto& model_cdf = model.get_cdf();
+    int num_kmers = model.get_num_kmers();
+
+    for (int b = 0; b < num_bins; ++b) {
+        // Counts matrix: num_kmers rows x 4 cols (column-major for R)
+        SEXP count_mat;
+        rprotect(count_mat = RSaneAllocMatrix(REALSXP, num_kmers, NUM_BASES));
+        double* count_data = REAL(count_mat);
+
+        SEXP cdf_mat;
+        rprotect(cdf_mat = RSaneAllocMatrix(REALSXP, num_kmers, NUM_BASES));
+        double* cdf_data = REAL(cdf_mat);
+
+        for (int ctx = 0; ctx < num_kmers; ++ctx) {
+            for (int base = 0; base < NUM_BASES; ++base) {
+                // R matrices are column-major: [row + col * nrow]
+                count_data[ctx + base * num_kmers] =
+                    static_cast<double>(model_counts[b][ctx * NUM_BASES + base]);
+                cdf_data[ctx + base * num_kmers] =
+                    static_cast<double>(model_cdf[b][ctx * NUM_BASES + base]);
+            }
+        }
+
+        SET_VECTOR_ELT(r_counts, b, count_mat);
+        SET_VECTOR_ELT(r_cdf, b, cdf_mat);
+    }
+
+    // Create a combined data structure with counts and CDFs
+    SEXP r_model_data;
+    rprotect(r_model_data = Rf_allocVector(VECSXP, 2));
+    SET_VECTOR_ELT(r_model_data, 0, r_counts);
+    SET_VECTOR_ELT(r_model_data, 1, r_cdf);
+
+    SEXP model_names;
+    rprotect(model_names = Rf_allocVector(STRSXP, 2));
+    SET_STRING_ELT(model_names, 0, Rf_mkChar("counts"));
+    SET_STRING_ELT(model_names, 1, Rf_mkChar("cdf"));
+    Rf_setAttrib(r_model_data, R_NamesSymbol, model_names);
+
+    SET_VECTOR_ELT(answer, 6, r_model_data);
+    SET_STRING_ELT(names, 6, Rf_mkChar("model_data"));
+
+    // Resolved per-bin prior matrix (n_bins x 4, column-major for R)
+    SEXP r_prior;
+    rprotect(r_prior = RSaneAllocMatrix(REALSXP, num_bins, NUM_BASES));
+    {
+        const auto& prior = model.get_prior();
+        double* prior_data = REAL(r_prior);
+        for (int b = 0; b < num_bins; ++b) {
+            for (int a = 0; a < NUM_BASES; ++a) {
+                prior_data[b + a * num_bins] = prior[b][a];
+            }
+        }
+    }
+    SET_VECTOR_ELT(answer, 7, r_prior);
+    SET_STRING_ELT(names, 7, Rf_mkChar("prior"));
+
+    SET_VECTOR_ELT(answer, 8, Rf_ScalarInteger(marginal_fallbacks));
+    SET_STRING_ELT(names, 8, Rf_mkChar("marginal_fallbacks"));
+
+    Rf_setAttrib(answer, R_NamesSymbol, names);
+
+    return answer;
+}
+
 extern "C" {
 
 /**
@@ -270,153 +425,67 @@ SEXP C_gsynth_train(SEXP _chrom_ids, SEXP _chrom_starts, SEXP _chrom_ends,
         // Apply bin mapping
         model.apply_bin_mapping(bin_map_vec);
 
-        // Resolve prior pi(b) from m_counts (post-merge), explicit matrix,
-        // or as a uniform/global broadcast — depending on prior_mode.
-        int marginal_fallbacks = 0;
-        if (prior_mode == "uniform") {
-            model.set_prior_uniform();
-        } else if (prior_mode == "marginal") {
-            marginal_fallbacks = model.set_prior_from_marginal();
-        } else if (prior_mode == "global") {
-            model.set_prior_from_global_marginal();
-        } else if (prior_mode == "explicit") {
-            if (Rf_isNull(_prior_matrix)) {
-                verror("prior_mode='explicit' requires a non-NULL prior_matrix");
-            }
-            int nrow = Rf_nrows(_prior_matrix);
-            int ncol = Rf_ncols(_prior_matrix);
-            int n_bins_out = model.get_num_bins();
-            if (nrow != n_bins_out || ncol != NUM_BASES) {
-                verror("prior_matrix must be %d x %d (got %d x %d)",
-                       n_bins_out, NUM_BASES, nrow, ncol);
-            }
-            std::vector<std::array<double, NUM_BASES>> pi_rows(n_bins_out);
-            double* mat = REAL(_prior_matrix);
-            for (int b = 0; b < n_bins_out; ++b) {
-                for (int a = 0; a < NUM_BASES; ++a) {
-                    // R column-major: [b + a * nrow]
-                    pi_rows[b][a] = mat[b + a * nrow];
-                }
-            }
-            model.set_prior_explicit(pi_rows);
-        } else {
-            verror("Unknown prior_mode: %s", prior_mode.c_str());
+        return train_answer(model, breaks_vec, total_masked, total_n, prior_mode, _prior_matrix, pseudocount);
+
+    } catch (TGLException& e) {
+        rerror("%s", e.msg());
+    } catch (const bad_alloc& e) {
+        rerror("Out of memory");
+    }
+    return R_NilValue;
+}
+
+/**
+ * C_gsynth_train_from_counts: the model C_gsynth_train returns, from counts
+ * summed over trainings of parts of the scope (gsynth.train in chunks).
+ *
+ * @param _counts List of num_bins matrices (num_kmers x 4) of counts
+ * @param _total_masked, _total_n The summed totals of the parts
+ * @param _breaks, _pseudocount, _k, _prior_mode, _prior_matrix As C_gsynth_train
+ */
+SEXP C_gsynth_train_from_counts(SEXP _counts, SEXP _total_masked, SEXP _total_n, SEXP _breaks,
+                                SEXP _pseudocount, SEXP _k, SEXP _prior_mode, SEXP _prior_matrix, SEXP _envir) {
+    try {
+        RdbInitializer rdb_init;
+
+        int k = INTEGER(_k)[0];
+        if (k < 1 || k > StratifiedMarkovModel::MAX_K) {
+            verror("k must be between 1 and %d", StratifiedMarkovModel::MAX_K);
         }
-
-        // Normalize and build CDFs (uses m_prior set above)
-        model.normalize_and_build_cdf(pseudocount);
-
-        // Build return list
-        SEXP answer, names;
-        rprotect(answer = Rf_allocVector(VECSXP, 9));
-        rprotect(names = Rf_allocVector(STRSXP, 9));
-
-        // num_bins
-        SET_VECTOR_ELT(answer, 0, Rf_ScalarInteger(num_bins));
-        SET_STRING_ELT(names, 0, Rf_mkChar("num_bins"));
-
-        // breaks
-        SEXP r_breaks;
-        rprotect(r_breaks = RSaneAllocVector(REALSXP, num_breaks));
-        memcpy(REAL(r_breaks), breaks_vec.data(), num_breaks * sizeof(double));
-        SET_VECTOR_ELT(answer, 1, r_breaks);
-        SET_STRING_ELT(names, 1, Rf_mkChar("breaks"));
-
-        // total_kmers
-        SET_VECTOR_ELT(answer, 2, Rf_ScalarReal(static_cast<double>(model.get_total_kmers())));
-        SET_STRING_ELT(names, 2, Rf_mkChar("total_kmers"));
-
-        // per_bin_kmers
-        SEXP r_per_bin;
-        rprotect(r_per_bin = RSaneAllocVector(REALSXP, num_bins));
-        for (int i = 0; i < num_bins; ++i) {
-            REAL(r_per_bin)[i] = static_cast<double>(model.get_bin_kmers(i));
+        int num_breaks = Rf_length(_breaks);
+        int num_bins = num_breaks - 1;
+        if (num_bins <= 0) {
+            verror("breaks must have at least 2 elements");
         }
-        SET_VECTOR_ELT(answer, 3, r_per_bin);
-        SET_STRING_ELT(names, 3, Rf_mkChar("per_bin_kmers"));
+        if (!Rf_isNewList(_counts) || Rf_length(_counts) != num_bins) {
+            verror("counts must be a list of %d matrices", num_bins);
+        }
+        vector<double> breaks_vec(REAL(_breaks), REAL(_breaks) + num_breaks);
 
-        // total_masked
-        SET_VECTOR_ELT(answer, 4, Rf_ScalarReal(static_cast<double>(total_masked)));
-        SET_STRING_ELT(names, 4, Rf_mkChar("total_masked"));
-
-        // total_n
-        SET_VECTOR_ELT(answer, 5, Rf_ScalarReal(static_cast<double>(total_n)));
-        SET_STRING_ELT(names, 5, Rf_mkChar("total_n"));
-
-        // Store the model data as a raw vector for later use
-        // We'll serialize it to a temporary buffer
-        // For now, we store counts and CDFs as nested lists
-
-        // counts: list of matrices (num_bins x (num_kmers * 4))
-        SEXP r_counts, r_cdf;
-        rprotect(r_counts = RSaneAllocVector(VECSXP, num_bins));
-        rprotect(r_cdf = RSaneAllocVector(VECSXP, num_bins));
-
-        const auto& model_counts = model.get_counts();
-        const auto& model_cdf = model.get_cdf();
+        StratifiedMarkovModel model;
+        model.init(num_bins, breaks_vec, k);
         int num_kmers = model.get_num_kmers();
 
         for (int b = 0; b < num_bins; ++b) {
-            // Counts matrix: num_kmers rows x 4 cols (column-major for R)
-            SEXP count_mat;
-            rprotect(count_mat = RSaneAllocMatrix(REALSXP, num_kmers, NUM_BASES));
-            double* count_data = REAL(count_mat);
-
-            SEXP cdf_mat;
-            rprotect(cdf_mat = RSaneAllocMatrix(REALSXP, num_kmers, NUM_BASES));
-            double* cdf_data = REAL(cdf_mat);
-
+            SEXP counts = VECTOR_ELT(_counts, b);
+            if (!Rf_isReal(counts) || Rf_length(counts) != num_kmers * NUM_BASES) {
+                verror("counts of bin %d must be a numeric %d x %d matrix", b + 1, num_kmers, NUM_BASES);
+            }
+            const double *data = REAL(counts);
             for (int ctx = 0; ctx < num_kmers; ++ctx) {
                 for (int base = 0; base < NUM_BASES; ++base) {
-                    // R matrices are column-major: [row + col * nrow]
-                    count_data[ctx + base * num_kmers] =
-                        static_cast<double>(model_counts[b][ctx * NUM_BASES + base]);
-                    cdf_data[ctx + base * num_kmers] =
-                        static_cast<double>(model_cdf[b][ctx * NUM_BASES + base]);
-                }
-            }
-
-            SET_VECTOR_ELT(r_counts, b, count_mat);
-            SET_VECTOR_ELT(r_cdf, b, cdf_mat);
-        }
-
-        // Create a combined data structure with counts and CDFs
-        SEXP r_model_data;
-        rprotect(r_model_data = Rf_allocVector(VECSXP, 2));
-        SET_VECTOR_ELT(r_model_data, 0, r_counts);
-        SET_VECTOR_ELT(r_model_data, 1, r_cdf);
-
-        SEXP model_names;
-        rprotect(model_names = Rf_allocVector(STRSXP, 2));
-        SET_STRING_ELT(model_names, 0, Rf_mkChar("counts"));
-        SET_STRING_ELT(model_names, 1, Rf_mkChar("cdf"));
-        Rf_setAttrib(r_model_data, R_NamesSymbol, model_names);
-
-        SET_VECTOR_ELT(answer, 6, r_model_data);
-        SET_STRING_ELT(names, 6, Rf_mkChar("model_data"));
-
-        // Resolved per-bin prior matrix (n_bins x 4, column-major for R)
-        SEXP r_prior;
-        rprotect(r_prior = RSaneAllocMatrix(REALSXP, num_bins, NUM_BASES));
-        {
-            const auto& prior = model.get_prior();
-            double* prior_data = REAL(r_prior);
-            for (int b = 0; b < num_bins; ++b) {
-                for (int a = 0; a < NUM_BASES; ++a) {
-                    prior_data[b + a * num_bins] = prior[b][a];
+                    model.add_count(b, ctx, base, (uint64_t)data[ctx + base * num_kmers]);
                 }
             }
         }
-        SET_VECTOR_ELT(answer, 7, r_prior);
-        SET_STRING_ELT(names, 7, Rf_mkChar("prior"));
 
-        SET_VECTOR_ELT(answer, 8, Rf_ScalarInteger(marginal_fallbacks));
-        SET_STRING_ELT(names, 8, Rf_mkChar("marginal_fallbacks"));
+        string prior_mode = "uniform";
+        if (!Rf_isNull(_prior_mode) && Rf_length(_prior_mode) > 0) {
+            prior_mode = CHAR(STRING_ELT(_prior_mode, 0));
+        }
 
-        Rf_setAttrib(answer, R_NamesSymbol, names);
-
-        return answer;
-
+        return train_answer(model, breaks_vec, (uint64_t)Rf_asReal(_total_masked), (uint64_t)Rf_asReal(_total_n),
+                            prior_mode, _prior_matrix, Rf_asReal(_pseudocount));
     } catch (TGLException& e) {
         rerror("%s", e.msg());
     } catch (const bad_alloc& e) {

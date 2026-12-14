@@ -8,6 +8,7 @@
 #include "rdbprogress.h"
 #include "rdbutils.h"
 
+#include "AggregationHelpers.h"
 #include "BigWig.h"
 #include "GenomeArraysCsv.h"
 #include "GenomeTrackFixedBin.h"
@@ -140,10 +141,13 @@ static void report_clipped(const char *fname, uint64_t num_clipped, uint64_t num
 // Turns records into the bins of a dense track as they arrive. Records must be sorted and must
 // not overlap. A bin is the mean over its bases: a base under a record takes the record's value,
 // any other base (or one under a NaN record) takes defval, and a bin left with no value is NaN.
+// With another aggregation (gtrack.import(func = ...)) a bin is what gtrack.create_dense computes for
+// the records with that func: the same values, in the same order, through the same arithmetic.
 class DenseBinner {
 public:
-	DenseBinner(GenomeTrackFixedBin &track, uint64_t binsize, uint64_t chromsize, double defval, Progress_reporter &progress) :
-		m_track(track), m_binsize(binsize), m_chromsize(chromsize), m_defval(defval), m_progress(progress) { m_bins.reserve(10000); }
+	DenseBinner(GenomeTrackFixedBin &track, uint64_t binsize, uint64_t chromsize, double defval, Progress_reporter &progress,
+	            AggregationType agg = AggregationType::WEIGHTED_MEAN) :
+		m_track(track), m_binsize(binsize), m_chromsize(chromsize), m_defval(defval), m_progress(progress), m_agg(agg) { m_bins.reserve(10000); }
 
 	void add(uint64_t start, uint64_t end, float v)
 	{
@@ -160,8 +164,11 @@ public:
 			uint64_t overlap_len = min(end, bin_end) - max(start, m_bin_start);
 
 			if (!std::isnan(v)) {
-				// in double: a float product overflows to Inf for a value above FLT_MAX / overlap_len
-				m_sum += (double)v * overlap_len;
+				if (m_agg == AggregationType::WEIGHTED_MEAN)
+					// in double: a float product overflows to Inf for a value above FLT_MAX / overlap_len
+					m_sum += (double)v * overlap_len;
+				else
+					add_contribution((double)v, overlap_len, bin_end - m_bin_start);
 				m_covered += overlap_len;
 			}
 			if (end <= bin_end)
@@ -183,21 +190,97 @@ private:
 	uint64_t             m_chromsize;
 	double               m_defval;
 	Progress_reporter   &m_progress;
+	AggregationType      m_agg;
 	uint64_t             m_bin_start{0};
 	double               m_sum{0};
 	uint64_t             m_covered{0};
 	vector<float>        m_bins;
+	// the contributions to the bin, for the other aggregations
+	uint64_t             m_num_contribs{0};
+	double               m_extreme{0};
+	vector<pair<double, double>> m_contribs;   // (value, overlap), for the median
+
+	// aggregate_values() (AggregationHelpers.h) computed as the contributions arrive
+	void add_contribution(double v, uint64_t overlap_len, uint64_t bin_len)
+	{
+		++m_num_contribs;
+		switch (m_agg) {
+		case AggregationType::WEIGHTED_SUM:
+			m_sum += v * (double)overlap_len;
+			break;
+		case AggregationType::COVERAGE:
+			m_sum += v * ((double)overlap_len / (double)bin_len);
+			break;
+		case AggregationType::MAX:
+			m_extreme = m_num_contribs == 1 ? v : std::max(m_extreme, v);
+			break;
+		case AggregationType::MIN:
+			m_extreme = m_num_contribs == 1 ? v : std::min(m_extreme, v);
+			break;
+		case AggregationType::WEIGHTED_MEDIAN:
+			m_contribs.emplace_back(v, (double)overlap_len);
+			break;
+		default:
+			break;
+		}
+	}
+
+	double aggregate()
+	{
+		if (m_agg == AggregationType::COUNT)
+			return (double)m_num_contribs;
+		if (!m_num_contribs)
+			return numeric_limits<double>::quiet_NaN();
+		switch (m_agg) {
+		case AggregationType::WEIGHTED_SUM:
+		case AggregationType::COVERAGE:
+			return m_sum;
+		case AggregationType::MAX:
+		case AggregationType::MIN:
+			return m_extreme;
+		case AggregationType::WEIGHTED_MEDIAN: {
+			// lower weighted median: the overlaps are whole numbers, so their sums do not depend on the order
+			sort(m_contribs.begin(), m_contribs.end(),
+			     [](const pair<double, double> &a, const pair<double, double> &b) { return a.first < b.first; });
+			double total = 0;
+			for (const auto &c : m_contribs)
+				total += c.second;
+			if (total <= 0)
+				return numeric_limits<double>::quiet_NaN();
+			double half = total / 2.0;
+			double acc = 0;
+			for (const auto &c : m_contribs) {
+				acc += c.second;
+				if (acc >= half)
+					return c.first;
+			}
+			return m_contribs.back().first;
+		}
+		default:
+			return numeric_limits<double>::quiet_NaN();
+		}
+	}
 
 	void next_bin()
 	{
 		uint64_t bin_len = min(m_bin_start + m_binsize, m_chromsize) - m_bin_start;
 
-		if (m_covered < bin_len && !std::isnan(m_defval)) {
-			m_sum += m_defval * (bin_len - m_covered);
-			m_covered = bin_len;
-		}
+		if (m_agg == AggregationType::WEIGHTED_MEAN) {
+			if (m_covered < bin_len && !std::isnan(m_defval)) {
+				m_sum += m_defval * (bin_len - m_covered);
+				m_covered = bin_len;
+			}
 
-		m_bins.push_back(m_covered ? (float)(m_sum / m_covered) : numeric_limits<float>::quiet_NaN());
+			m_bins.push_back(m_covered ? (float)(m_sum / m_covered) : numeric_limits<float>::quiet_NaN());
+		} else {
+			// as gtrack.create_dense: the uncovered bases are one more contribution of defval, except for count
+			if (m_covered < bin_len && !std::isnan(m_defval) && m_agg != AggregationType::COUNT)
+				add_contribution(m_defval, bin_len - m_covered, bin_len);
+			double v = aggregate();
+			m_bins.push_back(std::isnan(v) ? numeric_limits<float>::quiet_NaN() : (float)v);
+			m_num_contribs = 0;
+			m_contribs.clear();
+		}
 		m_sum = 0;
 		m_covered = 0;
 		m_bin_start += m_binsize;
@@ -270,7 +353,7 @@ SEXP gimport_check_chroms(SEXP _chroms, SEXP _srcname, SEXP _report, SEXP _envir
 	return R_NilValue;
 }
 
-SEXP gtrackimportwig(SEXP _track, SEXP _wig, SEXP _srcname, SEXP _binsize, SEXP _defvalue, SEXP _envir)
+SEXP gtrackimportwig(SEXP _track, SEXP _wig, SEXP _srcname, SEXP _binsize, SEXP _defvalue, SEXP _func, SEXP _envir)
 {
 	try {
 		RdbInitializer rdb_init;
@@ -290,6 +373,9 @@ SEXP gtrackimportwig(SEXP _track, SEXP _wig, SEXP _srcname, SEXP _binsize, SEXP 
 		if ((!Rf_isReal(_defvalue) && !Rf_isInteger(_defvalue)) || Rf_length(_defvalue) != 1)
 			verror("Defvalue argument is not a number");
 
+		if (!Rf_isString(_func) || Rf_length(_func) != 1)
+			verror("func argument is not a string");
+
 		const char *track = CHAR(STRING_ELT(_track, 0));
 		const char *fname = CHAR(STRING_ELT(_wig, 0));
 		// What the user asked to import. gtrack.import unzips a .gz / .zip into a
@@ -303,6 +389,8 @@ SEXP gtrackimportwig(SEXP _track, SEXP _wig, SEXP _srcname, SEXP _binsize, SEXP 
 
 		if (dbinsize < 0 || binsize != dbinsize)
 			verror("Invalid value of binsize argument: %g\n", dbinsize);
+
+		AggregationType agg_type = parse_aggregation_type(CHAR(STRING_ELT(_func, 0)));
 
 		string dirname = create_track_dir(_envir, track);
 		IntervUtils iu(_envir);
@@ -360,7 +448,7 @@ SEXP gtrackimportwig(SEXP _track, SEXP _wig, SEXP _srcname, SEXP _binsize, SEXP 
 			uint64_t chromsize = iu.get_chromkey().get_chrom_size(chromid);
 			GenomeTrackFixedBin dense;
 			GenomeTrackSparse sparse;
-			DenseBinner binner(dense, binsize, chromsize, defvalue, progress);
+			DenseBinner binner(dense, binsize, chromsize, defvalue, progress, agg_type);
 			uint64_t num_recs = 0;
 
 			check_interrupt();
