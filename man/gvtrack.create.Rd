@@ -13,6 +13,8 @@ gvtrack.create(
   sshift = NULL,
   eshift = NULL,
   filter = NULL,
+  edits = NULL,
+  anchor = "center",
   ...
 )
 }
@@ -22,7 +24,9 @@ gvtrack.create(
 \item{src}{source (track/intervals). NULL for PWM functions. For value-based
 tracks, provide a data frame with columns \code{chrom}, \code{start}, \code{end},
 and one numeric value column. The data frame functions as an in-memory sparse
-track and supports all track-based summarizer functions. Intervals must not overlap.}
+track and supports all track-based summarizer functions. Intervals must not overlap.
+A function of the iterator intervals that returns one number per row is
+also a source (see "Function sources").}
 
 \item{func}{function name (see above). \code{"mean"} is accepted for
 \code{"avg"} and \code{"std"} for \code{"stddev"}; the virtual track
@@ -45,6 +49,14 @@ stores the canonical name.}
   \item A list of any combination of the above (all will be unified)
   \item NULL to clear the filter
 }}
+
+\item{edits}{sequence edits for a function source that has an \code{edits}
+parameter: a table made by the \code{gseq.edit.*} functions (see "Function
+sources with edits"). \code{NULL} for none.}
+
+\item{anchor}{what stays in place when an edit changes the length:
+\code{"center"}, \code{"left"}, \code{"right"}, or \code{NULL} to convert
+every edit to one that keeps the length. Only with \code{edits}.}
 
 \item{...}{additional named parameters for functions that accept them this
 way instead of \code{params} - currently the PWM, k-mer and edit-distance
@@ -348,6 +360,71 @@ For \code{distance} and \code{distance.center}, distance can be positive or nega
 
 K-mer parameters can be supplied as a list or via named arguments (see examples), but not both in the same call.
 
+\strong{Function sources}
+
+\code{src} may be a function of the iterator intervals:
+\code{gvtrack.create("x", function(intervals) ...)}. The function gets a
+data frame with the columns \code{chrom}, \code{start} and \code{end}, the
+iterator intervals after \code{sshift} and \code{eshift} cut to their
+chromosome, and returns one number per row, in row order: a numeric vector
+or a one-column data frame or matrix. The values are kept as single
+precision floats, as the values of a data frame source are. An interval that
+the shifts leave empty is not passed and gets \code{NaN}. A wrong number of
+values, or values that are not numbers, is an error that names the virtual
+track. \code{func} must be omitted or \code{"avg"}, and \code{params} and
+\code{dim} are not accepted. With a filter (\code{\link{gvtrack.filter}})
+an interval that the filter covers whole gets \code{NaN}.
+
+The function is called once per evaluation buffer (the \code{gbuf.size}
+option, 1000 intervals by default), so several times per query, each time
+on a subset of the rows: the value of an interval must not depend on the
+other rows. With multitasking the calls run in the forked processes, so
+what the function assigns outside itself (\code{<<-}) does not reach the
+session. A function source needs a 1D iterator, given explicitly unless the
+expression has a track that sets it. It works wherever a track expression
+does (\code{gextract}, \code{gscreen}, \code{gsummary}, \code{gquantiles},
+\code{gdist}, \code{gtrack.create}, \code{gtrack.smooth}, ...). In
+\code{\link{gextract.variants}} the function must have a parameter named
+\code{variants} with a default (see there).
+
+\strong{Function sources with edits}
+
+\code{edits} is a table of sequence edits made by the \code{gseq.edit.*}
+functions. A function source applies the edits itself: misha cannot know
+what a function reads. The function must have a parameter named
+\code{edits} with a default and is called as \code{f(intervals, edits =
+df)}. \code{df} holds, for each of the intervals of that call, the edits
+whose span (an insertion: its position) meets or touches it, and for an
+interval that meets a deletion also the edits within reach of the bases
+removed (a deletion brings bases from past the interval's far end into it),
+as bases: the columns \code{row} (the 1-based position of the interval in
+\code{intervals}), \code{chrom}, \code{start}, \code{end}, \code{op}
+(\code{"seq"}) and \code{seq} (\code{seq} in place of \code{[start, end)};
+an insertion has \code{start == end} and a deletion an empty \code{seq}).
+An edit that meets several intervals is there once for each. Bases of an
+edit that keeps the length have the case of the reference bases they
+replace; the others are upper case. \code{anchor} is passed as \code{anchor
+=} only to a function that has a parameter of that name; with \code{anchor
+= NULL} every edit is converted to one that keeps the length (an edit that
+replaces \code{[s, e)} by \code{m} bases writes over \code{[s, s + max(e -
+s, m))}, and these spans must not overlap). Without \code{edits} the
+function is called as \code{f(intervals)}.
+
+A table with a \code{chrom} column edits the genome and is turned into
+bases when the virtual track is created. A table with a \code{row} column
+and no \code{chrom} gives each row of the query's iterator its own edits:
+\code{row} is the 1-based row of the iterator intervals (as
+\code{intervalID} numbers them) and positions are coordinates on that row's
+chromosome. Only \code{gextract} applies a row table, and only when the
+iterator is a data frame of intervals and the intervals of the query are
+the same rows (\code{gextract(expr, lib, iterator = lib)}); the table is
+turned into bases at each query, and each interval of a call gets the edits
+of its iterator row that meet or touch it (\code{row} in \code{df} is still
+the position in that call). Every other function raises an error. Edits
+that lie far from the row they address give a warning, as they usually mean
+rows numbered wrongly. \code{\link{gextract.variants}} refuses a virtual
+track that has edits.
+
 Modify iterator behavior with 'gvtrack.iterator' or 'gvtrack.iterator.2d'.
 }
 \examples{
@@ -629,6 +706,15 @@ gextract(c("pwm_score", "edist_above", "edist_below_all"),
     gintervals(1, 0, 2000),
     iterator = 200
 )
+
+# --- A function as the source ---
+# The function gets the iterator intervals and returns one number per row.
+gc_content <- function(intervals) {
+    seqs <- toupper(gseq.extract(intervals))
+    nchar(gsub("[^GC]", "", seqs)) / nchar(seqs)
+}
+gvtrack.create("gc", gc_content)
+gextract("gc", "dense_track", gintervals(1, 0, 500), iterator = 100)
 }
 \seealso{
 \code{\link{gvtrack.info}}, \code{\link{gvtrack.iterator}},

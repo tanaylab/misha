@@ -42,6 +42,18 @@
 #' case of the reference base, so \code{masked.*} tracks see the same mask.
 #' Only single-base substitutions are supported.
 #'
+#' A virtual track whose source is a function (see
+#' \code{\link{gvtrack.create}}) is called as \code{f(rows)} for
+#' \code{<name>.ref} and as \code{f(rows, variants = df)} for
+#' \code{<name>.alt}, \code{df} aligned row by row with \code{rows}, with the
+#' columns \code{chrom}, \code{start} (the 0-based position of the
+#' substitution), \code{ref} and \code{alt}; the function must have a
+#' parameter named \code{variants} with a default. Function sources do not add
+#' to the reach of the sequence virtual tracks. In an expression with no other
+#' sequence virtual track, a bin is paired with the substitutions inside its
+#' interval after the function sources' shifts. A function source created
+#' with \code{edits} is refused.
+#'
 #' The exact pass runs in one process. For genome-scale runs, split
 #' \code{intervals} by chromosome and run the pieces in parallel.
 #'
@@ -51,7 +63,8 @@
 #' \code{max_edits = 1}) and pass the result as \code{intervals}, with
 #' \code{score.thresh}.
 #'
-#' @param expr a track expression with at least one sequence virtual track.
+#' @param expr a track expression with at least one sequence virtual track (or
+#'   one whose source is a function).
 #' @param intervals genomic scope, as in \code{\link{gextract}}.
 #' @param variants \code{NULL} for every substitution in reach, or a data frame
 #'   with columns \code{chrom}, \code{start} (0-based), \code{ref} and \code{alt},
