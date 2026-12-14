@@ -711,8 +711,13 @@ void GenomeSeqFetch::read_raw(const GInterval &interval, const GenomeChromKey &c
 		if (size < 0)
 			return;
 
-		if (!size)
+		if (!size) {
+			// an interval that starts at the end of a sequence file shorter than its chromosome
+			// reads nothing
+			if (interval.end > interval.start)
+				return;
 			size++;
+		}
 
 		// Resize output buffer to required size; reserve a bit more to avoid reallocations
 		result.resize(size);

@@ -452,3 +452,25 @@ test_that("an edit across the end of a short sequence file", {
         expect_equal(nrow(gextract("v", intervals = row, iterator = row)), 1)
     }
 })
+
+test_that("a read that starts at the end of a sequence file shorter than its chromosome is N", {
+    db <- local_two_chrom_db("per-chromosome")
+    withr::defer(gvtrack.clear())
+    seq_file <- file.path(db, "seq", "chr1.seq")
+    expect_equal(file.size(seq_file), 1000)
+    # the chromosome has 1000 bases, its file the first 100
+    writeBin(readBin(seq_file, "raw", 100), seq_file)
+    gdb.reload()
+    windows <- data.frame(chrom = "chr1", start = 90, end = 110)
+    deletion <- data.frame(window = 1, start = 90, end = 100, seq = "")
+    # the deletion pulls in the reference from 100 on, where the file ends
+    expect_equal(.gseq_edited(windows, deletion, "left"), strrep("N", 20))
+    expect_equal(.gseq_edited(windows, NULL, "left"), paste0(strrep("A", 10), strrep("N", 10)))
+    expect_equal(.gseq_edited(data.frame(chrom = "chr1", start = 100, end = 120), NULL, "left"), strrep("N", 20))
+    ed <- data.frame(chrom = "chr1", start = 90, end = 100, op = "seq", seq = "")
+    gvtrack.create("e", NULL, "kmer.count", kmer = "A", edits = ed, anchor = "left")
+    gvtrack.create("p", NULL, "kmer.count", kmer = "A")
+    got <- gextract("e", "p", intervals = windows, iterator = windows)
+    expect_equal(got$e, 0)
+    expect_equal(got$p, 10)
+})
