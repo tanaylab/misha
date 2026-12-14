@@ -526,3 +526,22 @@
         rm("GVTRACK_ROW_EDITS", envir = .misha)
     }
 }
+
+# The bases of windows with literal edits applied, as a sequence virtual track with edits reads a
+# piece: 'windows' are intervals of one length, 'edits' a data frame of literal edits (window,
+# counted from 1, start, end, seq) on each window's chromosome, 'anchor' "left", "right" or
+# "center". One string per window; positions outside the chromosome are N. For the tests.
+.gseq_edited <- function(windows, edits = NULL, anchor = "left") {
+    if (is.null(edits)) {
+        edits <- data.frame(window = numeric(0), start = numeric(0), end = numeric(0), seq = character(0))
+    }
+    length <- if (nrow(windows)) unique(windows$end - windows$start) else 0
+    if (length(length) != 1) {
+        stop("windows must have one length", call. = FALSE)
+    }
+    .gcall(
+        "C_gseq_edited", as.character(.gchroms(as.character(windows$chrom))), as.numeric(windows$start), as.numeric(length),
+        as.numeric(edits$start), as.numeric(edits$end), as.character(edits$seq), as.numeric(edits$window),
+        match(anchor, .GVTRACK_EDIT_ANCHORS) - 1L, .misha_env()
+    )
+}
