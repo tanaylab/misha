@@ -102,6 +102,14 @@ With \code{overwrite = TRUE} a track that is replaced is kept under a hidden
 name until the new one is in place; if the process is killed at that moment,
 the next writer of that track puts the old one back.
 
+The writer checks its track names and renames its tracks into place under a
+lock on the tracks directory (a hidden file, \code{.pymisha-publish.lock},
+that PyMisha locks too), which \code{\link{gintervals.save}} takes as well:
+a writer or a save of another process waits for it, up to 60 seconds, and
+then finds the names this one published taken. Code that runs while the lock
+is held in this process cannot start another such publication. A writer
+that fails while publishing removes only the tracks it renamed into place.
+
 On an indexed database the tracks are written in the indexed format.
 }
 \examples{

@@ -360,6 +360,11 @@ gintervals.rm <- function(intervals.set = NULL, force = FALSE, db = NULL) {
 #'
 #' This function saves 'intervals' as a named intervals set.
 #'
+#' The name is checked and the set written under the lock that
+#' \code{\link{gtrack.writer}} takes on the tracks directory: a save of the
+#' same name, or a track of that name, from another process waits for this one
+#' and then finds the name taken.
+#'
 #' @param intervals.set.out name of the new intervals set
 #' @param intervals intervals to save
 #' @return None.
@@ -388,6 +393,12 @@ gintervals.save <- function(intervals.set.out = NULL, intervals = NULL) {
     intervals <- .gscope_expand_2d(rescue_ALLGENOME(intervals, substitute(intervals)))
 
     intervals.set.out <- do.call(.gexpr2str, list(substitute(intervals.set.out)), envir = parent.frame())
+
+    # the name is checked and the set written under the publication lock (see gtrack.writer)
+    if (is.character(intervals.set.out) && length(intervals.set.out) == 1 && !is.na(intervals.set.out)) {
+        lock <- .gdb.publish_lock(paste0(get("GWD", envir = .misha), "/", gsub(".", "/", intervals.set.out, fixed = TRUE), ".interv"))
+        on.exit(.gdb.publish_unlock(lock), add = TRUE)
+    }
 
     # aliases ("1", "MT") by their canonical names: the big-set path below takes each chromosome's
     # rows by the canonical name, and would drop the others

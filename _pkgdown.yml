@@ -127,6 +127,7 @@ reference:
       - gintervals.neighbors.directional
       - gintervals.quantiles
       - gintervals.random
+      - gintervals.repeat
       - gintervals.rbind
       - gintervals.rm
       - gintervals.save
@@ -176,6 +177,7 @@ reference:
       - grevcomp
       - gseq.rev
       - gseq.comp
+      - gseq.edit
   - title: Track export
     desc: Functions to export tracks to standard genomic file formats
     contents:
