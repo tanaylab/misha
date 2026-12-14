@@ -190,6 +190,8 @@ borders <- gscreen("hic.es.ins_1e5 == ins_min & hic.es.ins_1e5 < threshold",
 
 Pick `threshold` with `gquantiles("hic.es.ins_1e5", percentiles = 0.1, ...)`.
 
+**Domains and border regions in one call.** `gtrack.2d.get_insu_doms(insu_track, thresh, iterator = 500)` returns the intervals where the insulation track is NA or above `thresh` (the inside of domains); `gtrack.2d.get_insu_borders(insu_track, thresh, iterator = 500)` returns those where it is below `thresh`. Both are `gscreen` calls, so adjacent bins merge and each valley comes back as one interval, not one point; use the local-min screen above when you need a single border bin per valley. `iterator` defaults to 500; pass the bin size of your insulation track.
+
 **Multi-scale insulation.** Loop the same recipe over a vector of window sizes:
 
 ```r
@@ -215,7 +217,7 @@ for (W in c(5e4, 1e5, 2e5, 5e5)) {
 
 **Goal.** Extract genome sequence under intervals, score PSSMs on the fly via vtracks, and persist motif energies as tracks when reuse warrants it.
 
-**Before writing string-level sequence code, check `gseq.*`.** Misha ships a sequence-manipulation family - `gseq.extract`, `gseq.rev`, `gseq.comp`, `gseq.revcomp` (reverse / complement / both), `gseq.kmer` / `gseq.kmer.dist` (kmer counting / distance), `gseq.shuffle` (shuffles keeping exact k-mer counts), `gseq.pwm` / `gseq.pwm_edits` (direct PWM scoring on R character strings), `gseq.read_homer` / `.read_jaspar` / `.read_meme` (motif file readers). Reach for these before hand-rolling reverse complement / kmer scans / PWM scoring in base R.
+**Before writing string-level sequence code, check `gseq.*`.** Misha ships a sequence-manipulation family - `gseq.extract`, `gseq.rev`, `gseq.comp`, `gseq.revcomp` (reverse / complement / both), `gseq.kmer` / `gseq.kmer.dist` (kmer counting / distance), `gseq.shuffle` (shuffles keeping exact k-mer counts), `gseq.pwm` / `gseq.pwm_edits` (direct PWM scoring on R character strings), `gseq.pwm_sample(pssm, n = 1, seed = NULL)` (draws `n` sequences from a PWM, each position independently), `gseq.onehot` (one-hot arrays for model inputs), `gseq.read_homer` / `.read_jaspar` / `.read_meme` (motif file readers). Reach for these before hand-rolling reverse complement / kmer scans / PWM scoring in base R.
 
 **Extract sequence.**
 
@@ -226,6 +228,8 @@ seqs <- gseq.extract(intervals)
 ```
 
 For 2D intervals frames, returns paired sequences (one per axis).
+
+**Hide regions from a model.** `gseq.extract(intervals, mask = heldout)` and `gseq.onehot(intervals, mask = heldout)` return the bases inside the `mask` intervals as `N` (one-hot: all-zero columns), at the same genome positions on strand -1 rows. Use it for held-out or blacklisted regions instead of editing the strings in R.
 
 **Sequence-content vtracks.** Built-in `seq.GC500_bin20`, `seq.CG_500_mean`, etc. For custom windows, build `kmer.frac` / `kmer.count` vtracks. The `kmer` argument is a **single** k-mer string (e.g. `"G"`, `"CG"`, `"GATC"`); to count two or more, build one vtrack per k-mer and combine in the expression:
 
@@ -376,7 +380,7 @@ gtrack.import("epi.k27me3.es",
               defval      = NaN)
 ```
 
-`gtrack.import` auto-dispatches on extension (`.bw`, `.wig`, `.bed`, `.txt`/`.tsv`) and on the PAR1 magic of a Parquet file (one value column; use `gtrack.import_parquet()` for several).
+`gtrack.import` auto-dispatches on extension (`.bw`, `.wig`, `.bed`, `.txt`/`.tsv`) and on the PAR1 magic of a Parquet file (one value column; use `gtrack.import_parquet()` for several). For a dense track, `func =` sets the per-bin aggregation, with the choices of `gtrack.create_dense` (default `"weighted.mean"`); on a BED file without scores, `func = "coverage"` gives a pileup track straight from the file.
 
 **BED-style read intervals (R data.frame) → pileup track in one call.** `gtrack.create_dense(..., func = "coverage")`: bin value = `sum(value_i * overlap_i / binsize)` = average per-base signal in the bin. With `values = rep(1, n)`, this is a ChIP-seq-style pileup in a single call:
 
@@ -441,9 +445,18 @@ gtrack.export_bedgraph("epi.k27me3.es",
                        name      = "K27me3 ES (peaks only)")    # track header line
 ```
 
+`header = FALSE` leaves out the `track type=bedGraph` line, for tools that read plain 4-column bedGraph (`bedGraphToBigWig`, `bedtools`).
+
 **Persist provenance at import.** Pass `attrs = list(source = ..., date = ...)` to `gtrack.import` (or `gtrack.attr.set` post-import) so the track survives someone trying to reproduce your analysis a year later.
 
 **Copy a track between databases.** `gtrack.copy(src, dest = NULL, db = NULL, overwrite = FALSE)` copies a track from the *active* trackdb to `db` (another trackdb on disk), preserving indexed-format files, attributes, and metadata. `dest = NULL` keeps the same name in the destination; pass a vector of `src` names with `dest` as a namespace prefix to copy many at once. Useful for staging tracks from a personal trackdb to a shared one, or for promoting a derived track from a project-local trackdb (attached via `gdataset.load`) into the main `<GROOT>`. Distinct from `gsetroot` (which only switches which DB is *active*) and `gdataset.load` (which *attaches* a secondary DB read-only).
+
+**Share part of a database.** To hand a collaborator or another machine some tracks and interval sets, use `gdb.subset(path, tracks = NULL, intervals = NULL, chroms = NULL, link = FALSE, verbose = TRUE)`, not a copy of the whole DB or a hand-picked `cp -r`: it writes a self-contained database (sequence and `chrom_sizes.txt` included) that opens with `gdb.init` on a machine that cannot see the source. `tracks` / `intervals` take names or shell patterns; `chroms` cuts Dense, Sparse and Array tracks to those chromosomes (2D tracks are refused with `chroms`).
+
+```r
+gdb.subset("/tmp/share_chr19", tracks = c("atac.*", "epi.k27me3.es"),
+           intervals = "intervs.global.tss", chroms = "chr19")
+```
 
 **Avoid:**
 - `gtrack.import` without `binsize` for a continuous-signal source - resulting bin grid may not align with the rest of your trackdb.
@@ -463,6 +476,9 @@ Build one `func = "sum"` vtrack per `.meth` and `.cov`, then `gextract(c("meth_v
 - `gdb.create(groot, fasta, genes.file, annots.file, annots.names)` - write directory structure, index chromosomes from a FASTA, optionally seed annotation tracks from files you provide.
 - `gdb.install_intervals(groot, source, sets, prefix, ...)` - install / refresh `intervs.global.*` annotation sets into an existing groot from an upstream source (UCSC, UCSC track hub, NCBI, local files, S3 backend). `sets =` is a whitelist (default `c("genes", "rmsk", "cgi", "cytoband")`); `prefix` lets you namespace alternative versions.
 - `gdb.build_genome(name, path, registry, sets, ...)` - top-level convenience: builds an assembly end-to-end from a registry entry. Looks up the FASTA + annotation sources via `registry` (defaults to the lab `misha.yaml` registry) and runs `gdb.create` + `gdb.install_intervals` in one call.
+- `gdb.install_gc_track(groot, track = "seq.G_or_C", overwrite = FALSE)` - the `seq.G_or_C` sparse track (1 at every G or C) from the database's own sequence; a `sum` vtrack over it counts GC in any window. It makes `groot` the current database and takes about 20 bytes per G/C base (~25 GB for hg38). `gdb.build_genome(..., gc_track = TRUE)` runs it after the build.
+
+`naming = "tgdb"` (on `gdb.install_intervals` and `gdb.build_genome`) stores the sets under the lab names that scripts expect (`intervs.global.tss`, `intervs.global.exon`, `intervs.global.rmsk_line`, `ENCODE.blacklist`, ...); it cannot be combined with `prefix` or `gene_sets`. The ENCODE blacklist is the `"blacklist"` set, not installed by default: add it to `sets` (downloaded for hg19, hg38, mm10, dm3, dm6, ce10 and ce11 from a `ucsc` recipe) or pass `blacklist = <BED file or URL>`.
 
 Registry / discovery helpers: `gdb.list_genomes(registry)` shows what's available; `gdb.genome_info("hg38")` returns the registry entry (FASTA URL, annotation sources, alias rules). The default `misha.yaml` chain points at canonical UCSC / NCBI sources; override with a project-local `misha.yaml` for custom assemblies.
 
@@ -474,16 +490,13 @@ Parallelize over many species with `parallel::mclapply` (set `gmultitasking = FA
 
 **Cross-assembly liftover.** `gintervals.load_chain(file)` + `gintervals.liftover(intervs, chain)`; always follow with `gintervals.force_range()` (lifted intervals can extend past chromosome ends) and `gintervals.canonic()` (lifted intervals may overlap).
 
-**Reentrant genome swap.** When a script must temporarily switch genomes:
+**Reentrant genome swap.** When a script must temporarily switch genomes, use `gwith.db`:
 
 ```r
-cur_db <- .misha$GROOT
-on.exit(gsetroot(cur_db), add = TRUE)
-gsetroot("/path/to/other_db")
-# ... analysis ...
+other_tss <- gwith.db("/path/to/other_db", gintervals.load("intervs.global.tss"))
 ```
 
-Without the `on.exit` restore, a partially-completed run leaves the session pointing at the wrong DB and subsequent `gintervals.load` calls silently load against the wrong reference.
+It returns the value of the code and then reopens the previous database with its working directory, loaded datasets and vtracks, also when the code fails. A bare `gsetroot` swap without a restore leaves a partially-completed run pointing at the wrong DB, and subsequent `gintervals.load` calls silently load against the wrong reference; `on.exit(gsetroot(cur_db))` restores the DB but not the datasets loaded with `gdataset.load`.
 
 **Synthetic genomes via `gsynth`.** Train a k-th-order Markov sequence model on a real genome (optionally stratified by tracks such as GC content / CpG fraction), then sample synthetic sequence with matched per-base composition. Useful for ML background-distribution work.
 
@@ -493,6 +506,8 @@ Without the `on.exit` restore, a partially-completed run leaves the session poin
 - `gsynth.cell_merge(model, cell_merge, bin_merge = NULL)` - merge specified stratification cells *within* a single stratified model (not a multi-model combiner). `cell_merge` is a list of `list(from = c(...), to = c(...))` mappings.
 - `gsynth.forbid_kmer(model, pattern)` - zero out transitions that would produce `pattern` (e.g. `"CG"` for a CpG-depleted background). `pattern` must be at most `k + 1` bases.
 - `gsynth.sample(model, output_path, output_format = c("misha", "fasta", "vector"), intervals = NULL, n_samples = 1, preserve_n = TRUE, seed = NULL)` - emit synthetic sequence. Length is determined by `intervals` (defaults to the whole genome). `output_format = "fasta"` writes FASTA + `.fai` at `output_path`; `"misha"` writes a `.seq` binary at `output_path` (it does NOT create a named track in the current trackdb - load it separately if you need one); `"vector"` returns an R character vector.
+
+Both `gsynth.train` and `gsynth.sample` handle scopes with more iterator bins than `gmax.data.size` by cutting the intervals into chunks of whole rows: `max_chunk_size` (bases per chunk; the default fits one extraction), `allow_parallel = TRUE` and `num_cores` (default `getOption("gmax.processes")`). The trained model does not depend on the chunks. A multi-chunk sample draws each chunk from its own seed derived from `seed`, so it is reproducible whatever the number of processes but differs from a one-chunk sample with the same seed.
 
 **Synthetic perturbation genomes (`ggenome.*`).** Build a derived FASTA by editing the source genome at chosen intervals, then optionally bootstrap a new trackdb on top of it for downstream extraction.
 

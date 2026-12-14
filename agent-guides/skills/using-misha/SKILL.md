@@ -47,3 +47,5 @@ misha.ext::gset_genome("hg38")              # lab setups: open a genome by name 
 
 `gdb.create_genome` downloads a whole genome database: ask the user where to put it before running it. For other assemblies, `gdb.build_genome` builds a database from a recipe (`gdb.list_genomes()` lists them), and `gdb.create` from local FASTA files; see `../../misha-advanced.md`.
 
+When only sequence is needed (motif scans, one-hot inputs), `gsetroot("genome.fa")` on an uncompressed FASTA with its `.fai` opens it as a read-only genome, with no database to build (see `../../misha-core.md` §2). To give someone part of a database, `gdb.subset` writes a self-contained one.
+

@@ -27,15 +27,16 @@ A *track DB* is a directory tree on disk under `<GROOT>`. Each subdirectory is a
 
 ### 1.2 Tracks
 
-Three storage shapes:
+Four storage shapes:
 
 - **Dense** - value per bin (typical 20bp). `gtrack.create`, `gtrack.create_dense`. Continuous signal.
 - **Sparse** - values at named intervals, NA elsewhere. `gtrack.create_sparse`. Peaks, per-CpG methylation.
+- **Array** - several values (columns) per interval, e.g. one per sample. `gtrack.array.create` (from intervals and a matrix in R), `gtrack.array.import` (from files); read with `gtrack.array.extract`.
 - **2D** - value per rectangle in `(chrom1×coord1) × (chrom2×coord2)`. Hi-C / capture-C. Covered in [misha-advanced.md](misha-advanced.md).
 
 `gtrack.ls("pattern", perl=TRUE)` lists tracks; `gtrack.exists(name)` is the idempotency guard. If a track you know exists on disk doesn't appear in `gtrack.ls` (for example, someone else added it after your session attached the DB, or you just dropped a file in by hand), run `gdb.reload()` to rescan and refresh the cached track / intervals index.
 
-**On-disk format.** Older trackdbs store one file per chromosome inside each track's directory. Newer trackdbs use an **indexed** format - `track.dat` + `track.idx` per track - which scales to thousands of contigs without dragging the filesystem. The R API hides this entirely: `gextract`, `gscreen`, etc. work on both formats. **Do not reason from per-chromosome files on disk; always go through the API.** Convert an existing trackdb (or a single track) to the indexed form with `gdb.convert_to_indexed(convert_tracks = TRUE, convert_intervals = TRUE)` (both flags default to `FALSE`, so the bare call is a no-op), `gtrack.convert_to_indexed(track)`, or `gtrack.2d.convert_to_indexed(track, ...)` - important for fragmented assemblies (Zoonomia-style multi-contig genomes) where the per-chromosome layout is unworkable.
+**On-disk format.** Older trackdbs store one file per chromosome inside each track's directory. Newer trackdbs use an **indexed** format - `track.dat` + `track.idx` per track - which scales to thousands of contigs without dragging the filesystem. The R API hides this entirely: `gextract`, `gscreen`, etc. work on both formats. **Do not reason from per-chromosome files on disk; always go through the API.** Convert an existing trackdb (or a single track) to the indexed form with `gdb.convert_to_indexed(convert_tracks = TRUE, convert_intervals = TRUE)` (both flags default to `FALSE`, so the bare call is a no-op), `gtrack.convert_to_indexed(track)`, or `gtrack.2d.convert_to_indexed(track, ...)` (`gintervals.is_indexed(set)` tells whether a big interval set is already indexed) - important for fragmented assemblies (Zoonomia-style multi-contig genomes) where the per-chromosome layout is unworkable.
 
 ### 1.3 Intervals
 
@@ -54,11 +55,13 @@ gvtrack.create("k27_flank", src="epi.k27me3.es", func="sum",
                sshift = -2000, eshift = 2000)
 ```
 
-Common aggregators (`func=`): `sum`, `area`, `avg`, `max`, `min`, `lse` (log-sum-exp), `stdev`, `quantile`, `global.percentile.max`, `weighted.sum`. Non-track sources: `distance` / `distance.center` / `distance.edge` (three distance-to-nearest-interval flavors - see [§4.3](#43-distance-flavors)), `pwm` / `pwm.max` / `pwm.edit_distance` (PSSM energies - see [misha-advanced.md](misha-advanced.md)), `kmer.frac` (sequence content).
+Common aggregators (`func=`): `sum`, `area`, `avg` (alias `mean`), `max`, `min`, `lse` (log-sum-exp), `stddev` (alias `std`), `quantile`, `global.percentile.max`, `weighted.sum`. Non-track sources: `distance` / `distance.center` / `distance.edge` (three distance-to-nearest-interval flavors - see [§4.3](#43-distance-flavors)), `pwm` / `pwm.max` / `pwm.edit_distance` (PSSM energies - see [misha-advanced.md](misha-advanced.md)), `kmer.frac` (sequence content).
 
 For 2D: window args become `sshift1=, eshift1=, sshift2=, eshift2=`. To bind a 1D vtrack to one axis of a 2D iteration: `dim = 1` or `dim = 2`.
 
 Re-creating a vtrack name silently overwrites - no `gvtrack.rm` needed first.
+
+Inside a function or a package, wrap the vtracks you make in `gwith.vtracks({ ... })`: it returns the value of the code, then removes the vtracks it created and restores those it changed or removed, also when the code fails, so the caller's session keeps its own vtracks of the same names.
 
 ### 1.5 Iterators
 
@@ -92,6 +95,8 @@ options(gmax.data.size = 1e10)       # raise from default for large gextract ret
 options(gmultitasking  = TRUE)       # parallel across chroms (default; explicit)
 options(scipen         = 1e3)        # non-scientific notation when pasting coordinates
 ```
+
+**Sequence only, no database.** `gsetroot("genome.fa")` (or `gdb.init`) on an uncompressed FASTA with its `.fai` index (`samtools faidx`) opens it as a read-only genome without tracks: `gseq.extract`, `gseq.onehot` and the sequence vtracks (kmer, pwm, masked, potts) read it through the index. Chromosomes keep the names and order of the `.fai`. Creating tracks, interval sets or directories stops with an error; build a database with `gdb.create` when you need them. Use this when a task needs only sequence (motif scans, one-hot model inputs) from a genome that has no misha database.
 
 Attach the genome you need once at the top and stay on it. Switching `gsetroot` mid-script while intervals from the previous genome are still in scope is the most reliable way to produce silent coordinate drift.
 
@@ -225,6 +230,8 @@ If you want to *keep* duplicate / overlapping rows (paired matches, parallel row
 gintervals.union(a, b)         # union
 gintervals.intersect(a, b)     # intersection
 gintervals.diff(a, b)          # a minus b
+gintervals.covered_bp(a)               # bp covered by a (overlaps counted once)
+gintervals.covered_bp(a, src = b)      # bp of a that lie inside b
 ```
 
 **Fixed-width peaks (center ± W).**
@@ -569,7 +576,7 @@ Four primitives:
 - **`gdist(track1, breaks1, track2, breaks2, ..., intervals, iterator)`** - N-d count histogram. Pass `dataframe = TRUE` for a long-format frame with one column per axis + count column `n`.
 - **`gbins.summary(strat_track, breaks, expr = value_track, ...)`** - per-bin n/mean/sum/var/min/max of `value_track` stratified by `strat_track` bins.
 - **`gintervals.quantiles(expr, percentiles, intervals, iterator)`** - per-region quantile vector.
-- **`gcor(expr1, expr2, ..., method)`** - Pearson / Spearman correlation between two+ expressions.
+- **`gcor(expr1, expr2, ..., method)`** - Pearson / Spearman correlation between two+ expressions. Without `iterator`, when the 1D expressions do not all imply one iterator, each pair is computed over the iterator its own two expressions imply, so tracks of different bin sizes or formats can be correlated pairwise in one call (a pair that implies no iterator then errors; pass `iterator =`). With a 2D track, a 2D scope or a band, one iterator serves all pairs.
 
 ```r
 # Joint signal × distance histogram:
@@ -604,12 +611,28 @@ gcor("epi.k27me3.es", "epi.atac.es",
 
 ### 4.8 Materialize derived tracks
 
-Four creation primitives:
+Creation primitives:
 
 - **`gtrack.create(track, description, expr, iterator)`** - evaluate an expression genome-wide and write the result as a dense track.
 - **`gtrack.create_sparse(track, description, intervals, values)`** - values at irregular positions; NA elsewhere.
 - **`gtrack.create_dense(track, description, intervals, values, binsize, defval, func)`** - fully dense fixed-bin track from interval/value pairs. `func` ∈ {`"weighted.mean"` (default), `"weighted.sum"`, `"coverage"`, `"max"`, `"min"`, `"median"`, `"count"`}.
 - **`gtrack.smooth(track, description, expr, winsize, alg)`** - windowed-mean track. `alg = "LINEAR_RAMP"` (triangular, default) or `"MEAN"` (boxcar).
+- **`gtrack.writer(tracks, binsize, description = "", overwrite = FALSE, attrs = NULL)`** - one or more dense tracks written one chromosome at a time.
+- **`gtrack.array.create(track, description, intervals, values)`** - an array track from intervals and a matrix (one column per array column).
+
+**Values computed per chromosome (model predictions, per-chromosome pipelines) → `gtrack.writer`, not `gtrack.create_dense`.** `gtrack.create_dense` needs every interval and value of the genome in one data frame; the writer holds only the chromosome being written, writes several tracks at once (a matrix with one column per track), and makes them appear together on `close()`, or not at all. Each bin gets what `gtrack.create_dense` (default `weighted.mean`) would give it; an unwritten chromosome is all NaN.
+
+```r
+w <- gtrack.writer(c("pred.k27", "pred.atac"), binsize = 32)
+on.exit(w$abort())        # inside a function: no-op after close(), cleans up if a write fails
+for (chrom in gintervals.all()$chrom) {
+    p <- predict_chrom(chrom)                       # data frame: start, end, k27, atac
+    w$write(chrom, p$start, p$end, cbind(p$k27, p$atac))
+}
+w$close(attrs = list(model = "flashzoi_rf524k"))
+```
+
+With `overwrite = TRUE` the old tracks stay in place until the new ones are complete. Call `write` / `close` from the process that made the writer: calling them in an `mclapply` worker is an error, so compute in parallel and write from the parent.
 
 ```r
 gtrack.create("epi.k27me3.log",
