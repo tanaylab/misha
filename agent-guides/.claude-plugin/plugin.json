@@ -1,0 +1,6 @@
+{
+  "name": "misha",
+  "description": "Agent guides for writing misha (R) genomic analysis code",
+  "author": { "name": "Tanay Lab" },
+  "homepage": "https://github.com/tanaylab/misha"
+}

@@ -1,0 +1,12 @@
+{
+  "name": "misha",
+  "owner": { "name": "Tanay Lab" },
+  "description": "Agent skills for writing misha (R) code",
+  "plugins": [
+    {
+      "name": "misha",
+      "source": "./agent-guides",
+      "description": "Agent guides for writing misha (R) code"
+    }
+  ]
+}

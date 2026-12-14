@@ -15,6 +15,29 @@ implements an efficient data structure for storing genomic data, and
 provides a set of functions for data extraction, manipulation and
 analysis.
 
+## Use it from Claude Code or Codex
+
+Install the misha plugin from inside your agent, then ask it for what you need in plain words: it installs misha, sets up a genome and writes the code, following the misha guides.
+
+**Claude Code** (type in the session):
+
+```
+/plugin install misha --marketplace tanaylab/misha
+/reload-plugins
+```
+
+(Before Claude Code 2.1.275: `/plugin marketplace add tanaylab/misha`, then `/plugin install misha@misha`.)
+
+**Codex**: type `/plugins`, choose *Add marketplace*, enter `tanaylab/misha` and install `misha`. Or from a shell: `codex plugin marketplace add tanaylab/misha && codex plugin add misha@misha`. Start a new session to load it.
+
+Then, for example:
+
+> Install misha and open the example database.
+>
+> Get hg38 into /data/genomes and plot the GC content around TSSs.
+
+The plugin's `using-misha` skill has the agent read the misha guides before it writes code; `importing-tracks` covers bringing bigWig, BED, BAM and other files in. More in [Using misha with an LLM agent](#using-misha-with-an-llm-agent).
+
 ## Installation
 
 You can install the released version of misha from
@@ -85,7 +108,9 @@ usage details.
 
 ### Using misha with an LLM agent
 
-**Drop-in prompt (no clone needed).** Paste the block below into your
+**Install as a skill (Claude Code, Codex):** see [Use it from Claude Code or Codex](#use-it-from-claude-code-or-codex). The plugin adds the skills `using-misha` (the guides, plus how to install misha and a genome) and `importing-tracks`.
+
+**Without the plugin.** Paste the block below into your
 agent at the start of a misha task. It points the agent at the raw files
 on GitHub, so it works without a local checkout:
 
