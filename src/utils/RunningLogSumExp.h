@@ -24,6 +24,7 @@ struct RunningLogSumExp {
     double sum_scaled = 0.0;                              // sum exp(x - M)
     std::deque<float> window;                             // raw values (ℓ_i)
     std::deque<float> maxdq;                              // monotonic decreasing queue of candidates for M
+    bool maxdq_stale = false;                             // push_front() leaves maxdq to the next call that reads it
     size_t W = 0;                                         // target window size (optional)
     size_t steps_since_refresh = 0;                       // counter for numerical stability
     static constexpr size_t REFRESH_INTERVAL = 50000;    // recompute every 50k steps
@@ -33,6 +34,7 @@ struct RunningLogSumExp {
         sum_scaled = 0.0;
         window.clear();
         maxdq.clear();
+        maxdq_stale = false;
         W = 0;
         steps_since_refresh = 0;
     }
@@ -70,14 +72,20 @@ struct RunningLogSumExp {
             sum_scaled += scaled_contrib(v, M);
         }
 
-        // Rebuild maxdq
+        rebuild_maxdq();
+
+        steps_since_refresh = 0;
+    }
+
+    // The queue push() would have built over the window as it stands. push_front()
+    // does not keep it up to date: rebuilding it there cost O(window) per anchor.
+    void rebuild_maxdq() {
         maxdq.clear();
         for (float v : window) {
             while (!maxdq.empty() && maxdq.back() < v) maxdq.pop_back();
             maxdq.push_back(v);
         }
-
-        steps_since_refresh = 0;
+        maxdq_stale = false;
     }
 
     // Recompute sum_scaled from the window against the current maxdq front,
@@ -93,6 +101,7 @@ struct RunningLogSumExp {
     // never recovers. The symptom is a silently wrong finite value, or a
     // -inf that reads downstream as "nothing was scorable".
     inline void resum() {
+        if (maxdq_stale) rebuild_maxdq();
         if (window.empty()) {
             M = -std::numeric_limits<double>::infinity();
             sum_scaled = 0.0;
@@ -136,6 +145,8 @@ struct RunningLogSumExp {
             refresh();
         }
 
+        if (maxdq_stale) rebuild_maxdq();
+
         // If we track W and caller wants fixed size behavior, they should pop beforehand.
         if (x > M) {
             // Rescale once
@@ -149,6 +160,7 @@ struct RunningLogSumExp {
     }
 
     inline void pop_front() {
+        if (maxdq_stale) rebuild_maxdq();
         float x = window.front();
         window.pop_front();
         // remove x from maxdq front if it matches
@@ -163,6 +175,7 @@ struct RunningLogSumExp {
     }
 
     inline void pop_back() {
+        if (maxdq_stale) rebuild_maxdq();
         float x = window.back();
         window.pop_back();
         // remove x from maxdq back if it matches
@@ -207,13 +220,10 @@ struct RunningLogSumExp {
         }
         sum_scaled += scaled_contrib(x, M);
 
-        // Rebuild maxdq to maintain invariant
-        // This is O(n) but necessary since we're adding at the front
-        maxdq.clear();
-        for (float v : window) {
-            while (!maxdq.empty() && maxdq.back() < v) maxdq.pop_back();
-            maxdq.push_back(v);
-        }
+        // The queue is rebuilt by the next call that reads it, from the window
+        // as it then stands, which is the queue this call would have built: a
+        // run of push_front() calls costs one rebuild, not one per value.
+        maxdq_stale = true;
     }
 
     inline double value() const {

@@ -131,3 +131,41 @@ test_that("indexed track: empty contig after a populated one reads as NA (avg + 
     expect_true(all(is.na(mn$v_avg[mn$chrom == "chr2"])))
     expect_true(all(is.na(mn$v_near[mn$chrom == "chr2"])))
 })
+
+test_that("gtrack.modify on an empty contig of an indexed track fails and leaves the track as it was", {
+    old <- options(gmultitasking = FALSE)
+    on.exit(options(old), add = TRUE)
+
+    root <- tempfile("emptymodify_")
+    dir.create(root)
+    dir.create(file.path(root, "tracks"))
+    dir.create(file.path(root, "seq"))
+    chroms <- c("chr1", "chr2", "chr3")
+    writeLines(sprintf("%s\t200", chroms), file.path(root, "chrom_sizes.txt"))
+    for (chrom in chroms) file.create(file.path(root, "seq", paste0(chrom, ".seq")))
+    gsetroot(root)
+
+    full <- data.frame(chrom = chroms, start = 0L, end = 200L)
+    for (track in c("t", "u")) {
+        gtrack.create_dense(track, "x", full, c(7, 8, 9), binsize = 20, defval = 0, func = "coverage")
+    }
+    trackdir <- file.path(root, "tracks", "t.track")
+    file.remove(file.path(trackdir, "chr2"))
+    misha:::.gcall("gtrack_pack_per_chrom_to_indexed", trackdir, chroms, "dense")
+    gdb.reload()
+
+    values <- function() gextract("t", gintervals.all(), iterator = 20)
+    before <- values()
+    dat_before <- readBin(file.path(trackdir, "track.dat"), "raw", n = 1e6)
+
+    # chr2 has no data in the track: the write used to land in chr1's bytes
+    expect_error(gtrack.modify("t", "u + 90", gintervals("chr2", 0, 200)), "holds no data on chr2")
+    expect_identical(readBin(file.path(trackdir, "track.dat"), "raw", n = 1e6), dat_before)
+    expect_equal(values(), before)
+
+    # the populated contig after the empty one still takes the new values
+    gtrack.modify("t", "u + 90", gintervals("chr3", 0, 200))
+    after <- values()
+    expect_equal(after$t[after$chrom == "chr3"], rep(99, 10))
+    expect_equal(after[after$chrom != "chr3", ], before[before$chrom != "chr3", ])
+})

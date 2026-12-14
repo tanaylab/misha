@@ -1,6 +1,30 @@
-# misha 5.21.2
+# misha 5.23.0
 
 * `gcluster.run()` no longer submits with `qsub -V`, which copied the whole environment of the session, tokens and passwords included, into the job record and the SGE spool files, where other users of the cluster can read it. The jobs now get only the variables named in the new argument `env.vars` (by default the search path, the library paths of R, the locale, `TMPDIR` and the thread variables), passed by name with `qsub -v`; add a name there for a job that needs another variable.
+
+# misha 5.22.1
+
+### Behavior fixes
+
+* **Behavior fix:** `gtrack.modify()` on a chromosome where an indexed dense track holds no data now fails; it used to overwrite another chromosome's values.
+
+### Performance
+
+* Faster `pwm`, `pwm.max`, `pwm.max.pos` and `pwm.count` virtual tracks: 2.5x on a mix of typical scans and up to 11x on genome-wide `pwm.max`, at any `gmax.processes`; results are unchanged.
+
+* Faster `pwm` virtual tracks with `strand = -1` and `bidirect = FALSE` over bins wider than one base (up to 17x); results are unchanged.
+
+# misha 5.22.0
+
+### Features
+
+* `gseq.pwm()` gains `mode = "scores"`, the score of every window of a sequence: the same values as a `pwm` virtual track at `iterator = 1`, 2.5x to 4x faster than `gextract()` there.
+
+# misha 5.21.2
+
+* Faster `gextract()` on dense tracks and their virtual tracks, and on PWM virtual tracks over coarse bins, at any `gmax.processes`; results are unchanged.
+
+* **Behavior fix:** with multitasking, `gintervals.mapply()` could pass a minus-strand interval's values in plus-strand order, and the other way round, when strands were mixed. Functions that ignore the order, such as `max` or `sum`, were not affected.
 
 # misha 5.21.1
 

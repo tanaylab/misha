@@ -494,7 +494,7 @@ extern "C" SEXP C_split_by_range_shares(SEXP _lengths, SEXP _kids, SEXP _align)
 }
 
 int IntervUtils::prepare4multitasking(SEXP track_exprs, GIntervalsFetcher1D *scope1d, GIntervalsFetcher2D *scope2d, SEXP iterator_policy, SEXP band,
-									  bool allow_multichrom_1d_range_split)
+									  bool allow_multichrom_1d_range_split, bool split_motif_by_bp)
 {
 	TrackExprScanner scanner(*this);
 	int64_t split_align_1d = 0;
@@ -513,11 +513,12 @@ int IntervUtils::prepare4multitasking(SEXP track_exprs, GIntervalsFetcher1D *sco
 			((GIntervals *)scope1d)->clear();
 	}
 
-	return prepare4multitasking(scope1d, scope2d, split_align_1d, allow_multichrom_1d_range_split);
+	return prepare4multitasking(scope1d, scope2d, split_align_1d, allow_multichrom_1d_range_split,
+								split_motif_by_bp && scanner.has_motif_vars());
 }
 
 int IntervUtils::prepare4multitasking(GIntervalsFetcher1D *scope1d, GIntervalsFetcher2D *scope2d, int64_t split_align_1d,
-									  bool allow_multichrom_1d_range_split)
+									  bool allow_multichrom_1d_range_split, bool split_by_bp)
 {
 	if (scope1d && !scope1d->size() && scope2d && !scope2d->size()) 
 		return 0;
@@ -560,9 +561,14 @@ int IntervUtils::prepare4multitasking(GIntervalsFetcher1D *scope1d, GIntervalsFe
 			const uint64_t min_bp_per_kid_range_split = 500000;
 			uint64_t scope_floor = max(min_scope, min_bp_per_kid_range_split);
 
+			// A motif scan (PWM, PWM edit distance, Potts) costs per bp of the bin and its
+			// flanks, not per bin: pwm.max at iterator 1000 over 40 Mb is 40000 bins, one kid by
+			// the bins cap, though seconds of work. The bp floor alone sizes its kids. Not for
+			// k-mer and masked counts: at 2-15 ns per bp a 500 kbp kid is less work than its
+			// fork, so they keep the bins cap.
 			if ((uint64_t)range > scope_floor) {
 				uint64_t by_scope = (uint64_t)((range + scope_floor - 1) / scope_floor);
-				desired_kids = (int)min<uint64_t>(max_num_pids, min(by_scope, by_bins));
+				desired_kids = (int)min<uint64_t>(max_num_pids, split_by_bp ? by_scope : min(by_scope, by_bins));
 			}
 			desired_kids = max(desired_kids, 1);
 

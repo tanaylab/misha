@@ -421,6 +421,7 @@ void RdbInitializer::prepare4multitasking(uint64_t res_const_size, uint64_t res_
 			s_shm->kid_progress[i] = 0;
 			s_shm->kid_res_offset[i] = 0;
 			s_shm->kid_res_num_records[i] = 0;
+			s_shm->kid_res_capacity[i] = 0;
 		}
 	}
 }
@@ -820,6 +821,14 @@ void *RdbInitializer::allocate_res(uint64_t res_num_records)
 	s_shm->res_offset += res_size;
 
 	return &s_shm->res + s_shm->kid_res_offset[s_kid_index];
+}
+
+void *RdbInitializer::allocate_res_columns(uint64_t capacity)
+{
+	void *res = allocate_res(capacity);
+
+	s_shm->kid_res_capacity[s_kid_index] = capacity;
+	return res;
 }
 
 void RdbInitializer::sigint_handler(int)

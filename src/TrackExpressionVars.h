@@ -274,6 +274,9 @@ public:
 
 	void parse_exprs(const vector<string> &track_exprs);
 	void init(const TrackExpressionIteratorBase &expr_itr);
+	// whether any track variable scores a motif along the sequence (PWM, PWM edit distance,
+	// Potts): work that grows with bp, not with iterator bins
+	bool has_motif_vars() const;
 	void define_r_vars(unsigned size);
     const Track_var *var(const char *var_name) const;
 
@@ -297,14 +300,31 @@ public:
 
 	// Whether every variable is a track named as is - a dense track that is not a virtual track,
 	// so no function, shift, filter or percentile - and there are no sequence, interval or value
-	// variables. The value of an interval of a fixed-bin iterator is then that of the bin it lies
-	// in, as long as the iterator's bin size is the tracks' (see TrackExprScanner::fill_bins_bulk).
+	// variables. The value of an interval is then the mean of the track's bins it overlaps (see
+	// TrackExprScanner::fill_bins_bulk).
 	bool dense_tracks_only() const;
 
-	// For dense_tracks_only() variables: sets slots idx, idx + 1, ... of every variable to the values
-	// of bins first_bin, first_bin + 1, ... (num_bins of them), as set_vars() sets them for the
-	// iterator intervals of these bins. interval is the last of these intervals.
-	void set_vars_bins(const GInterval &interval, int64_t first_bin, unsigned num_bins, unsigned idx);
+	// For dense_tracks_only() variables: sets slots idx, idx + 1, ... of every variable as set_vars()
+	// sets them for intervals[0], intervals[1], ... (num_bins of them), the intervals of bins
+	// first_bin, first_bin + 1, ... of a fixed-bin iterator of bin size bin_size, clipped to one
+	// scope interval.
+	void set_vars_bins(const GInterval *intervals, int64_t first_bin, int64_t bin_size, unsigned num_bins, unsigned idx);
+
+	// For dense_tracks_only() variables: sets slots 0, ..., num_intervals - 1 of every variable as
+	// set_vars() sets them for intervals[0], ..., intervals[num_intervals - 1], any 1D intervals.
+	void set_vars_intervals(const GInterval *intervals, unsigned num_intervals);
+
+	// Whether every variable is the avg, sum, min or max of a dense track (a virtual track, shifted
+	// or not, or the track named as is) with no filter, percentile, slice or 2D shift, there are no
+	// sequence, interval or value variables, and the functions of every track and shift hold min or
+	// max and one more: read_interval() then reduces each interval in one loop over its bins
+	// (GenomeTrackFixedBin::read_interval), whatever the order of the variables.
+	bool minmax_tracks_only() const;
+
+	// For minmax_tracks_only() variables: sets slots idx, ..., idx + num_intervals - 1 of every
+	// variable as set_vars() sets them for intervals[0], ..., intervals[num_intervals - 1], 1D
+	// intervals of one chromosome.
+	void set_vars_minmax(const GInterval *intervals, unsigned num_intervals, unsigned idx);
 
 private:
     rdb::IntervUtils &m_iu;
@@ -382,6 +402,7 @@ private:
 	bool                                     m_has_track_vars{true};
 
 	std::vector<float>                       m_bin_vals;  // set_vars_bins
+	std::vector<float>                       m_minmax_vals;  // set_vars_minmax
 
 	void                 parse_imdf(SEXP rvtrack, const string &vtrack, Iterator_modifier1D *imdf1d, Iterator_modifier2D *imdf2d);
 	Iterator_modifier1D *add_imdf(const Iterator_modifier1D &imdf1d);
@@ -490,6 +511,14 @@ inline bool TrackExpressionVars::is_seq_variable(unsigned ivar) const {
            m_track_vars[ivar].val_func == Track_var::POTTS_MAX ||
            m_track_vars[ivar].val_func == Track_var::POTTS_MAX_POS ||
            m_track_vars[ivar].val_func == Track_var::POTTS_COUNT;
+}
+
+inline bool TrackExpressionVars::has_motif_vars() const {
+    for (const Track_var &var : m_track_vars) {
+        if (is_pwm_function(var.val_func) || is_pwm_edit_distance_function(var.val_func) || is_potts_function(var.val_func))
+            return true;
+    }
+    return false;
 }
 
 // Helper methods to check variable function types

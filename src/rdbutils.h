@@ -521,11 +521,18 @@ void update_res_data_size(uint64_t size);
 // returns memory where the child process can write its result
 void *allocate_res(uint64_t res_num_records);
 
+// as allocate_res(), for a result the child process writes a column at a time: each column has room
+// for capacity records and starts capacity records after the one before it
+void *allocate_res_columns(uint64_t capacity);
+
 // returns memory for the parent where the child process wrote its result
 void *get_kid_res(int kid_index);
 
 // returns result size of the child process in the number of data
 uint64_t get_kid_res_size(int kid_index);
+
+// returns the capacity of the child process's result if it was allocated by allocate_res_columns(), else 0
+uint64_t get_kid_res_capacity(int kid_index);
 
 // keeps track of allocations in child processes; if the total memory consumption exceeds the limit,
 // the child processes is suspended unless all the rest of the processes have been already suspended
@@ -688,6 +695,7 @@ private:
 		unsigned char kid_progress[MAX_KIDS];          // progress report for each pid
 		uint64_t        kid_res_offset[MAX_KIDS];        // offset for kid's result
 		uint64_t        kid_res_num_records[MAX_KIDS];   // size of kid's result in number of data
+		uint64_t        kid_res_capacity[MAX_KIDS];      // see allocate_res_columns(), else 0
 		char          res;
 	};
 
@@ -757,8 +765,10 @@ private:
 	static void    update_progress(unsigned char progress);
 	static void    update_res_data_size(uint64_t size);
 	static void   *allocate_res(uint64_t res_num_records);
+	static void   *allocate_res_columns(uint64_t capacity);
 	static void   *get_kid_res(int kid_index);
 	static uint64_t  get_kid_res_size(int kid_index);
+	static uint64_t  get_kid_res_capacity(int kid_index);
 
 	// report_alloc function keeps track of how much memory the child process has consumed so far.
 	// Use positive value for new allocations and negative when the memory is freed.
@@ -839,8 +849,10 @@ private:
 	friend void rdb::update_progress(unsigned char progress);
 	friend void rdb::update_res_data_size(uint64_t size);
 	friend void *rdb::allocate_res(uint64_t res_num_records);
+	friend void *rdb::allocate_res_columns(uint64_t capacity);
 	friend void *rdb::get_kid_res(int kid_index);
 	friend uint64_t rdb::get_kid_res_size(int kid_index);
+	friend uint64_t rdb::get_kid_res_capacity(int kid_index);
 	friend void rdb::report_alloc(int64_t bytes);
 
 	friend class ChildShm;
@@ -947,9 +959,13 @@ inline void rdb::update_res_data_size(uint64_t size) { RdbInitializer::update_re
 
 inline void *rdb::allocate_res(uint64_t res_num_records) { return RdbInitializer::allocate_res(res_num_records); }
 
+inline void *rdb::allocate_res_columns(uint64_t capacity) { return RdbInitializer::allocate_res_columns(capacity); }
+
 inline void *rdb::get_kid_res(int kid_index) { return RdbInitializer::get_kid_res(kid_index); }
 
 inline uint64_t rdb::get_kid_res_size(int kid_index) { return RdbInitializer::get_kid_res_size(kid_index); }
+
+inline uint64_t rdb::get_kid_res_capacity(int kid_index) { return RdbInitializer::get_kid_res_capacity(kid_index); }
 
 inline void rdb::report_alloc(int64_t bytes) { RdbInitializer::report_alloc(bytes); }
 
@@ -977,6 +993,11 @@ inline void *RdbInitializer::get_kid_res(int kid_index)
 inline uint64_t RdbInitializer::get_kid_res_size(int kid_index)
 {
 	return s_shm->kid_res_num_records[kid_index];
+}
+
+inline uint64_t RdbInitializer::get_kid_res_capacity(int kid_index)
+{
+	return s_shm->kid_res_capacity[kid_index];
 }
 
 inline void RdbInitializer::report_alloc(int64_t bytes)

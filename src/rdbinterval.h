@@ -451,13 +451,19 @@ public:
 	// Callers should treat 1 as "run the scope in this process" -- see the call sites for the two
 	// shapes this takes. Do NOT fold that test in here by returning 0: the chromosome-path callers
 	// read 0 as "empty scope" and would start returning NULL for single-chromosome scopes.
+	//
+	// split_motif_by_bp: the caller's result does not depend on where the scope is split (gextract
+	// rows), so when the expressions hold a PWM, PWM edit-distance or Potts virtual track a
+	// fixed-bin range split may size the kids by bp alone (see split_by_bp below).
 	int prepare4multitasking(SEXP track_exprs, GIntervalsFetcher1D *scope1d, GIntervalsFetcher2D *scope2d, SEXP iterator_policy, SEXP band = R_NilValue,
-							 bool allow_multichrom_1d_range_split = false);
+							 bool allow_multichrom_1d_range_split = false, bool split_motif_by_bp = false);
 
 	// same as the previous function but designated for cases when there's no track expression.
 	// split_align_1d controls optional intra-chrom sharding alignment (0 disables intra-chrom splitting).
+	// split_by_bp: the work grows with bp rather than with bins (a motif scan), so
+	// the range split drops its cap of one kid per 50000 bins and keeps only the bp floor per kid.
 	int prepare4multitasking(GIntervalsFetcher1D *scope1D, GIntervalsFetcher2D *scope2d, int64_t split_align_1d = 0,
-							 bool allow_multichrom_1d_range_split = false);
+							 bool allow_multichrom_1d_range_split = false, bool split_by_bp = false);
 
 	// Splits [ibegin, iend) into contiguous chunks of WHOLE intervals, one per kid, balanced by
 	// range() + interval_overhead. Unlike the two functions above it can split inside a chromosome

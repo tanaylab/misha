@@ -9,16 +9,18 @@ test_that(".gdb.trash renames atomically and unlinks in background", {
 
     expect_true(result)
     expect_false(file.exists(target))
+    # The renamed directory is .trash.mydir.*, unless the background unlink
+    # has already removed it.
     siblings <- list.files(tmp, all.files = TRUE, no.. = TRUE)
-    trash <- siblings[grepl("^\\.trash\\.mydir\\.", siblings)]
-    expect_length(trash, 1)
+    expect_true(all(grepl("^\\.trash\\.mydir\\.", siblings)))
+    expect_lte(length(siblings), 1)
 
     # Background unlink eventually clears it. Wait up to 10s.
     deadline <- Sys.time() + 10
-    while (Sys.time() < deadline && dir.exists(file.path(tmp, trash))) {
+    while (Sys.time() < deadline && length(list.files(tmp, all.files = TRUE, no.. = TRUE)) > 0) {
         Sys.sleep(0.1)
     }
-    expect_false(dir.exists(file.path(tmp, trash)))
+    expect_length(list.files(tmp, all.files = TRUE, no.. = TRUE), 0)
 })
 
 test_that(".gdb.trash on missing path is a no-op returning FALSE", {
