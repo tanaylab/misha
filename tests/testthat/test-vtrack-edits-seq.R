@@ -445,3 +445,23 @@ test_that("edits made on one genome are checked against the genome of the query"
     expect_error(gextract("x", intervals = iv, iterator = 50), "not in the genome")
     expect_error(gextract("far", intervals = iv, iterator = 50), "not inside its chromosome")
 })
+
+test_that("one virtual track with edits leaves the other k-mer virtual tracks their values", {
+    local_edits_genome()
+    withr::local_options(list(gmultitasking = FALSE))
+    kmers <- as.vector(outer(c("A", "C", "G", "T"), c("A", "C", "G", "T"), paste0))
+    kmers <- c(kmers, paste0(kmers, "A"), paste0(kmers, "C"))
+    names <- paste0("k", seq_along(kmers))
+    for (i in seq_along(kmers)) {
+        gvtrack.create(names[i], NULL, "kmer.count", kmer = kmers[i], extend = TRUE, strand = 1)
+    }
+    scope <- gintervals(c(1, 2), 0, 12000)
+    want <- do.call(gextract, c(as.list(names), list(intervals = scope, iterator = 400)))
+    ed <- edits_table(c(1010, 3000), c(1030, 3000), "seq", c("", "ACACACAC"), chrom = "chr1")
+    gvtrack.create("ke", NULL, "kmer.count", kmer = "AC", extend = TRUE, strand = 0, edits = ed)
+    gvtrack.create("me", NULL, "masked.count", edits = ed)
+    alone <- gextract("ke", "me", intervals = scope, iterator = 400)
+    got <- do.call(gextract, c(as.list(c(names, "ke", "me")), list(intervals = scope, iterator = 400)))
+    expect_equal(got[names], want[names])
+    expect_equal(got[c("ke", "me")], alone[c("ke", "me")])
+})

@@ -27,6 +27,9 @@ private:
 	// Populated once on first call and reused across subsequent calls.
 	bool m_classification_done = false;
 	std::vector<TrackExpressionVars::Track_var*> m_kmer_vtracks;
+	// the k-mer vtracks without and with edits (together m_kmer_vtracks)
+	std::vector<TrackExpressionVars::Track_var*> m_plain_kmer_vtracks;
+	std::vector<TrackExpressionVars::Track_var*> m_edited_kmer_vtracks;
 	std::vector<TrackExpressionVars::Track_var*> m_pwm_vtracks;
 	std::vector<TrackExpressionVars::Track_var*> m_potts_vtracks;
 	std::vector<TrackExpressionVars::Track_var*> m_masked_vtracks;

@@ -305,6 +305,8 @@ void SequenceVarProcessor::classify_track_vars(
 	TrackExpressionVars::Track_vars &track_vars)
 {
 	m_kmer_vtracks.clear();
+	m_plain_kmer_vtracks.clear();
+	m_edited_kmer_vtracks.clear();
 	m_pwm_vtracks.clear();
 	m_potts_vtracks.clear();
 	m_masked_vtracks.clear();
@@ -326,6 +328,7 @@ void SequenceVarProcessor::classify_track_vars(
 			m_pwm_vtracks.push_back(&*ivar);
 		} else if (TrackExpressionVars::is_kmer_function(ivar->val_func)) {
 			m_kmer_vtracks.push_back(&*ivar);
+			(ivar->has_edits ? m_edited_kmer_vtracks : m_plain_kmer_vtracks).push_back(&*ivar);
 		} else if (TrackExpressionVars::is_masked_function(ivar->val_func)) {
 			m_masked_vtracks.push_back(&*ivar);
 		}
@@ -445,11 +448,11 @@ void SequenceVarProcessor::process_sequence_vars(
 	// fewer than 32 k-mers or bins under 100 bp (2-5x on 1 bp bins at any
 	// count) and up to 13x faster beyond both. Both paths give the same values,
 	// so the choice is made per bin. Filtered vtracks are never batched, nor
-	// are vtracks with edits, which read through their own fetchers.
-	if (!m_any_filtered && m_edited_vtracks.empty() && m_kmer_vtracks.size() >= 32 && interval.range() >= 100) {
-		batch_process_sequence_vtracks(m_kmer_vtracks, interval, idx);
-		vector<TrackExpressionVars::Track_var*> no_kmers;
-		process_individual_sequence_vars(no_kmers, m_pwm_vtracks, m_potts_vtracks, m_masked_vtracks, m_pwm_edit_distance_vtracks, m_pwm_lse_edit_distance_vtracks, interval, idx);
+	// are vtracks with edits, which read through their own fetchers: those
+	// are scored one by one next to the batch of the others.
+	if (!m_any_filtered && m_plain_kmer_vtracks.size() >= 32 && interval.range() >= 100) {
+		batch_process_sequence_vtracks(m_plain_kmer_vtracks, interval, idx);
+		process_individual_sequence_vars(m_edited_kmer_vtracks, m_pwm_vtracks, m_potts_vtracks, m_masked_vtracks, m_pwm_edit_distance_vtracks, m_pwm_lse_edit_distance_vtracks, interval, idx);
 	} else {
 		process_individual_sequence_vars(m_kmer_vtracks, m_pwm_vtracks, m_potts_vtracks, m_masked_vtracks, m_pwm_edit_distance_vtracks, m_pwm_lse_edit_distance_vtracks, interval, idx);
 	}
