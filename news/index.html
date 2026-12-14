@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">misha</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.22.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.22.2</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -39,6 +39,11 @@
       <small>Source: <a href="https://github.com/tanaylab/misha/blob/master/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="5.22.2" id="misha-5222">misha 5.22.2<a class="anchor" aria-label="anchor" href="#misha-5222"></a></h2>
+<ul><li>
+<code><a href="../reference/gcluster.run.html">gcluster.run()</a></code> no longer submits with <code>qsub -V</code>, which copied the whole environment of the session, tokens and passwords included, into the job record and the SGE spool files, where other users of the cluster can read it. The jobs now get only the variables named in the new argument <code>env.vars</code> (by default the search path, the library paths of R, the locale, <code>TMPDIR</code> and the thread variables), passed by name with <code>qsub -v</code>; add a name there for a job that needs another variable.</li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="5.22.1" id="misha-5221">misha 5.22.1<a class="anchor" aria-label="anchor" href="#misha-5221"></a></h2>
 <div class="section level4">

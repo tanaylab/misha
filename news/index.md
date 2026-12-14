@@ -1,5 +1,16 @@
 # Changelog
 
+## misha 5.22.2
+
+- [`gcluster.run()`](https://tanaylab.github.io/misha/reference/gcluster.run.md)
+  no longer submits with `qsub -V`, which copied the whole environment
+  of the session, tokens and passwords included, into the job record and
+  the SGE spool files, where other users of the cluster can read it. The
+  jobs now get only the variables named in the new argument `env.vars`
+  (by default the search path, the library paths of R, the locale,
+  `TMPDIR` and the thread variables), passed by name with `qsub -v`; add
+  a name there for a job that needs another variable.
+
 ## misha 5.22.1
 
 #### Behavior fixes
