@@ -520,6 +520,19 @@ gwget <- function(url = NULL, path = NULL) {
     gftp_download_glob(url, path, verbose = FALSE, handle = NULL)
 }
 
+# The environment variables a gcluster.run job gets by default: R and its libraries (the job runs R --vanilla, so
+# R_LIBS* are its library paths), the locale, TMPDIR and the thread variables.
+.gcluster.env.vars <- c(
+    "PATH", "LD_LIBRARY_PATH", "LANG", "LC_ALL", "R_LIBS", "R_LIBS_USER", "R_LIBS_SITE", "TMPDIR",
+    "OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"
+)
+
+# The qsub flag that passes the variables of `vars` that are set, by name (qsub takes the values from this process);
+# "" when none is set. A name that is not set is left out, since qsub would record it as NONE.
+.gcluster.env_flag <- function(vars) {
+    vars <- vars[nzchar(Sys.getenv(vars))]
+    if (length(vars)) paste0("-v ", paste(vars, collapse = ",")) else ""
+}
 
 #' Runs R commands on a cluster
 #'
@@ -533,7 +546,12 @@ gwget <- function(url = NULL, path = NULL) {
 #' Optional flags to 'qsub' command can be passed through 'opt.flags'
 #' parameter. Users are strongly recommended to use only '-l' flag as other
 #' flags might interfere with those that are already used (-terse, -S, -o, -e,
-#' -V). For additional information please refer to the manual of 'qsub'.
+#' -v). For additional information please refer to the manual of 'qsub'.
+#'
+#' The jobs get only the environment variables named in 'env.vars' (those that
+#' are set), passed by name with 'qsub -v'. 'qsub -V' is not used: it copies the
+#' whole environment, tokens and passwords included, into the job record and the
+#' spool files of SGE, where other users of the cluster can read it.
 #'
 #' The maximal number of simultaneously submitted jobs is controlled by
 #' 'max.jobs'.
@@ -551,6 +569,10 @@ gwget <- function(url = NULL, path = NULL) {
 #' @param control_dir directory where the control files are stored. Note that this
 #' directory should be accessible from all nodes. If 'NULL', a temporary directory
 #' would be created under the current misha database.
+#' @param env.vars names of the environment variables the jobs get (with
+#' 'qsub -v'); names that are not set are left out. The default passes the
+#' search path, the library paths of R, the locale, TMPDIR and the thread
+#' variables; add a name here for a job that needs another variable.
 #' @return Return value ('retv') is a list, such that 'retv[[i]]' represents
 #' the result of the run of command number 'i'. Each result consists of 4
 #' fields that can be accessed by 'retv[[i]]$FIELDNAME':
@@ -582,7 +604,8 @@ gwget <- function(url = NULL, path = NULL) {
 #' }
 #'
 #' @export gcluster.run
-gcluster.run <- function(..., opt.flags = "", max.jobs = 400, debug = FALSE, R = "R", control_dir = NULL) {
+gcluster.run <- function(..., opt.flags = "", max.jobs = 400, debug = FALSE, R = "R", control_dir = NULL,
+                         env.vars = .gcluster.env.vars) {
     commands <- as.list(substitute(list(...))[-1L])
 
     if (length(commands) < 1) {
@@ -646,8 +669,8 @@ gcluster.run <- function(..., opt.flags = "", max.jobs = 400, debug = FALSE, R =
                         err.file <- sprintf("%s/%d.err", tmp.dirname, i)
                         script <- paste(get(".GLIBDIR", envir = .misha), "exec", "sgjob.sh", sep = "/")
                         command <- sprintf(
-                            "unset module; qsub -terse -S /bin/bash -o %s -e %s -V %s %s %d '%s' '%s'",
-                            out.file, err.file, opt.flags, script, i, tmp.dirname, R
+                            "unset module; qsub -terse -S /bin/bash -o %s -e %s %s %s %s %d '%s' '%s'",
+                            out.file, err.file, .gcluster.env_flag(env.vars), opt.flags, script, i, tmp.dirname, R
                         )
                         jobid <- system(command, intern = TRUE)
                         if (length(jobid) != 1) {
