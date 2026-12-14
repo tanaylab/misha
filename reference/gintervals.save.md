@@ -26,6 +26,13 @@ None.
 
 This function saves 'intervals' as a named intervals set.
 
+The set is written under a hidden name, or for a big set under a name
+with a `_tmp` suffix, and renamed into place under the lock that
+[`gtrack.writer`](https://tanaylab.github.io/misha/reference/gtrack.writer.md)
+takes on the tracks directory: a save of the same name, or a track of
+that name, from another process waits for this one and then finds the
+name taken.
+
 ## See also
 
 [`gintervals.rm`](https://tanaylab.github.io/misha/reference/gintervals.rm.md),

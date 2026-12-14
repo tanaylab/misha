@@ -1,5 +1,57 @@
 # Changelog
 
+## misha 5.24.0
+
+#### Features
+
+- [`gvtrack.create()`](https://tanaylab.github.io/misha/reference/gvtrack.create.md)
+  gains `edits` and `anchor`, as in PyMisha 0.31.0: a sequence virtual
+  track (pwm, edit distance, kmer, masked, potts) reads the genome with
+  implants, insertions, deletions, transplants, reverse complements and
+  shuffles applied. `anchor` says which part of each piece read stays in
+  place when an edit changes the length; `anchor = NULL` makes every
+  edit keep the length.
+- New
+  [`gseq.edit.implant()`](https://tanaylab.github.io/misha/reference/gseq.edit.md),
+  [`gseq.edit.insert()`](https://tanaylab.github.io/misha/reference/gseq.edit.md),
+  [`gseq.edit.delete()`](https://tanaylab.github.io/misha/reference/gseq.edit.md),
+  [`gseq.edit.transplant()`](https://tanaylab.github.io/misha/reference/gseq.edit.md),
+  [`gseq.edit.revcomp()`](https://tanaylab.github.io/misha/reference/gseq.edit.md)
+  and
+  [`gseq.edit.shuffle()`](https://tanaylab.github.io/misha/reference/gseq.edit.md)
+  make the edits table from intervals, one edit per interval.
+- New
+  [`gintervals.repeat()`](https://tanaylab.github.io/misha/reference/gintervals.repeat.md)
+  repeats intervals for libraries of edited copies. An edits table with
+  a `row` column (the builders’ `row =`) gives each iterator row of
+  `gextract(expr, lib, iterator = lib)` its own edits; rows are counted
+  from 1, as `intervalID`.
+- [`gvtrack.create()`](https://tanaylab.github.io/misha/reference/gvtrack.create.md)
+  takes a function as `src`: it gets the iterator intervals (after
+  `sshift` and `eshift`) and returns one number per row. It works
+  wherever a track expression does, with multitasking, and in
+  [`gextract.variants()`](https://tanaylab.github.io/misha/reference/gextract.variants.md)
+  for a function with a `variants` parameter. A function with an `edits`
+  parameter takes `edits` and `anchor` and is called with the edits that
+  meet its intervals.
+- [`gextract.variants()`](https://tanaylab.github.io/misha/reference/gextract.variants.md)
+  refuses virtual tracks that have edits.
+
+#### Behavior fixes
+
+- **Behavior fix:**
+  [`gtrack.writer()`](https://tanaylab.github.io/misha/reference/gtrack.writer.md)
+  and
+  [`gintervals.save()`](https://tanaylab.github.io/misha/reference/gintervals.save.md)
+  lock the tracks directory while they publish, so two processes
+  publishing one name no longer lose each other’s tracks or both
+  succeed. The lock is held for the name checks and the renames only.
+  Another process waits up to 60 s, and a second publication from inside
+  one is refused; a [`close()`](https://rdrr.io/r/base/connections.html)
+  that does not get the lock leaves the writer open. A failed writer
+  rolls back only the tracks it published, and an old track it cannot
+  put back is kept under a hidden name that the error gives.
+
 ## misha 5.23.0
 
 #### Features

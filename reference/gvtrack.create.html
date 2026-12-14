@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">misha</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.23.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.24.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -55,7 +55,9 @@
 <span>  sshift <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  eshift <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  filter <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  <span class="va">...</span></span>
+<span>  <span class="va">...</span>,</span>
+<span>  edits <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  anchor <span class="op">=</span> <span class="st">"center"</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -71,7 +73,9 @@
 <dd><p>source (track/intervals). NULL for PWM functions. For value-based
 tracks, provide a data frame with columns <code>chrom</code>, <code>start</code>, <code>end</code>,
 and one numeric value column. The data frame functions as an in-memory sparse
-track and supports all track-based summarizer functions. Intervals must not overlap.</p></dd>
+track and supports all track-based summarizer functions. Intervals must not overlap.
+A function of the iterator intervals that returns one number per row is
+also a source (see "Function sources").</p></dd>
 
 
 <dt id="arg-func">func<a class="anchor" aria-label="anchor" href="#arg-func"></a></dt>
@@ -118,6 +122,27 @@ unrecognised name, or any name passed via <code>...</code> for a <code>func</cod
 takes no additional named parameters, raises an error naming the offending
 argument and the accepted ones. <code>masked.count</code> / <code>masked.frac</code>
 are the exception: they warn and ignore the extra arguments.</p></dd>
+
+
+<dt id="arg-edits">edits<a class="anchor" aria-label="anchor" href="#arg-edits"></a></dt>
+<dd><p>edits of the genome, applied to the sequence the virtual track
+reads: a data frame with one edit per row, as the <code><a href="gseq.edit.html">gseq.edit</a></code>
+functions make, or <code>NULL</code>. For a sequence virtual track (<code>src =
+NULL</code> with a pwm, edit distance, kmer, masked or potts function) and for a
+function source that has an <code>edits</code> parameter. With a <code>chrom</code>
+column the table edits the genome; with a <code>row</code> column and no
+<code>chrom</code> each edit belongs to one row of the iterator of the query.
+See the section 'Edits' below.</p></dd>
+
+
+<dt id="arg-anchor">anchor<a class="anchor" aria-label="anchor" href="#arg-anchor"></a></dt>
+<dd><p>only with <code>edits</code>. For edits that change the length
+(insertions, deletions, transplants of another length): the position of
+each piece of sequence the virtual track reads that stays in place,
+<code>"center"</code> (default), <code>"left"</code> or <code>"right"</code>. <code>NULL</code>
+makes every edit keep the length instead. See the section 'Edits' below.
+<code>edits</code> and <code>anchor</code> follow <code>...</code>, so they are matched by
+their full names only.</p></dd>
 
 </dl></div>
     <div class="section level2">
@@ -259,7 +284,145 @@ range divisible by <code>spat_bin</code> if needed.</p>
 <li><p><code>strand</code>: 1 counts matches on the forward strand, -1 counts matches on the reverse-complement strand, 0 counts both strands and sums them (default). Unlike the PWM functions - where the both-strand mode is set by <code>bidirect</code> and <code>strand</code> must be 1 or -1 - the k-mer functions accept <code>strand = 0</code> directly. For palindromic kmers (equal to their own reverse complement) use 1 or -1 to avoid double counting; <code>strand = 0</code> issues a warning in that case.</p></li>
 <li><p>For <code>kmer.frac</code> the denominator is the number of possible anchor positions in the interval: every anchor with <code>extend = TRUE</code> (minus the last k-1 at a chromosome end), the first L-k+1 of an interval of length L with <code>extend = FALSE</code>; with <code>strand = 0</code> positions on both strands are counted, so the fraction stays in <code>[0, 1]</code> and remains comparable to the single-strand fraction.</p></li>
 </ul><p>K-mer parameters can be supplied as a list or via named arguments (see examples), but not both in the same call.</p>
+<p><strong>Function sources</strong></p>
+<p><code>src</code> may be a function of the iterator intervals:
+<code>gvtrack.create("x", function(intervals) ...)</code>. The function gets a
+data frame with the columns <code>chrom</code>, <code>start</code> and <code>end</code>, the
+iterator intervals after <code>sshift</code> and <code>eshift</code> cut to their
+chromosome, and returns one number per row, in row order: a numeric vector
+or a one-column data frame or matrix. The values are kept as single
+precision floats, as the values of a data frame source are. An interval that
+the shifts leave empty is not passed and gets <code>NaN</code>. A wrong number of
+values, or values that are not numbers, is an error that names the virtual
+track. <code>func</code> must be omitted or <code>"avg"</code>, and <code>params</code> and
+<code>dim</code> are not accepted. With a filter (<code><a href="gvtrack.filter.html">gvtrack.filter</a></code>)
+an interval that the filter covers whole gets <code>NaN</code>.</p>
+<p>The function is called once per evaluation buffer (the <code>gbuf.size</code>
+option, 1000 intervals by default), so several times per query, each time
+on a subset of the rows: the value of an interval must not depend on the
+other rows. With multitasking the calls run in the forked processes, so
+what the function assigns outside itself (<code>&lt;&lt;-</code>) does not reach the
+session. The function may call misha itself, and may handle the errors of
+those calls (<code>tryCatch</code>), in a forked process as in the session. A function source needs a 1D iterator, given explicitly unless the
+expression has a track that sets it. It works wherever a track expression
+does (<code>gextract</code>, <code>gscreen</code>, <code>gsummary</code>, <code>gquantiles</code>,
+<code>gdist</code>, <code>gtrack.create</code>, <code>gtrack.smooth</code>, ...). In
+<code><a href="gextract.variants.html">gextract.variants</a></code> the function must have a parameter named
+<code>variants</code> with a default (see there).</p>
+<p><strong>Function sources with edits</strong></p>
+<p>A function source takes <code>edits</code> too (see the section 'Edits' for the
+table), but applies them itself: misha cannot know what a function reads.
+The function must have a parameter named <code>edits</code> with a default and
+is called as <code>f(intervals, edits = df)</code>. <code>df</code> holds, for each of
+the intervals of that call, the edits whose span (an insertion: its
+position) meets or touches it, and for an interval that meets a deletion
+also the edits within reach of the bases removed (a deletion brings bases
+from past the interval's far end into it), as bases: the columns
+<code>row</code> (the 1-based position of the interval in <code>intervals</code>),
+<code>chrom</code>, <code>start</code>, <code>end</code>, <code>op</code> (<code>"seq"</code>) and
+<code>seq</code> (<code>seq</code> in place of <code>[start, end)</code>; an insertion has
+<code>start == end</code> and a deletion an empty <code>seq</code>). An edit that
+meets several intervals is there once for each. Transplants, reverse
+complements and shuffles arrive as the bases they write. <code>anchor</code> is
+passed as <code>anchor =</code> only to a function that has a parameter of that
+name; with <code>anchor = NULL</code> every edit is converted to one that keeps
+the length. Without <code>edits</code> the function is called as
+<code>f(intervals)</code>. With a row table each interval of a call gets the
+edits of its iterator row that meet or touch it (<code>row</code> in <code>df</code>
+is still the position in that call).</p>
 <p>Modify iterator behavior with 'gvtrack.iterator' or 'gvtrack.iterator.2d'.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="edits">Edits<a class="anchor" aria-label="anchor" href="#edits"></a></h2>
+
+
+<p>With <code>edits</code>, the virtual track reads the genome with the edits
+applied, so one <code>gextract</code> puts a value next to the same value on an
+edited genome. The <code><a href="gseq.edit.html">gseq.edit</a></code> functions make the table from
+intervals. Each row of the table is one edit of the half-open span
+<code>[start, end)</code> (chromosome coordinates on the plus strand; a
+<code>strand</code> column is not interpreted). The <code>op</code> column names the
+edit:</p><ul><li><p><code>"seq"</code>: the span is replaced by the bases in the <code>seq</code>
+  column (A, C, G, T or N, in either case). Bases of the length of the
+  span are an implant, <code>start == end</code> is an insertion before
+  <code>start</code>, and an empty <code>seq</code> is a deletion.</p></li>
+<li><p><code>"copy"</code>: a transplant. The span is replaced by the
+  reference sequence of <code>chrom_src</code>, <code>start_src</code>,
+  <code>end_src</code>, reverse complemented when the optional
+  <code>strand_src</code> is -1.</p></li>
+<li><p><code>"revcomp"</code>: the span is replaced by its reverse complement.</p></li>
+<li><p><code>"shuffle"</code>: the bases of the span are shuffled by
+  <code><a href="gseq.shuffle.html">gseq.shuffle</a></code>, keeping the counts of the k-mers of length
+  <code>k</code> (optional column, 2 when missing or <code>NA</code>), with the seed in
+  the optional <code>seed</code> column (<code>NA</code> or a negative number: no
+  seed). <code>k</code> is 1 to 32 and a seed a whole number below 2^53, as in
+  <code><a href="gseq.edit.html">gseq.edit.shuffle</a></code>.</p></li>
+</ul><p>Edits of one chromosome (or one row) must not overlap. An insertion at the
+start of another edit is allowed and comes first, and insertions at one
+position keep the order of the table.</p>
+<p>A <code>chrom</code> table is turned into the bases it writes when the virtual
+track is created, against the genome of that moment: transplant sources
+and reverse complements are read and shuffles are drawn once, so every
+query of the virtual track sees the same bases. <code>gvtrack.info</code> returns
+these bases (columns <code>chrom</code>, <code>start</code>, <code>end</code>, <code>seq</code>).
+A shuffle without a seed is drawn anew by each <code>gvtrack.create</code>, so
+two virtual tracks made from one such table read different bases; a
+warning says so. Give a <code>seed</code> when several virtual tracks should
+read the same edited genome.</p>
+<p>An edit that keeps the length (as many bases written as replaced) writes
+each base in the case of the reference base it replaces, so
+<code>masked.count</code> and <code>masked.frac</code> see the same mask. The bases of
+an edit that changes the length are upper case.</p>
+<p><strong>Edits that change the length.</strong> The sequence a virtual track reads
+keeps its length, so after an insertion or a deletion something has to
+move. The piece of sequence a virtual track reads for an iterator interval
+is the interval after <code>sshift</code> and <code>eshift</code>, plus what the
+function reads past its ends (as a motif does with <code>extend = TRUE</code>).
+With <code>anchor</code> <code>"left"</code>, <code>"right"</code> or <code>"center"</code> the
+left end, the right end or the middle of each piece stays in place, and
+the bases on the other side of an edit move by its length change. It
+follows that:</p><ul><li><p>A piece that touches no edit reads the reference, wherever the
+  edits are: an insertion upstream does not shift it.</p></li>
+<li><p>Values are reported by position in the piece. A
+  <code>pwm.max.pos</code> or a filter is at the coordinates the same column of
+  the piece has without edits.</p></li>
+<li><p>Neighbouring pieces each anchor on themselves. On a bin-size
+  iterator the values near a length-changing edit therefore do not come
+  from one coordinate system; for a single picture of the locus use one
+  interval that holds it.</p></li>
+</ul><p>With <code>anchor = NULL</code> nothing moves: an edit that replaces
+<code>[s, e)</code> by <code>m</code> bases writes over
+<code>[s, s + max(e - s, m))</code>. An insertion of <code>k</code> bases overwrites
+the <code>k</code> bases after it, and a deletion of <code>k</code> bases is filled by
+the <code>k</code> bases that follow it (N past the chromosome end). These
+widened spans must not overlap. What an edit would write past the end of
+its chromosome is not written, so an insertion at the end of a chromosome
+writes nothing; a warning says so.</p>
+<p><strong>Row tables.</strong> In a table with <code>row</code> and no <code>chrom</code>,
+<code>row</code> is the number of a row of the iterator intervals of the query,
+counted from 1 as the <code>intervalID</code> of <code>gextract</code> is, and
+positions are coordinates on the chromosome of that row. Each iterator row
+is read with its own edits only, so an intervals table that repeats a
+locus carries many edited versions of it: the values of row <code>r</code> are
+in the rows of the result with <code>intervalID == r</code>.</p>
+<p>A row table is checked at each query. Only <code>gextract</code> applies it,
+with an intervals data frame as the iterator and the same rows in the same
+order as the intervals (<code>gextract(expr, lib, iterator = lib)</code>);
+every <code>row</code> must be one of them. Every other function raises an
+error, among them <code>gsummary</code>, <code>gquantiles</code>, <code>gdist</code>,
+<code>gscreen</code>, <code>gtrack.create</code>, <code>gextract.matrix</code> and
+<code>gextract.windows</code> (which make their own bins). The edits belong to
+that one <code>gextract</code>: a query that R code of it starts (a function
+source, a function in a track expression) is a query of its own, and
+needs its own iterator. The chromosome of a row is known
+only at the query, so the table is turned into bases then: bases that are
+not A, C, G, T or N and overlapping edits of a row are reported at the
+query. The seed of a shuffle without one is fixed when the virtual track
+is created, so the same iterator always gives the same bases. Edits that
+lie far from the row they address give a warning, as they usually mean
+rows numbered wrongly.</p>
+<p><code><a href="gextract.variants.html">gextract.variants</a></code> refuses an expression with a virtual track
+that has edits.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
@@ -953,6 +1116,21 @@ range divisible by <code>spat_bin</code> if needed.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 8   chr1  1400 1600 -2.698482           0               0          1</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 9   chr1  1600 1800 -2.698482           0               0          1</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 10  chr1  1800 2000 -2.698482           0               0          1</span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># --- A function as the source ---</span></span></span>
+<span class="r-in"><span><span class="co"># The function gets the iterator intervals and returns one number per row.</span></span></span>
+<span class="r-in"><span><span class="va">gc_content</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">intervals</span><span class="op">)</span> <span class="op">{</span></span></span>
+<span class="r-in"><span>    <span class="va">seqs</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/chartr.html" class="external-link">toupper</a></span><span class="op">(</span><span class="fu"><a href="gseq.extract.html">gseq.extract</a></span><span class="op">(</span><span class="va">intervals</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-in"><span>    <span class="fu"><a href="https://rdrr.io/r/base/nchar.html" class="external-link">nchar</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/grep.html" class="external-link">gsub</a></span><span class="op">(</span><span class="st">"[^GC]"</span>, <span class="st">""</span>, <span class="va">seqs</span><span class="op">)</span><span class="op">)</span> <span class="op">/</span> <span class="fu"><a href="https://rdrr.io/r/base/nchar.html" class="external-link">nchar</a></span><span class="op">(</span><span class="va">seqs</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="op">}</span></span></span>
+<span class="r-in"><span><span class="fu">gvtrack.create</span><span class="op">(</span><span class="st">"gc"</span>, <span class="va">gc_content</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="fu"><a href="gextract.html">gextract</a></span><span class="op">(</span><span class="st">"gc"</span>, <span class="st">"dense_track"</span>, <span class="fu"><a href="gintervals.html">gintervals</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">0</span>, <span class="fl">500</span><span class="op">)</span>, iterator <span class="op">=</span> <span class="fl">100</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   chrom start end   gc dense_track intervalID</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1  chr1     0 100 0.49   0.1688889          1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 2  chr1   100 200 0.50   0.1700000          1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 3  chr1   200 300 0.52   0.1800000          1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 4  chr1   300 400 0.57   0.1600000          1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 5  chr1   400 500 0.62   0.1100000          1</span>
 </code></pre></div>
     </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

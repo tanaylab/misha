@@ -11,7 +11,7 @@ per output. Only the chromosome being written is held in memory."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">misha</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.23.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.24.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -158,6 +158,23 @@ directory otherwise.</p>
 <p>With <code>overwrite = TRUE</code> a track that is replaced is kept under a hidden
 name until the new one is in place; if the process is killed at that moment,
 the next writer of that track puts the old one back.</p>
+<p>The writer checks its track names and renames its tracks into place under a
+lock on the tracks directory (a hidden file, <code>.pymisha-publish.lock</code>,
+that PyMisha locks too), which <code><a href="gintervals.save.html">gintervals.save</a></code> takes as well:
+a writer or a save of another process waits for it, up to 60 seconds, and
+then finds the names this one published taken. The lock is held for the
+checks and the renames only; the tracks are completed (chromosomes that were
+not written, attributes, the indexed format) before it is taken. A
+<code>close</code> that does not get the lock, because another process holds it
+for longer or because it was called by code that runs inside another
+publication of this process, fails and leaves the writer open: call
+<code>close</code> again, or <code>abort</code>. A writer that fails while publishing
+removes only the tracks it renamed into place and puts the old ones back; an
+old track that cannot be put back stays under its hidden name, which the
+error gives.</p>
+<p>The lock is taken with <code>flock</code>. On a file system mounted with locks
+local to each host (NFS with <code>local_lock=flock</code> or <code>nolock</code>)
+processes on different hosts do not exclude each other.</p>
 <p>On an indexed database the tracks are written in the indexed format.</p>
     </div>
     <div class="section level2">

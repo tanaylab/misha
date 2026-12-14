@@ -110,6 +110,7 @@
 <url><loc>https://tanaylab.github.io/misha/reference/gintervals.random.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gintervals.rbind.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gintervals.remove_overlaps.html</loc></url>
+<url><loc>https://tanaylab.github.io/misha/reference/gintervals.repeat.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gintervals.rm.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gintervals.save.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gintervals.summary.html</loc></url>
@@ -126,6 +127,7 @@
 <url><loc>https://tanaylab.github.io/misha/reference/gscreen.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gsegment.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gseq.comp.html</loc></url>
+<url><loc>https://tanaylab.github.io/misha/reference/gseq.edit.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gseq.extract.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gseq.kmer.dist.html</loc></url>
 <url><loc>https://tanaylab.github.io/misha/reference/gseq.kmer.html</loc></url>

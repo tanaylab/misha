@@ -128,6 +128,26 @@ With `overwrite = TRUE` a track that is replaced is kept under a hidden
 name until the new one is in place; if the process is killed at that
 moment, the next writer of that track puts the old one back.
 
+The writer checks its track names and renames its tracks into place
+under a lock on the tracks directory (a hidden file,
+`.pymisha-publish.lock`, that PyMisha locks too), which
+[`gintervals.save`](https://tanaylab.github.io/misha/reference/gintervals.save.md)
+takes as well: a writer or a save of another process waits for it, up to
+60 seconds, and then finds the names this one published taken. The lock
+is held for the checks and the renames only; the tracks are completed
+(chromosomes that were not written, attributes, the indexed format)
+before it is taken. A `close` that does not get the lock, because
+another process holds it for longer or because it was called by code
+that runs inside another publication of this process, fails and leaves
+the writer open: call `close` again, or `abort`. A writer that fails
+while publishing removes only the tracks it renamed into place and puts
+the old ones back; an old track that cannot be put back stays under its
+hidden name, which the error gives.
+
+The lock is taken with `flock`. On a file system mounted with locks
+local to each host (NFS with `local_lock=flock` or `nolock`) processes
+on different hosts do not exclude each other.
+
 On an indexed database the tracks are written in the indexed format.
 
 ## See also

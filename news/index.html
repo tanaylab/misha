@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">misha</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.23.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.24.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -39,6 +39,25 @@
       <small>Source: <a href="https://github.com/tanaylab/misha/blob/master/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="5.24.0" id="misha-5240">misha 5.24.0<a class="anchor" aria-label="anchor" href="#misha-5240"></a></h2>
+<div class="section level4">
+<h4 id="features-5-24-0">Features<a class="anchor" aria-label="anchor" href="#features-5-24-0"></a></h4>
+<ul><li>
+<code><a href="../reference/gvtrack.create.html">gvtrack.create()</a></code> gains <code>edits</code> and <code>anchor</code>, as in PyMisha 0.31.0: a sequence virtual track (pwm, edit distance, kmer, masked, potts) reads the genome with implants, insertions, deletions, transplants, reverse complements and shuffles applied. <code>anchor</code> says which part of each piece read stays in place when an edit changes the length; <code>anchor = NULL</code> makes every edit keep the length.</li>
+<li>New <code><a href="../reference/gseq.edit.html">gseq.edit.implant()</a></code>, <code><a href="../reference/gseq.edit.html">gseq.edit.insert()</a></code>, <code><a href="../reference/gseq.edit.html">gseq.edit.delete()</a></code>, <code><a href="../reference/gseq.edit.html">gseq.edit.transplant()</a></code>, <code><a href="../reference/gseq.edit.html">gseq.edit.revcomp()</a></code> and <code><a href="../reference/gseq.edit.html">gseq.edit.shuffle()</a></code> make the edits table from intervals, one edit per interval.</li>
+<li>New <code><a href="../reference/gintervals.repeat.html">gintervals.repeat()</a></code> repeats intervals for libraries of edited copies. An edits table with a <code>row</code> column (the builders’ <code>row =</code>) gives each iterator row of <code>gextract(expr, lib, iterator = lib)</code> its own edits; rows are counted from 1, as <code>intervalID</code>.</li>
+<li>
+<code><a href="../reference/gvtrack.create.html">gvtrack.create()</a></code> takes a function as <code>src</code>: it gets the iterator intervals (after <code>sshift</code> and <code>eshift</code>) and returns one number per row. It works wherever a track expression does, with multitasking, and in <code><a href="../reference/gextract.variants.html">gextract.variants()</a></code> for a function with a <code>variants</code> parameter. A function with an <code>edits</code> parameter takes <code>edits</code> and <code>anchor</code> and is called with the edits that meet its intervals.</li>
+<li>
+<code><a href="../reference/gextract.variants.html">gextract.variants()</a></code> refuses virtual tracks that have edits.</li>
+</ul></div>
+<div class="section level4">
+<h4 id="behavior-fixes-5-24-0">Behavior fixes<a class="anchor" aria-label="anchor" href="#behavior-fixes-5-24-0"></a></h4>
+<ul><li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gtrack.writer.html">gtrack.writer()</a></code> and <code><a href="../reference/gintervals.save.html">gintervals.save()</a></code> lock the tracks directory while they publish, so two processes publishing one name no longer lose each other’s tracks or both succeed. The lock is held for the name checks and the renames only. Another process waits up to 60 s, and a second publication from inside one is refused; a <code><a href="https://rdrr.io/r/base/connections.html" class="external-link">close()</a></code> that does not get the lock leaves the writer open. A failed writer rolls back only the tracks it published, and an old track it cannot put back is kept under a hidden name that the error gives.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="5.23.0" id="misha-5230">misha 5.23.0<a class="anchor" aria-label="anchor" href="#misha-5230"></a></h2>
 <div class="section level4">

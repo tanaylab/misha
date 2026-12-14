@@ -13,7 +13,7 @@ variants listed in variants."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">misha</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.23.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.24.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -70,7 +70,8 @@ variants listed in <code>variants</code>.</p>
 
 
 <dl><dt id="arg-expr">expr<a class="anchor" aria-label="anchor" href="#arg-expr"></a></dt>
-<dd><p>a track expression with at least one sequence virtual track.</p></dd>
+<dd><p>a track expression with at least one sequence virtual track (or
+one whose source is a function).</p></dd>
 
 
 <dt id="arg-intervals">intervals<a class="anchor" aria-label="anchor" href="#arg-intervals"></a></dt>
@@ -120,6 +121,17 @@ and non-sequence virtual tracks in <code>expr</code> are read as usual, so they
 contribute the same value to both columns. The substituted base takes the
 case of the reference base, so <code>masked.*</code> tracks see the same mask.
 Only single-base substitutions are supported.</p>
+<p>A virtual track whose source is a function (see
+<code><a href="gvtrack.create.html">gvtrack.create</a></code>) is called as <code>f(rows)</code> for
+<code>&lt;name&gt;.ref</code> and as <code>f(rows, variants = df)</code> for
+<code>&lt;name&gt;.alt</code>, <code>df</code> aligned row by row with <code>rows</code>, with the
+columns <code>chrom</code>, <code>start</code> (the 0-based position of the
+substitution), <code>ref</code> and <code>alt</code>; the function must have a
+parameter named <code>variants</code> with a default. Function sources do not add
+to the reach of the sequence virtual tracks. In an expression with no other
+sequence virtual track, a bin is paired with the substitutions inside its
+interval after the function sources' shifts. A function source created
+with <code>edits</code> is refused.</p>
 <p>The exact pass runs in one process. For genome-scale runs, split
 <code>intervals</code> by chromosome and run the pieces in parallel.</p>
 <p>Run genome-wide, every bin returns about three rows per base in reach. To

@@ -403,6 +403,8 @@ Functions to manipulate and create intervals
   : Calculates quantiles of a track expression for intervals
 - [`gintervals.random()`](https://tanaylab.github.io/misha/reference/gintervals.random.md)
   : Generate random genome intervals
+- [`gintervals.repeat()`](https://tanaylab.github.io/misha/reference/gintervals.repeat.md)
+  : Repeat each interval a number of times
 - [`gintervals.rbind()`](https://tanaylab.github.io/misha/reference/gintervals.rbind.md)
   : Combines several sets of intervals
 - [`gintervals.rm()`](https://tanaylab.github.io/misha/reference/gintervals.rm.md)
@@ -499,6 +501,13 @@ Sequence functions
   : Reverse DNA sequence
 - [`gseq.comp()`](https://tanaylab.github.io/misha/reference/gseq.comp.md)
   : Complement DNA sequence
+- [`gseq.edit.implant()`](https://tanaylab.github.io/misha/reference/gseq.edit.md)
+  [`gseq.edit.insert()`](https://tanaylab.github.io/misha/reference/gseq.edit.md)
+  [`gseq.edit.delete()`](https://tanaylab.github.io/misha/reference/gseq.edit.md)
+  [`gseq.edit.transplant()`](https://tanaylab.github.io/misha/reference/gseq.edit.md)
+  [`gseq.edit.revcomp()`](https://tanaylab.github.io/misha/reference/gseq.edit.md)
+  [`gseq.edit.shuffle()`](https://tanaylab.github.io/misha/reference/gseq.edit.md)
+  : Sequence edits from intervals
 
 ## Track export
 

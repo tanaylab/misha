@@ -14,7 +14,9 @@ gvtrack.create(
   sshift = NULL,
   eshift = NULL,
   filter = NULL,
-  ...
+  ...,
+  edits = NULL,
+  anchor = "center"
 )
 ```
 
@@ -30,7 +32,8 @@ gvtrack.create(
   tracks, provide a data frame with columns `chrom`, `start`, `end`, and
   one numeric value column. The data frame functions as an in-memory
   sparse track and supports all track-based summarizer functions.
-  Intervals must not overlap.
+  Intervals must not overlap. A function of the iterator intervals that
+  returns one number per row is also a source (see "Function sources").
 
 - func:
 
@@ -83,6 +86,27 @@ gvtrack.create(
   additional named parameters, raises an error naming the offending
   argument and the accepted ones. `masked.count` / `masked.frac` are the
   exception: they warn and ignore the extra arguments.
+
+- edits:
+
+  edits of the genome, applied to the sequence the virtual track reads:
+  a data frame with one edit per row, as the
+  [`gseq.edit`](https://tanaylab.github.io/misha/reference/gseq.edit.md)
+  functions make, or `NULL`. For a sequence virtual track (`src = NULL`
+  with a pwm, edit distance, kmer, masked or potts function) and for a
+  function source that has an `edits` parameter. With a `chrom` column
+  the table edits the genome; with a `row` column and no `chrom` each
+  edit belongs to one row of the iterator of the query. See the section
+  'Edits' below.
+
+- anchor:
+
+  only with `edits`. For edits that change the length (insertions,
+  deletions, transplants of another length): the position of each piece
+  of sequence the virtual track reads that stays in place, `"center"`
+  (default), `"left"` or `"right"`. `NULL` makes every edit keep the
+  length instead. See the section 'Edits' below. `edits` and `anchor`
+  follow `...`, so they are matched by their full names only.
 
 ## Value
 
@@ -565,8 +589,165 @@ context.
 K-mer parameters can be supplied as a list or via named arguments (see
 examples), but not both in the same call.
 
+**Function sources**
+
+`src` may be a function of the iterator intervals:
+`gvtrack.create("x", function(intervals) ...)`. The function gets a data
+frame with the columns `chrom`, `start` and `end`, the iterator
+intervals after `sshift` and `eshift` cut to their chromosome, and
+returns one number per row, in row order: a numeric vector or a
+one-column data frame or matrix. The values are kept as single precision
+floats, as the values of a data frame source are. An interval that the
+shifts leave empty is not passed and gets `NaN`. A wrong number of
+values, or values that are not numbers, is an error that names the
+virtual track. `func` must be omitted or `"avg"`, and `params` and `dim`
+are not accepted. With a filter
+([`gvtrack.filter`](https://tanaylab.github.io/misha/reference/gvtrack.filter.md))
+an interval that the filter covers whole gets `NaN`.
+
+The function is called once per evaluation buffer (the `gbuf.size`
+option, 1000 intervals by default), so several times per query, each
+time on a subset of the rows: the value of an interval must not depend
+on the other rows. With multitasking the calls run in the forked
+processes, so what the function assigns outside itself (`<<-`) does not
+reach the session. The function may call misha itself, and may handle
+the errors of those calls (`tryCatch`), in a forked process as in the
+session. A function source needs a 1D iterator, given explicitly unless
+the expression has a track that sets it. It works wherever a track
+expression does (`gextract`, `gscreen`, `gsummary`, `gquantiles`,
+`gdist`, `gtrack.create`, `gtrack.smooth`, ...). In
+[`gextract.variants`](https://tanaylab.github.io/misha/reference/gextract.variants.md)
+the function must have a parameter named `variants` with a default (see
+there).
+
+**Function sources with edits**
+
+A function source takes `edits` too (see the section 'Edits' for the
+table), but applies them itself: misha cannot know what a function
+reads. The function must have a parameter named `edits` with a default
+and is called as `f(intervals, edits = df)`. `df` holds, for each of the
+intervals of that call, the edits whose span (an insertion: its
+position) meets or touches it, and for an interval that meets a deletion
+also the edits within reach of the bases removed (a deletion brings
+bases from past the interval's far end into it), as bases: the columns
+`row` (the 1-based position of the interval in `intervals`), `chrom`,
+`start`, `end`, `op` (`"seq"`) and `seq` (`seq` in place of
+`[start, end)`; an insertion has `start == end` and a deletion an empty
+`seq`). An edit that meets several intervals is there once for each.
+Transplants, reverse complements and shuffles arrive as the bases they
+write. `anchor` is passed as `anchor =` only to a function that has a
+parameter of that name; with `anchor = NULL` every edit is converted to
+one that keeps the length. Without `edits` the function is called as
+`f(intervals)`. With a row table each interval of a call gets the edits
+of its iterator row that meet or touch it (`row` in `df` is still the
+position in that call).
+
 Modify iterator behavior with 'gvtrack.iterator' or
 'gvtrack.iterator.2d'.
+
+## Edits
+
+With `edits`, the virtual track reads the genome with the edits applied,
+so one `gextract` puts a value next to the same value on an edited
+genome. The
+[`gseq.edit`](https://tanaylab.github.io/misha/reference/gseq.edit.md)
+functions make the table from intervals. Each row of the table is one
+edit of the half-open span `[start, end)` (chromosome coordinates on the
+plus strand; a `strand` column is not interpreted). The `op` column
+names the edit:
+
+- `"seq"`: the span is replaced by the bases in the `seq` column (A, C,
+  G, T or N, in either case). Bases of the length of the span are an
+  implant, `start == end` is an insertion before `start`, and an empty
+  `seq` is a deletion.
+
+- `"copy"`: a transplant. The span is replaced by the reference sequence
+  of `chrom_src`, `start_src`, `end_src`, reverse complemented when the
+  optional `strand_src` is -1.
+
+- `"revcomp"`: the span is replaced by its reverse complement.
+
+- `"shuffle"`: the bases of the span are shuffled by
+  [`gseq.shuffle`](https://tanaylab.github.io/misha/reference/gseq.shuffle.md),
+  keeping the counts of the k-mers of length `k` (optional column, 2
+  when missing or `NA`), with the seed in the optional `seed` column
+  (`NA` or a negative number: no seed). `k` is 1 to 32 and a seed a
+  whole number below 2^53, as in
+  [`gseq.edit.shuffle`](https://tanaylab.github.io/misha/reference/gseq.edit.md).
+
+Edits of one chromosome (or one row) must not overlap. An insertion at
+the start of another edit is allowed and comes first, and insertions at
+one position keep the order of the table.
+
+A `chrom` table is turned into the bases it writes when the virtual
+track is created, against the genome of that moment: transplant sources
+and reverse complements are read and shuffles are drawn once, so every
+query of the virtual track sees the same bases. `gvtrack.info` returns
+these bases (columns `chrom`, `start`, `end`, `seq`). A shuffle without
+a seed is drawn anew by each `gvtrack.create`, so two virtual tracks
+made from one such table read different bases; a warning says so. Give a
+`seed` when several virtual tracks should read the same edited genome.
+
+An edit that keeps the length (as many bases written as replaced) writes
+each base in the case of the reference base it replaces, so
+`masked.count` and `masked.frac` see the same mask. The bases of an edit
+that changes the length are upper case.
+
+**Edits that change the length.** The sequence a virtual track reads
+keeps its length, so after an insertion or a deletion something has to
+move. The piece of sequence a virtual track reads for an iterator
+interval is the interval after `sshift` and `eshift`, plus what the
+function reads past its ends (as a motif does with `extend = TRUE`).
+With `anchor` `"left"`, `"right"` or `"center"` the left end, the right
+end or the middle of each piece stays in place, and the bases on the
+other side of an edit move by its length change. It follows that:
+
+- A piece that touches no edit reads the reference, wherever the edits
+  are: an insertion upstream does not shift it.
+
+- Values are reported by position in the piece. A `pwm.max.pos` or a
+  filter is at the coordinates the same column of the piece has without
+  edits.
+
+- Neighbouring pieces each anchor on themselves. On a bin-size iterator
+  the values near a length-changing edit therefore do not come from one
+  coordinate system; for a single picture of the locus use one interval
+  that holds it.
+
+With `anchor = NULL` nothing moves: an edit that replaces `[s, e)` by
+`m` bases writes over `[s, s + max(e - s, m))`. An insertion of `k`
+bases overwrites the `k` bases after it, and a deletion of `k` bases is
+filled by the `k` bases that follow it (N past the chromosome end).
+These widened spans must not overlap. What an edit would write past the
+end of its chromosome is not written, so an insertion at the end of a
+chromosome writes nothing; a warning says so.
+
+**Row tables.** In a table with `row` and no `chrom`, `row` is the
+number of a row of the iterator intervals of the query, counted from 1
+as the `intervalID` of `gextract` is, and positions are coordinates on
+the chromosome of that row. Each iterator row is read with its own edits
+only, so an intervals table that repeats a locus carries many edited
+versions of it: the values of row `r` are in the rows of the result with
+`intervalID == r`.
+
+A row table is checked at each query. Only `gextract` applies it, with
+an intervals data frame as the iterator and the same rows in the same
+order as the intervals (`gextract(expr, lib, iterator = lib)`); every
+`row` must be one of them. Every other function raises an error, among
+them `gsummary`, `gquantiles`, `gdist`, `gscreen`, `gtrack.create`,
+`gextract.matrix` and `gextract.windows` (which make their own bins).
+The edits belong to that one `gextract`: a query that R code of it
+starts (a function source, a function in a track expression) is a query
+of its own, and needs its own iterator. The chromosome of a row is known
+only at the query, so the table is turned into bases then: bases that
+are not A, C, G, T or N and overlapping edits of a row are reported at
+the query. The seed of a shuffle without one is fixed when the virtual
+track is created, so the same iterator always gives the same bases.
+Edits that lie far from the row they address give a warning, as they
+usually mean rows numbered wrongly.
+
+[`gextract.variants`](https://tanaylab.github.io/misha/reference/gextract.variants.md)
+refuses an expression with a virtual track that has edits.
 
 ## See also
 
@@ -1266,4 +1447,19 @@ gextract(c("pwm_score", "edist_above", "edist_below_all"),
 #> 8   chr1  1400 1600 -2.698482           0               0          1
 #> 9   chr1  1600 1800 -2.698482           0               0          1
 #> 10  chr1  1800 2000 -2.698482           0               0          1
+
+# --- A function as the source ---
+# The function gets the iterator intervals and returns one number per row.
+gc_content <- function(intervals) {
+    seqs <- toupper(gseq.extract(intervals))
+    nchar(gsub("[^GC]", "", seqs)) / nchar(seqs)
+}
+gvtrack.create("gc", gc_content)
+gextract("gc", "dense_track", gintervals(1, 0, 500), iterator = 100)
+#>   chrom start end   gc dense_track intervalID
+#> 1  chr1     0 100 0.49   0.1688889          1
+#> 2  chr1   100 200 0.50   0.1700000          1
+#> 3  chr1   200 300 0.52   0.1800000          1
+#> 4  chr1   300 400 0.57   0.1600000          1
+#> 5  chr1   400 500 0.62   0.1100000          1
 ```

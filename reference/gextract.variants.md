@@ -22,7 +22,8 @@ gextract.variants(
 
 - expr:
 
-  a track expression with at least one sequence virtual track.
+  a track expression with at least one sequence virtual track (or one
+  whose source is a function).
 
 - intervals:
 
@@ -74,6 +75,18 @@ non-sequence virtual tracks in `expr` are read as usual, so they
 contribute the same value to both columns. The substituted base takes
 the case of the reference base, so `masked.*` tracks see the same mask.
 Only single-base substitutions are supported.
+
+A virtual track whose source is a function (see
+[`gvtrack.create`](https://tanaylab.github.io/misha/reference/gvtrack.create.md))
+is called as `f(rows)` for `<name>.ref` and as `f(rows, variants = df)`
+for `<name>.alt`, `df` aligned row by row with `rows`, with the columns
+`chrom`, `start` (the 0-based position of the substitution), `ref` and
+`alt`; the function must have a parameter named `variants` with a
+default. Function sources do not add to the reach of the sequence
+virtual tracks. In an expression with no other sequence virtual track, a
+bin is paired with the substitutions inside its interval after the
+function sources' shifts. A function source created with `edits` is
+refused.
 
 The exact pass runs in one process. For genome-scale runs, split
 `intervals` by chromosome and run the pieces in parallel.
