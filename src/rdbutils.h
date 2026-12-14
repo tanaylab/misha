@@ -650,6 +650,12 @@ public:
 	~RdbInitializer();
 
 	static bool   is_kid() { return s_is_kid; }
+
+	// Counts the R evaluations that eval_in_R() is running, one inside the other (see handle_error)
+	struct EvalDepth {
+		EvalDepth() { ++s_eval_depth; }
+		~EvalDepth() { --s_eval_depth; }
+	};
 	static int    get_kid_idx() { return s_kid_index; }
 
 	// Called by rexit(): a child's destructors have closed its files by then, and the parent
@@ -726,6 +732,8 @@ private:
 	static uint64_t               s_max_mem_usage;
 	static bool                   s_res_size_from_ram;
 	static bool                 s_is_kid;
+	static int                  s_eval_depth;      // the eval_in_R() calls that are running
+	static int                  s_kid_eval_depth;  // of those, the ones a child was forked inside
 	static pid_t                s_parent_pid;
 	static sem_t               *s_shm_sem;
 	static sem_t               *s_alloc_suspend_sem;

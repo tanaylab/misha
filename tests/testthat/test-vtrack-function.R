@@ -448,3 +448,26 @@ test_that("gextract.variants with score.thresh keeps the substitutions that cros
     expect_equal(res$pos, all$pos[all$alt == "G"])
     expect_true(all(res$alt == "G"))
 })
+
+test_that("an error of a query inside a function source can be handled there, in a forked process too", {
+    withr::defer(gvtrack.clear())
+    withr::local_options(list(gmultitasking = TRUE, gmin.scope4process = 0, gmax.processes = 4, gmax.processes2core = 4))
+    gvtrack.create("pid", function(iv) rep(Sys.getpid() %% 4096, nrow(iv)))
+    gvtrack.create("safe", function(iv) {
+        tryCatch(gextract("stop('inner')", iv, iterator = iv, colnames = "v")$v, error = function(e) rep(-1, nrow(iv)))
+    })
+    gvtrack.create("unsafe", function(iv) gextract("stop('inner')", iv, iterator = iv, colnames = "v")$v)
+    # rows on two chromosomes, which a forked scan gives to two processes
+    lib <- data.frame(chrom = rep(c("chr1", "chr2"), each = 20), start = rep(seq(1000, 20000, by = 1000), 2))
+    lib$end <- lib$start + 200
+    multi <- gextract("pid", "safe", intervals = lib, iterator = lib)
+    expect_gt(length(unique(multi$pid)), 1)
+    expect_false((Sys.getpid() %% 4096) %in% multi$pid)
+    expect_true(all(multi$safe == -1))
+    expect_error(gextract("pid", "unsafe", intervals = lib, iterator = lib), "inner")
+    options(gmultitasking = FALSE)
+    single <- gextract("pid", "safe", intervals = lib, iterator = lib)
+    expect_equal(unique(single$pid), Sys.getpid() %% 4096)
+    expect_equal(multi$safe, single$safe)
+    expect_error(gextract("pid", "unsafe", intervals = lib, iterator = lib), "inner")
+})

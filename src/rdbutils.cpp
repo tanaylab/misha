@@ -104,6 +104,8 @@ uint64_t               RdbInitializer::s_max_res_size;
 uint64_t               RdbInitializer::s_max_mem_usage;
 bool                   RdbInitializer::s_res_size_from_ram = false;
 bool                 RdbInitializer::s_is_kid = false;
+int                  RdbInitializer::s_eval_depth = 0;
+int                  RdbInitializer::s_kid_eval_depth = 0;
 pid_t                RdbInitializer::s_parent_pid = 0;
 sem_t               *RdbInitializer::s_shm_sem = SEM_FAILED;
 sem_t               *RdbInitializer::s_alloc_suspend_sem = SEM_FAILED;
@@ -193,6 +195,8 @@ RdbInitializer::RdbInitializer()
 
 		s_shm_size = 0;
 		s_is_kid = false;
+		s_eval_depth = 0;
+		s_kid_eval_depth = 0;
 		s_parent_pid = getpid();
 		s_shm_sem = SEM_FAILED;
 		s_alloc_suspend_sem = SEM_FAILED;
@@ -452,6 +456,7 @@ pid_t RdbInitializer::launch_process()
 		s_kid_index++;
 	} else {   // a child process
 		s_is_kid = true;
+		s_kid_eval_depth = s_eval_depth;
 		// the first draw of the kid reseeds it (see r_unif_rand)
 		s_rng_state_loaded = false;
 
@@ -777,9 +782,17 @@ void RdbInitializer::report_kid_write_error()
 
 // Both branches end in a function that cannot return - rexit() in the child, Rf_errorcall()
 // (declared NORET by R) in the parent - so control never reaches the end of this one.
+//
+// A child ends only for an error of its own call. The error of a call nested in it - a query that
+// R code of the child's scan started (a function source, a track expression) through eval_in_R()
+// after the fork - is raised as an R error, as in the parent: the R code that started the query
+// can handle it, and what it does not handle comes back to the child's scan through eval_in_R(),
+// whose R_tryEval keeps the unwinding inside the child's call (C4). An error outside such an
+// evaluation is the child's own, also when the child was forked by a call that is itself nested
+// (s_kid_eval_depth): raising it in R would send the child on as if it were the parent.
 [[noreturn]] void RdbInitializer::handle_error(const char *msg)
 {
-	if (s_is_kid) {
+	if (s_is_kid && s_eval_depth <= s_kid_eval_depth) {
 		{
 			SemLocker sl(s_shm_sem);
 			if (!s_shm->error_msg[0]) { // write an error message only if there were no error messages before
@@ -1301,7 +1314,10 @@ SEXP rdb::eval_in_R(SEXP parsed_command, SEXP envir)
 	SEXP res;
 	SEXP err_call;
 
-	rprotect(res = R_tryEval(parsed_command, envir, &check_error));
+	{
+		RdbInitializer::EvalDepth depth;
+		rprotect(res = R_tryEval(parsed_command, envir, &check_error));
+	}
 	if (check_error)
 	{
 		// Ctrl-C first: in the parent our own SIGINT handler has already set the flag,
