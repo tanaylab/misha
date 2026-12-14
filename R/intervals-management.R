@@ -360,7 +360,8 @@ gintervals.rm <- function(intervals.set = NULL, force = FALSE, db = NULL) {
 #'
 #' This function saves 'intervals' as a named intervals set.
 #'
-#' The name is checked and the set written under the lock that
+#' The set is written under a hidden name, or for a big set under a name with a
+#' \code{_tmp} suffix, and renamed into place under the lock that
 #' \code{\link{gtrack.writer}} takes on the tracks directory: a save of the
 #' same name, or a track of that name, from another process waits for this one
 #' and then finds the name taken.
@@ -394,24 +395,20 @@ gintervals.save <- function(intervals.set.out = NULL, intervals = NULL) {
 
     intervals.set.out <- do.call(.gexpr2str, list(substitute(intervals.set.out)), envir = parent.frame())
 
-    # the name is checked and the set written under the publication lock (see gtrack.writer)
-    if (is.character(intervals.set.out) && length(intervals.set.out) == 1 && !is.na(intervals.set.out)) {
-        lock <- .gdb.publish_lock(paste0(get("GWD", envir = .misha), "/", gsub(".", "/", intervals.set.out, fixed = TRUE), ".interv"))
-        on.exit(.gdb.publish_unlock(lock), add = TRUE)
-    }
-
     # aliases ("1", "MT") by their canonical names: the big-set path below takes each chromosome's
     # rows by the canonical name, and would drop the others
     if (is.data.frame(intervals)) {
         intervals <- .gintervals.canonical_chroms(intervals)
     }
 
+    # The set is written under another name and renamed into place under the publication lock (see
+    # gtrack.writer), which is held for the checks of the name and the rename only.
+    fullpath <- .gintervals.check_new_set(intervals.set.out)
+
     # Fast path: for plain data frames that don't need bigset format, save directly
     # This avoids per-chromosome iteration which is O(n*m) for n rows and m chromosomes
     # We skip this fast path if the data needs bigset format (per-chromosome files)
     if (is.data.frame(intervals) && !.gintervals.is_bigset(intervals) && !.gintervals.needs_bigset(intervals)) {
-        fullpath <- .gintervals.check_new_set(intervals.set.out)
-
         # Sort by chromosome
         if (.gintervals.is1d(intervals)) {
             intervals <- intervals[order(intervals$chrom), ]
@@ -419,16 +416,53 @@ gintervals.save <- function(intervals.set.out = NULL, intervals = NULL) {
             intervals <- intervals[order(intervals$chrom1, intervals$chrom2), ]
         }
 
-        .gintervals.save_file(fullpath, intervals)
-        .gdb.add_intervals.set(intervals.set.out)
+        staged <- file.path(dirname(fullpath), .gdb.staging_name(basename(fullpath)))
+        on.exit(unlink(staged), add = TRUE)
+        .gintervals.save_file(staged, intervals)
+        .gintervals.publish(intervals.set.out, staged, fullpath)
         return(invisible(NULL))
     }
 
-    # Original path: for bigsets, use per-chromosome iteration
-    .gintervals.apply(gintervals.chrom_sizes(intervals), intervals, intervals.set.out, function(intervs, ...) {
+    # Original path: for bigsets, use per-chromosome iteration. The set is built as a set of another
+    # name next to it (the functions that build a big set take a name, not a path).
+    staged_set <- sprintf("%s_tmp%d_%s", intervals.set.out, Sys.getpid(), gsub("[^A-Za-z0-9]", "", basename(tempfile(""))))
+    staged <- sub(paste0(basename(fullpath), "$"), paste0(basename(gsub(".", "/", staged_set, fixed = TRUE)), ".interv"), fullpath)
+    on.exit(
+        {
+            unlink(staged, recursive = TRUE)
+            unlink(sub("\\.interv$", ".iattr", staged))
+            .gdb.rm_intervals.set(staged_set)
+        },
+        add = TRUE
+    )
+    .gintervals.apply(gintervals.chrom_sizes(intervals), intervals, staged_set, function(intervs, ...) {
         intervs[[1]]
     })
+    if (file.exists(staged)) {
+        .gintervals.publish(intervals.set.out, staged, fullpath)
+    }
     retv <- NULL
+}
+
+# Renames a set that was written under another name into place, under the publication lock: an old
+# copy that a writer killed during its swap left of a track of that name is put back first, and the
+# name is refused if a set or a track holds it by then.
+.gintervals.publish <- function(intervals.set, staged, fullpath) {
+    track_path <- sub("\\.interv$", ".track", fullpath)
+    .gdb.with_publish_lock(fullpath, {
+        .gtrack.writer.recover(intervals.set, track_path)
+        if (file.exists(fullpath)) {
+            stop(sprintf("Intervals set %s already exists", intervals.set), call. = FALSE)
+        }
+        if (.gtrack.writer.exists(track_path) || !is.na(match(intervals.set, get("GTRACKS", envir = .misha)))) {
+            stop(sprintf("Track %s already exists", intervals.set), call. = FALSE)
+        }
+        if (!.gtrack.writer.rename(staged, fullpath)) {
+            stop(sprintf("Failed to rename %s -> %s", staged, fullpath), call. = FALSE)
+        }
+    })
+    .gdb.add_intervals.set(intervals.set)
+    invisible()
 }
 
 

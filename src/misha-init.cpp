@@ -162,8 +162,8 @@ extern "C" {
     extern SEXP C_take_write_error(SEXP);
     extern SEXP C_gfile_ids(SEXP);
     extern SEXP C_gfile_nlinks(SEXP);
-    extern SEXP C_gpublish_trylock(SEXP);
-    extern SEXP C_gpublish_unlock(SEXP);
+    extern SEXP C_gpublish_trylock(SEXP, SEXP);
+    extern SEXP C_gpublish_unlock(SEXP, SEXP);
     extern SEXP C_save_rng_state();
 }
 
@@ -320,8 +320,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_test_address_space_limit", (DL_FUNC)&C_test_address_space_limit, 1},
     {"C_take_write_error", (DL_FUNC)&C_take_write_error, 1},
     {"C_gfile_ids", (DL_FUNC)&C_gfile_ids, 1},
-    {"C_gpublish_trylock", (DL_FUNC)&C_gpublish_trylock, 1},
-    {"C_gpublish_unlock", (DL_FUNC)&C_gpublish_unlock, 1},
+    {"C_gpublish_trylock", (DL_FUNC)&C_gpublish_trylock, 2},
+    {"C_gpublish_unlock", (DL_FUNC)&C_gpublish_unlock, 2},
     {"C_gfile_nlinks", (DL_FUNC)&C_gfile_nlinks, 1},
     {"C_save_rng_state", (DL_FUNC)&C_save_rng_state, 0},
     {NULL, NULL, 0}

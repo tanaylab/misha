@@ -1,16 +1,17 @@
 # The lock that serializes publications into a tracks directory: gtrack.writer and
-# gintervals.save hold it while they check that a name is free and publish under it, and the
-# writer while it rolls back. Another process waits for it up to .gdb.publish_wait seconds; a
-# publication started while this process holds it (from code that runs inside one) is refused
-# at once, since waiting for itself would never end. The lock file is the one PyMisha locks,
-# so the two exclude each other.
+# gintervals.save hold it while they check that a name is free and rename what they wrote into
+# place, and the writer while it rolls back. What is published is written before the lock is
+# taken, under a name of its own, so the lock is held for the checks and the renames only.
+# Another process waits for it up to .gdb.publish_wait seconds; a publication started while this
+# process holds it (from code that runs inside one) is refused at once, since waiting for itself
+# would never end. The lock file is the one PyMisha locks, so the two exclude each other.
 
 .gdb.publish_lock_name <- ".pymisha-publish.lock"
 .gdb.publish_wait <- 60
 
-# The lock file of the namespace that `path` is published in: the tracks directory above it, or,
-# when that is not writable, the highest writable directory between it and `path`. NA when none is
-# writable: nothing is published there, and the caller's own checks say so.
+# The lock file of the namespace that `path` is published in, by PyMisha's rule: that of the tracks
+# directory above it, or, when that is not writable, of the highest writable directory between it
+# and `path`. When none is writable the lock of the directory of `path`, which then fails to open.
 .gdb.publish_lock_path <- function(path) {
     path <- file.path(normalizePath(dirname(path), mustWork = FALSE), basename(path))
     parents <- character(0)
@@ -30,49 +31,67 @@
             return(file.path(dir, .gdb.publish_lock_name))
         }
     }
-    NA_character_
+    file.path(dirname(path), .gdb.publish_lock_name)
 }
 
-# Takes the locks of the namespaces of `paths`; returns a handle for .gdb.publish_unlock.
-.gdb.publish_lock <- function(paths) {
-    locks <- vapply(paths, .gdb.publish_lock_path, character(1), USE.NAMES = FALSE)
-    locks <- sort(unique(locks[!is.na(locks)]))
+# 1 when the lock was taken for the holder `token`, 0 when another process holds it, 2 when this
+# process holds it already
+.gdb.publish_trylock <- function(lock, token) {
+    .gwith_umask(.Call("C_gpublish_trylock", lock, token, PACKAGE = "misha"))
+}
+
+# Evaluates `expr` under the locks of the namespaces of `paths`. The locks are released when it
+# ends, by an error or an interrupt too, at whatever point: the handle names each lock before it
+# asks for it, and the descriptor of a lock is kept with that name in C (src/GdbPublishLock.cpp).
+# Fails with a condition of class gpublish_lock_error when a lock is not obtained.
+.gdb.with_publish_lock <- function(paths, expr) {
     handle <- new.env(parent = emptyenv())
-    handle$fds <- integer(0)
-    handle$keys <- character(0)
-    ok <- FALSE
-    on.exit(if (!ok) .gdb.publish_unlock(handle))
+    handle$token <- sprintf("%d%s", Sys.getpid(), basename(tempfile("")))
+    handle$locks <- character(0)
+    on.exit(.gdb.publish_unlock(handle))
+    .gdb.publish_lock(handle, paths)
+    expr
+}
+
+.gdb.publish_lock_error <- function(msg) {
+    stop(structure(class = c("gpublish_lock_error", "error", "condition"), list(message = msg, call = NULL)))
+}
+
+.gdb.publish_lock <- function(handle, paths) {
+    locks <- sort(unique(vapply(paths, .gdb.publish_lock_path, character(1), USE.NAMES = FALSE)))
     for (lock in locks) {
-        key <- paste(Sys.getpid(), lock)
-        if (key %in% .misha$.GPUBLISHING) {
-            stop(sprintf("A publication is already in progress at %s", dirname(lock)), call. = FALSE)
-        }
         deadline <- Sys.time() + .gdb.publish_wait
         repeat {
-            fd <- .gwith_umask(.Call("C_gpublish_trylock", lock, PACKAGE = "misha"))
-            if (fd >= 0) {
+            handle$locks <- union(handle$locks, lock)
+            status <- tryCatch(.gdb.publish_trylock(lock, handle$token), error = function(e) {
+                .gdb.publish_lock_error(sprintf("Cannot publish into %s: %s", dirname(lock), conditionMessage(e)))
+            })
+            if (status == 1) {
                 break
             }
+            if (status == 2) {
+                .gdb.publish_lock_error(sprintf(
+                    "A publication is already in progress at %s in this process: one cannot be started from inside another",
+                    dirname(lock)
+                ))
+            }
             if (Sys.time() > deadline) {
-                stop(sprintf("A publication is already in progress at %s", dirname(lock)), call. = FALSE)
+                .gdb.publish_lock_error(sprintf(
+                    "A publication is already in progress at %s: waited %s seconds for another process to end it",
+                    dirname(lock), format(.gdb.publish_wait)
+                ))
             }
             Sys.sleep(0.1)
         }
-        handle$fds <- c(handle$fds, fd)
-        handle$keys <- c(handle$keys, key)
-        .misha$.GPUBLISHING <- c(.misha$.GPUBLISHING, key)
     }
-    ok <- TRUE
-    handle
+    invisible(handle)
 }
 
-# Releases the locks of a handle; releasing them again does nothing.
+# Releases the locks of a handle; releasing them again, or a lock that was not obtained, does nothing.
 .gdb.publish_unlock <- function(handle) {
-    for (fd in handle$fds) {
-        .Call("C_gpublish_unlock", fd, PACKAGE = "misha")
+    for (lock in handle$locks) {
+        .Call("C_gpublish_unlock", lock, handle$token, PACKAGE = "misha")
     }
-    .misha$.GPUBLISHING <- setdiff(.misha$.GPUBLISHING, handle$keys)
-    handle$fds <- integer(0)
-    handle$keys <- character(0)
+    handle$locks <- character(0)
     invisible()
 }

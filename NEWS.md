@@ -10,7 +10,7 @@
 
 ### Behavior fixes
 
-* **Behavior fix:** `gtrack.writer()` and `gintervals.save()` lock the tracks directory while they publish, so two processes publishing one name no longer lose each other's tracks or both succeed. Another process waits up to 60 s, and a second publication from inside one is refused. A failed writer rolls back only the tracks it published.
+* **Behavior fix:** `gtrack.writer()` and `gintervals.save()` lock the tracks directory while they publish, so two processes publishing one name no longer lose each other's tracks or both succeed. The lock is held for the name checks and the renames only. Another process waits up to 60 s, and a second publication from inside one is refused; a `close()` that does not get the lock leaves the writer open. A failed writer rolls back only the tracks it published, and an old track it cannot put back is kept under a hidden name that the error gives.
 
 # misha 5.23.0
 
