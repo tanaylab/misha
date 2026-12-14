@@ -272,12 +272,34 @@ public:
 
     typedef vector<Value_var> Value_vars;
 
+    // A virtual track whose source is an R function of the iterator intervals: its values are
+    // computed a buffer at a time (set_function_vars), not per interval.
+    struct Function_var {
+        string                     var_name;
+        SEXP                       rvar{R_NilValue};
+        double                    *var{NULL};
+        int64_t                    sshift{0};
+        int64_t                    eshift{0};
+        std::shared_ptr<Genome1DFilter> filter;
+    };
+
+    typedef vector<Function_var> Function_vars;
+
 	TrackExpressionVars(rdb::IntervUtils &iu);
 	~TrackExpressionVars();
 
 	unsigned get_num_track_vars() const { return m_track_vars.size(); }
 	unsigned get_num_interv_vars() const { return m_interv_vars.size(); }
 	unsigned get_num_value_vars() const { return m_value_vars.size(); }
+	bool has_function_vars() const { return !m_function_vars.empty(); }
+	const Function_vars &function_vars() const { return m_function_vars; }
+
+	// Sets slots 0, ..., num_intervals - 1 of every function variable: the function is called once
+	// on the intervals, shifted and cut to their chromosome (an interval left empty gets NaN and
+	// is not passed). scope_intervals holds the scope interval of each slot and scope_idx its
+	// index. subs, if not NULL, holds one substitution per scope interval (gextract.variants).
+	void set_function_vars(const GInterval *intervals, unsigned num_intervals, const GInterval *scope_intervals,
+						   const int64_t *scope_idx, const vector<SeqSubstitution> *subs);
 
 	const string &get_track_name(unsigned ivar) const { return m_track_vars[ivar].track_n_imdf->name; }
 	GenomeTrack::Type get_track_type(unsigned ivar) const { return m_track_vars[ivar].track_n_imdf->type; }
@@ -342,6 +364,7 @@ private:
 	Track_vars              m_track_vars;
 	Interv_vars             m_interv_vars;
 	Value_vars              m_value_vars;
+	Function_vars           m_function_vars;
 	Track_n_imdfs           m_track_n_imdfs;
 	Iterator_modifiers1D    m_imdfs1d;
 	Iterator_modifiers2D    m_imdfs2d;

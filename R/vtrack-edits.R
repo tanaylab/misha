@@ -407,7 +407,7 @@
     }
     if (!is.null(src) || is.null(func) || !(tolower(func) %in% .VTRACK_SOURCELESS_FUNCS)) {
         stop(sprintf(
-            "Virtual track %s: edits apply only to a virtual track that reads sequence (src = NULL with a pwm, kmer, masked or potts function)", name
+            "Virtual track %s: edits apply only to a virtual track that reads sequence (src = NULL with a pwm, kmer, masked or potts function) or to a function source", name
         ), call. = FALSE)
     }
     invisible()
@@ -500,34 +500,44 @@
 }
 
 # For gextract: makes the 'row' tables of the virtual tracks that the expressions name literal
-# against the query's iterator and leaves them where the scan reads them (GVTRACK_ROW_EDITS, by
-# virtual track name, rows counted from 0). Returns whether any was left; the caller removes
-# them with .gvtrack_edits_clear_rows() when the query is over.
+# against the query's iterator and leaves them in GVTRACK_ROW_EDITS, by virtual track name, as
+# the columns row (counted from 0), chrom, start, end and seq. The scan reads them there for a
+# sequence virtual track, and .gvtrack_function_edits_args for a function source. Returns NULL
+# when no expression names such a virtual track, else a function that puts back what was there
+# before; the caller calls it when the query is over.
 .gvtrack_edits_set_rows <- function(exprs, intervals, iterator) {
     names <- .gvtrack_edits_in_exprs(exprs)
     if (!length(names)) {
-        return(FALSE)
+        return(NULL)
     }
     vtracks <- get("GVTRACKS", envir = .misha)[[get("GWD", envir = .misha)]]
     names <- names[vapply(names, function(name) .gvtrack_edits_by_row(vtracks[[name]]), logical(1))]
     if (!length(names)) {
-        return(FALSE)
+        return(NULL)
     }
     rows <- lapply(stats::setNames(names, names), function(name) {
         literal <- .gvtrack_edits_query_rows(name, vtracks[[name]], intervals, iterator)
         data.frame(
-            row = as.numeric(literal$row - 1), start = as.numeric(literal$start), end = as.numeric(literal$end),
-            seq = literal$seq, stringsAsFactors = FALSE
+            row = as.numeric(literal$row - 1), chrom = literal$chrom, start = as.numeric(literal$start),
+            end = as.numeric(literal$end), seq = literal$seq, stringsAsFactors = FALSE
         )
     })
+    prev <- .gvtrack_edits_row_edits()
     assign("GVTRACK_ROW_EDITS", rows, envir = .misha)
-    TRUE
+    function() {
+        if (is.null(prev)) {
+            if (exists("GVTRACK_ROW_EDITS", envir = .misha, inherits = FALSE)) {
+                rm("GVTRACK_ROW_EDITS", envir = .misha)
+            }
+        } else {
+            assign("GVTRACK_ROW_EDITS", prev, envir = .misha)
+        }
+    }
 }
 
-.gvtrack_edits_clear_rows <- function() {
-    if (exists("GVTRACK_ROW_EDITS", envir = .misha, inherits = FALSE)) {
-        rm("GVTRACK_ROW_EDITS", envir = .misha)
-    }
+# The literal edits of the running gextract, by virtual track (NULL outside one)
+.gvtrack_edits_row_edits <- function() {
+    if (exists("GVTRACK_ROW_EDITS", envir = .misha, inherits = FALSE)) get("GVTRACK_ROW_EDITS", envir = .misha) else NULL
 }
 
 # The bases of windows with literal edits applied, as a sequence virtual track with edits reads a

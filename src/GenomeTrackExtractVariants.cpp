@@ -15,7 +15,9 @@ using namespace rdb;
 
 extern "C" {
 
-// c(lo..., hi...) over the sequence vtracks of `_expr`; R reshapes it.
+// c(lo..., hi...) over the sequence vtracks of `_expr` (over its function vtracks if it has no
+// sequence vtrack); R reshapes it. The names of the function vtracks are in the attribute
+// "function.vtracks".
 SEXP C_gvariants_reach(SEXP _expr, SEXP _envir)
 {
 	try {
@@ -27,12 +29,27 @@ SEXP C_gvariants_reach(SEXP _expr, SEXP _envir)
 		IntervUtils iu(_envir);
 		TrackExpressionVars vars(iu);
 		vars.parse_exprs(vector<string>(1, CHAR(STRING_ELT(_expr, 0))));
-		const vector<pair<int64_t, int64_t>> offs = vars.seq_read_offsets();
+		vector<pair<int64_t, int64_t>> offs = vars.seq_read_offsets();
+
+		// Function sources do not add to the reach of the sequence vtracks; alone, a bin pairs
+		// with the bases of its interval after their shifts.
+		const TrackExpressionVars::Function_vars &funcs = vars.function_vars();
+		if (offs.empty()) {
+			for (const TrackExpressionVars::Function_var &var : funcs)
+				offs.emplace_back(var.sshift, var.eshift);
+		}
 
 		SEXP answer = rprotect_ptr(RSaneAllocVector(REALSXP, offs.size() * 2));
 		for (size_t i = 0; i < offs.size(); ++i) {
 			REAL(answer)[i] = (double)offs[i].first;
 			REAL(answer)[i + offs.size()] = (double)offs[i].second;
+		}
+		if (!funcs.empty()) {
+			SEXP names = rprotect_ptr(RSaneAllocVector(STRSXP, funcs.size()));
+			for (size_t i = 0; i < funcs.size(); ++i)
+				SET_STRING_ELT(names, i, RSaneMkChar(funcs[i].var_name.c_str()));
+			SEXP sym = RSaneAlloc([]() { return Rf_install("function.vtracks"); });
+			RSaneAlloc([&]() { return Rf_setAttrib(answer, sym, names); });
 		}
 		return answer;
 	} catch (TGLException &e) {

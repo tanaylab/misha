@@ -360,6 +360,11 @@ bool TrackExprScanner::eval_next()
 				m_1d.expr_itr_intervals_starts[i] = -1.;
 				m_1d.expr_itr_intervals_ends[i] = -1.;
 			}
+
+			// Function sources are evaluated on the whole buffer at once
+			if (m_expr_vars.has_function_vars())
+				m_expr_vars.set_function_vars(&m_1d.expr_itr_intervals[0], m_eval_buf_size, &m_1d.expr_itr_scope_intervals[0],
+											  &m_expr_itr_scope_idx[0], m_row_subs);
 		}
 		else {
 			for (m_eval_buf_size = 0; m_eval_buf_size < m_eval_buf_limit; ++m_eval_buf_size) {

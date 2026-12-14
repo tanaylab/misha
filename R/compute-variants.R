@@ -1,11 +1,16 @@
 # A numeric matrix with columns lo and hi, one row per sequence vtrack in
-# `expr`: a bin [s, e) of that vtrack reads [s + lo, e + hi).
+# `expr`: a bin [s, e) of that vtrack reads [s + lo, e + hi). Function vtracks
+# do not add to it; an expression with no sequence vtrack has one row per
+# function vtrack, its shifts. The attribute "function.vtracks" names the
+# function vtracks of `expr`.
 .gvariants_reach <- function(expr) {
     x <- .gcall("C_gvariants_reach", expr, .misha_env())
     if (!length(x)) {
         stop(sprintf("Expression \"%s\" has no sequence virtual track, so no substitution can change it", expr), call. = FALSE)
     }
-    matrix(x, ncol = 2, dimnames = list(NULL, c("lo", "hi")))
+    reach <- matrix(x, ncol = 2, dimnames = list(NULL, c("lo", "hi")))
+    attr(reach, "function.vtracks") <- attr(x, "function.vtracks")
+    reach
 }
 
 # The value of `expr` on each row, with base `base` (0..3 = A, C, G, T; -1 =
@@ -37,6 +42,18 @@
 #' case of the reference base, so \code{masked.*} tracks see the same mask.
 #' Only single-base substitutions are supported.
 #'
+#' A virtual track whose source is a function (see
+#' \code{\link{gvtrack.create}}) is called as \code{f(rows)} for
+#' \code{<name>.ref} and as \code{f(rows, variants = df)} for
+#' \code{<name>.alt}, \code{df} aligned row by row with \code{rows}, with the
+#' columns \code{chrom}, \code{start} (the 0-based position of the
+#' substitution), \code{ref} and \code{alt}; the function must have a
+#' parameter named \code{variants} with a default. Function sources do not add
+#' to the reach of the sequence virtual tracks. In an expression with no other
+#' sequence virtual track, a bin is paired with the substitutions inside its
+#' interval after the function sources' shifts. A function source created
+#' with \code{edits} is refused.
+#'
 #' The exact pass runs in one process. For genome-scale runs, split
 #' \code{intervals} by chromosome and run the pieces in parallel.
 #'
@@ -46,7 +63,8 @@
 #' \code{max_edits = 1}) and pass the result as \code{intervals}, with
 #' \code{score.thresh}.
 #'
-#' @param expr a track expression with at least one sequence virtual track.
+#' @param expr a track expression with at least one sequence virtual track (or
+#'   one whose source is a function).
 #' @param intervals genomic scope, as in \code{\link{gextract}}.
 #' @param variants \code{NULL} for every substitution in reach, or a data frame
 #'   with columns \code{chrom}, \code{start} (0-based), \code{ref} and \code{alt},
@@ -108,6 +126,7 @@ gextract.variants <- function(expr = NULL, intervals = NULL, variants = NULL, it
         stop(sprintf("gextract.variants: virtual track %s has edits of its own", sort(edited)[1]), call. = FALSE)
     }
     reach <- .gvariants_reach(expr)
+    .gvtrack_function_check_variants(attr(reach, "function.vtracks"))
     if (!is.null(variants)) {
         variants <- .gvariants_check(variants)
         # Checked once, against the genome, whether or not any bin reads them.
