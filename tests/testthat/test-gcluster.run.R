@@ -85,3 +85,10 @@ test_that("a gcluster.run job keeps its own example db when the caller's is not 
         expect_equal(.misha$GROOT, job_root)
     })
 })
+
+test_that("gcluster.run passes the set variables by name, never the whole environment", {
+    withr::local_envvar(GCLUSTER_TEST_A = "1", GCLUSTER_TEST_B = NA, GCLUSTER_TEST_C = "x,y")
+    expect_equal(.gcluster.env_flag(c("GCLUSTER_TEST_A", "GCLUSTER_TEST_B", "GCLUSTER_TEST_C")), "-v GCLUSTER_TEST_A,GCLUSTER_TEST_C")
+    expect_equal(.gcluster.env_flag("GCLUSTER_TEST_B"), "")
+    expect_false(any(grepl(" -V ", deparse(gcluster.run), fixed = TRUE)))
+})
