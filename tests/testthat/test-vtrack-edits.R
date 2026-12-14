@@ -298,6 +298,13 @@ test_that("a shuffle without a seed is drawn once, at gvtrack.create", {
     expect_warning(gvtrack.create("a", NULL, "kmer.count", kmer = "AC", edits = sh), "Virtual track a: .*seed")
     expect_warning(gvtrack.create("b", NULL, "kmer.count", kmer = "AC", edits = sh), "Virtual track b: .*seed")
     expect_false(gvtrack.info("a")$edits$seq == gvtrack.info("b")$edits$seq)
+    # a negative seed is no seed
+    neg <- transform(sh, seed = -1)
+    expect_warning(gvtrack.create("n1", NULL, "kmer.count", kmer = "AC", edits = neg), "Virtual track n1: .*seed")
+    expect_warning(gvtrack.create("n2", NULL, "kmer.count", kmer = "AC", edits = neg), "Virtual track n2: .*seed")
+    expect_false(gvtrack.info("n1")$edits$seq == gvtrack.info("n2")$edits$seq)
+    expect_warning(edits_kmer("n3", edits_table(1450, 1490, "shuffle", row = 1, k = 2, seed = -1)), "seed")
+    expect_gte(gvtrack.info("n3")$edits$seed, 0)
     expect_no_warning(edits_kmer("c", edits_table(8000, 8400, "shuffle", chrom = "chr1", k = 1, seed = EDITS_SEED)))
     expect_no_warning(edits_kmer("d", edits_table(1320, 1323, "seq", "ACG", chrom = "chr1")))
 })

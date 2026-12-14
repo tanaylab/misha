@@ -86,14 +86,15 @@
         if ("seed" %in% colnames(edits)) {
             seed <- edits$seed[shuffles]
             if (any(!is.na(seed) & !.gvtrack_edits_whole(seed)) || (is.logical(seed) && !all(is.na(seed)))) {
-                stop(sprintf("Virtual track %s: the 'seed' of a shuffle edit must be a whole number, or NA for none", name), call. = FALSE)
+                stop(sprintf("Virtual track %s: the 'seed' of a shuffle edit must be a whole number, or NA or a negative number for none", name), call. = FALSE)
             }
         }
     }
     edits
 }
 
-# The k of each shuffle edit (2 where the table gives none) and its seed (NA where it gives none)
+# The k of each shuffle edit (2 where the table gives none) and its seed (NA where it gives none:
+# a missing column, NA or a negative number)
 .gvtrack_edits_shuffle_k <- function(ed, at) {
     k <- if ("k" %in% colnames(ed)) as.numeric(ed$k[at]) else rep(NA_real_, length(at))
     k[is.na(k)] <- 2
@@ -101,7 +102,9 @@
 }
 
 .gvtrack_edits_shuffle_seed <- function(ed, at) {
-    if ("seed" %in% colnames(ed)) as.numeric(ed$seed[at]) else rep(NA_real_, length(at))
+    seed <- if ("seed" %in% colnames(ed)) as.numeric(ed$seed[at]) else rep(NA_real_, length(at))
+    seed[!is.na(seed) & seed < 0] <- NA_real_ # a negative seed is none
+    seed
 }
 
 # A seed as gseq.shuffle draws one: 52 random bits from R's generator

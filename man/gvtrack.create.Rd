@@ -386,7 +386,8 @@ edit:
   \item \code{"shuffle"}: the bases of the span are shuffled by
   \code{\link{gseq.shuffle}}, keeping the counts of the k-mers of length
   \code{k} (optional column, 2 when missing or \code{NA}), with the seed in
-  the optional \code{seed} column.
+  the optional \code{seed} column (\code{NA} or a negative number: no
+  seed).
 }
 Edits of one chromosome (or one row) must not overlap. An insertion at the
 start of another edit is allowed and comes first, and insertions at one
