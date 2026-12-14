@@ -284,6 +284,8 @@ gextract.windows <- function(intervals = NULL,
         if (!is.character(tracks) || !length(tracks) || anyNA(tracks)) {
             stop("tracks must be a character vector of track expressions", call. = FALSE)
         }
+        # the windows and their bins are made here, so they are not the rows that a 'row' table of edits numbers
+        .gvtrack_edits_refuse_rows(tracks)
         signal_width <- is_count(signal_width, "signal_width", 1)
         signal_len <- signal_width + 2 * jitter
         if (signal_len %% binsize != 0) {

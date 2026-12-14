@@ -593,8 +593,10 @@ gdb.subset <- function(path, tracks = NULL, intervals = NULL, chroms = NULL, lin
             for (x in cut) .gdb.subset_iattr(x$src, x$target)
         }
 
-        # nothing of this call's bookkeeping: the track list is read from the directories
+        # nothing of this call's bookkeeping: the track list is read from the directories, and the
+        # publication lock of its gintervals.save calls is not part of the database
         unlink(list.files(tmp, pattern = "^\\.db\\.cache", all.files = TRUE, recursive = TRUE, full.names = TRUE))
+        unlink(list.files(tmp, pattern = paste0("^", gsub(".", "\\.", .gdb.publish_lock_name, fixed = TRUE), "$"), all.files = TRUE, recursive = TRUE, full.names = TRUE))
         if (dir.exists(dest)) {
             unlink(dest, recursive = TRUE)
         }

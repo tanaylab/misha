@@ -64,6 +64,12 @@ class TrackExpressionVars {
 public:
 	void set_substitution(const SeqSubstitution &sub);
 
+	// Whether a sequence virtual track has edits by iterator row
+	bool has_row_edits() const { return m_has_row_edits; }
+	// The row (0-based) of the caller's intervals of the interval that set_vars() is given
+	// next: a sequence virtual track with edits by iterator row reads that row's edits.
+	void set_edit_row(int64_t row) { m_edit_row = row; }
+
     struct Binned_pv {
    		vector<double> bins;
         BinFinder  binfinder;
@@ -194,6 +200,10 @@ public:
         Iterator_modifier1D *seq_imdf1d{NULL};
         // Filter for masking genomic regions (applied after iterator modifiers)
         std::shared_ptr<Genome1DFilter> filter;
+        // The fetcher a sequence-based virtual track reads through: the shared one, or its
+        // own when it has edits (has_edits)
+        GenomeSeqFetch *seqfetch{NULL};
+        bool has_edits{false};
     };
 
     typedef vector<Track_var> Track_vars;
@@ -262,12 +272,36 @@ public:
 
     typedef vector<Value_var> Value_vars;
 
+    // A virtual track whose source is an R function of the iterator intervals: its values are
+    // computed a buffer at a time (set_function_vars), not per interval.
+    struct Function_var {
+        string                     var_name;
+        SEXP                       rvar{R_NilValue};
+        double                    *var{NULL};
+        int64_t                    sshift{0};
+        int64_t                    eshift{0};
+        std::shared_ptr<Genome1DFilter> filter;
+        // this query's literal edits of a table by iterator row (R_NilValue: another table or none)
+        SEXP                       row_edits{R_NilValue};
+    };
+
+    typedef vector<Function_var> Function_vars;
+
 	TrackExpressionVars(rdb::IntervUtils &iu);
 	~TrackExpressionVars();
 
 	unsigned get_num_track_vars() const { return m_track_vars.size(); }
 	unsigned get_num_interv_vars() const { return m_interv_vars.size(); }
 	unsigned get_num_value_vars() const { return m_value_vars.size(); }
+	bool has_function_vars() const { return !m_function_vars.empty(); }
+	const Function_vars &function_vars() const { return m_function_vars; }
+
+	// Sets slots 0, ..., num_intervals - 1 of every function variable: the function is called once
+	// on the intervals, shifted and cut to their chromosome (an interval left empty gets NaN and
+	// is not passed). scope_intervals holds the scope interval of each slot and scope_idx its
+	// index. subs, if not NULL, holds one substitution per scope interval (gextract.variants).
+	void set_function_vars(const GInterval *intervals, unsigned num_intervals, const GInterval *scope_intervals,
+						   const int64_t *scope_idx, const vector<SeqSubstitution> *subs);
 
 	const string &get_track_name(unsigned ivar) const { return m_track_vars[ivar].track_n_imdf->name; }
 	GenomeTrack::Type get_track_type(unsigned ivar) const { return m_track_vars[ivar].track_n_imdf->type; }
@@ -332,6 +366,7 @@ private:
 	Track_vars              m_track_vars;
 	Interv_vars             m_interv_vars;
 	Value_vars              m_value_vars;
+	Function_vars           m_function_vars;
 	Track_n_imdfs           m_track_n_imdfs;
 	Iterator_modifiers1D    m_imdfs1d;
 	Iterator_modifiers2D    m_imdfs2d;
@@ -388,6 +423,14 @@ private:
 	// Shared sequence fetcher for all sequence-based vtracks to enable caching
 	GenomeSeqFetch          m_shared_seqfetch;
 	SeqSubstitution         m_substitution;
+	// The fetchers of the sequence virtual tracks that have edits, one each
+	std::vector<std::unique_ptr<GenomeSeqFetch>> m_edit_seqfetches;
+	// The literal edits by iterator row of this query, by the R table they were read from
+	std::unordered_map<SEXP, std::shared_ptr<const SeqRowEdits>> m_row_edit_tables;
+	bool                    m_has_row_edits{false};
+	int64_t                 m_edit_row{-1};
+	// A virtual track with edits by iterator row that the query left without literal edits
+	string                  m_unresolved_row_edits;
 
 	// Processors for different variable types (using pointers to avoid circular dependency)
 	std::unique_ptr<TrackVarProcessor>       m_track_processor;
@@ -411,6 +454,8 @@ private:
 										  const vector<unsigned> &slice, GenomeTrackArrays::SliceFunctions slice_func, double slice_percentile,
 										  const Iterator_modifier1D &imdf1d, const Iterator_modifier2D &imdf2d);
 	Track_var           &add_track_var(const string &track);
+	SEXP                 vtrack_row_edits(const string &vtrack);
+	GenomeSeqFetch      *vtrack_seqfetch(Track_var &var, SEXP rvtrack, const string &vtrack);
 	void                 add_vtrack_var(const string &track, SEXP rvtrack);
 	Track_var           &add_vtrack_var_src_track(SEXP rvtrack, const string &vtrack, const string &track);
 	Interv_var          &add_vtrack_var_src_interv(SEXP rvtrack, const string &vtrack, GIntervals &intervs1d, GIntervals2D &intervs2d);

@@ -360,6 +360,11 @@ bool TrackExprScanner::eval_next()
 				m_1d.expr_itr_intervals_starts[i] = -1.;
 				m_1d.expr_itr_intervals_ends[i] = -1.;
 			}
+
+			// Function sources are evaluated on the whole buffer at once
+			if (m_expr_vars.has_function_vars())
+				m_expr_vars.set_function_vars(&m_1d.expr_itr_intervals[0], m_eval_buf_size, &m_1d.expr_itr_scope_intervals[0],
+											  &m_expr_itr_scope_idx[0], m_row_subs);
 		}
 		else {
 			for (m_eval_buf_size = 0; m_eval_buf_size < m_eval_buf_limit; ++m_eval_buf_size) {
@@ -455,6 +460,9 @@ void TrackExprScanner::fill_slot1d(unsigned idx, bool set_vars)
 	if (set_vars) {
 		if (m_row_subs)
 			m_expr_vars.set_substitution((*m_row_subs)[((TrackExpression1DIterator *)m_expr_itr)->get_cur_scope_idx()]);
+		// Edits by iterator row: the row is that of the caller's intervals, as intervalID reports it
+		if (m_expr_vars.has_row_edits())
+			m_expr_vars.set_edit_row((int64_t)m_iu.get_orig_interv_idx(m_1d.expr_itr_scope_intervals[idx]));
 		m_expr_vars.set_vars(interval, idx);
 	}
 	m_expr_itr->next();

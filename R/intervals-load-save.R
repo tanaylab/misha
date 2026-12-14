@@ -310,7 +310,8 @@
         stop(sprintf("File %s already exists", path), call. = FALSE)
     }
 
-    if (!is.na(match(intervals.set, get("GTRACKS", envir = .misha)))) {
+    # on disk too: a track that another process created is not listed in this session
+    if (!is.na(match(intervals.set, get("GTRACKS", envir = .misha))) || file.exists(sub("\\.interv$", ".track", fullpath))) {
         stop(sprintf("Track %s already exists", intervals.set), call. = FALSE)
     }
 

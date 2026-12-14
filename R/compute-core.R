@@ -187,6 +187,12 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
         fullpath <- .gintervals.check_new_set(intervals.set.out)
     }
 
+    # Virtual tracks whose edits address rows of the iterator: their literal edits for this query
+    row_edits_end <- .gvtrack_edits_set_rows(tracks, intervals, .iterator)
+    if (!is.null(row_edits_end)) {
+        on.exit(row_edits_end(), add = TRUE)
+    }
+
     # intervals can be NULL if gextract is piped with gscreen and the latter returns NULL
     success <- FALSE
     res <- NULL
@@ -356,6 +362,8 @@ gextract.matrix <- function(..., intervals = NULL, iterator = 1, colnames = NULL
     } else if (length(colnames) != length(exprs)) {
         stop("Number of column names must match the number of track expressions", call. = FALSE)
     }
+    # the bins are made here, so they are not the rows that a 'row' table of edits numbers
+    .gvtrack_edits_refuse_rows(exprs)
 
     if (is.character(intervals) && length(intervals) == 1) {
         intervals <- gintervals.load(intervals)

@@ -10,11 +10,11 @@ track_values <- function(track, chrom, binsize) {
 }
 
 # Hidden files and directories left in the tracks directory (staging, asides), apart from those being
-# removed in the background (.gdb.trash)
+# removed in the background (.gdb.trash) and the publication lock file
 hidden_files <- function(db) {
     files <- list.files(file.path(db, "tracks"), all.files = TRUE, recursive = TRUE, include.dirs = TRUE, no.. = TRUE)
     files <- basename(files)
-    files[startsWith(files, ".") & files != ".attributes" & !startsWith(files, ".trash.")]
+    files[startsWith(files, ".") & !files %in% c(".attributes", ".pymisha-publish.lock") & !startsWith(files, ".trash.")]
 }
 
 # x rounded to 32-bit floats, as a track stores it
@@ -363,12 +363,17 @@ test_that("a failed overwrite closed from another directory puts the old tracks 
     w <- gtrack.writer(c("o1", "o2"), binsize = 10, description = "new", overwrite = TRUE)
     w$write("chr1", starts, starts + 10, matrix(2, 100, 2))
     gdir.cd("..")
-    set_attrs <- misha:::.gtrack_set_created_attrs
-    local_mocked_bindings(.gtrack_set_created_attrs = function(track, ...) {
-        if (track == "o2") stop("attributes failed")
-        set_attrs(track, ...)
+    add_track <- misha:::.gdb.add_track
+    failed <- FALSE
+    # fails after both tracks were renamed into place
+    local_mocked_bindings(.gdb.add_track = function(track, ...) {
+        if (track == "o2" && !failed) {
+            failed <<- TRUE
+            stop("listing failed")
+        }
+        add_track(track, ...)
     })
-    expect_error(w$close(), "attributes failed")
+    expect_error(w$close(), "listing failed")
     expect_equal(gdir.cwd(), file.path(db, "tracks"))
     for (track in c("subdir.o1", "subdir.o2")) {
         expect_true(gtrack.exists(track))

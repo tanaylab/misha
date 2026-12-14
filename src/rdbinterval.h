@@ -250,6 +250,13 @@ public:
 
 	SEXP get_env() const { return m_envir; }
 
+	// The literal edits by iterator row that gextract() left for this call in GVTRACK_ROW_EDITS, by
+	// virtual track name (R/vtrack-edits.R), or R_NilValue. They belong to this call: the first
+	// request takes them and hides the variable, so that a query started from R code that the scan
+	// runs (a track expression, a function source) does not find them, and ~IntervUtils puts the
+	// variable back for a call that takes this one's place (rdb::SingleShard).
+	SEXP row_edits();
+
 	// Get all the intervals that cover the whole genome
 	void get_all_genome_intervs(GIntervals &intervals) const;
 
@@ -503,6 +510,7 @@ private:
 	const GenomeChromKey         &m_chrom_key;
 	SEXP                          m_envir;
 	SEXP                          m_allgenome;
+	SEXP                          m_row_edits{NULL};   // NULL until row_edits() is asked
 	int                           m_num_planned_kids;
 	vector<GIntervalsFetcher1D *> m_kids_intervals1d;
 	vector<GIntervalsFetcher2D *> m_kids_intervals2d;

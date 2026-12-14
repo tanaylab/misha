@@ -61,6 +61,8 @@ For 2D: window args become `sshift1=, eshift1=, sshift2=, eshift2=`. To bind a 1
 
 Re-creating a vtrack name silently overwrites - no `gvtrack.rm` needed first.
 
+`src` may also be an R function of the iterator intervals, for a value misha does not compute itself (a model prediction, say): `gvtrack.create("pred", function(intervals) ...)` gets a data frame `chrom`, `start`, `end` (after `sshift` / `eshift`) and returns one number per row. It works wherever a track expression does and needs an explicit iterator. The function is called on one buffer of rows at a time, in the forked processes when the query multitasks, so a row's value must not depend on the other rows and `<<-` does not reach the session.
+
 Inside a function or a package, wrap the vtracks you make in `gwith.vtracks({ ... })`: it returns the value of the code, then removes the vtracks it created and restores those it changed or removed, also when the code fails, so the caller's session keeps its own vtracks of the same names.
 
 ### 1.5 Iterators

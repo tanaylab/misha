@@ -137,6 +137,7 @@ extern "C" {
     extern SEXP C_gseq_potts(SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_gvariants_reach(SEXP, SEXP);
     extern SEXP C_gextract_variants(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP C_gseq_edited(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_potts_score_codes_cmp(SEXP, SEXP);
     extern SEXP C_split_by_range_shares(SEXP, SEXP, SEXP);
     extern SEXP C_gseq_kmer(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -161,6 +162,9 @@ extern "C" {
     extern SEXP C_take_write_error(SEXP);
     extern SEXP C_gfile_ids(SEXP);
     extern SEXP C_gfile_nlinks(SEXP);
+    extern SEXP C_gexpr_vtracks(SEXP, SEXP);
+    extern SEXP C_gpublish_trylock(SEXP, SEXP);
+    extern SEXP C_gpublish_unlock(SEXP, SEXP);
     extern SEXP C_save_rng_state();
 }
 
@@ -294,6 +298,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_gseq_potts", (DL_FUNC)&C_gseq_potts, 4},
     {"C_gvariants_reach", (DL_FUNC)&C_gvariants_reach, 2},
     {"C_gextract_variants", (DL_FUNC)&C_gextract_variants, 7},
+    {"C_gseq_edited", (DL_FUNC)&C_gseq_edited, 9},
     {"C_potts_score_codes_cmp", (DL_FUNC)&C_potts_score_codes_cmp, 2},
     {"C_split_by_range_shares", (DL_FUNC)&C_split_by_range_shares, 3},
     {"C_gseq_kmer", (DL_FUNC)&C_gseq_kmer, 9},
@@ -316,6 +321,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_test_address_space_limit", (DL_FUNC)&C_test_address_space_limit, 1},
     {"C_take_write_error", (DL_FUNC)&C_take_write_error, 1},
     {"C_gfile_ids", (DL_FUNC)&C_gfile_ids, 1},
+    {"C_gexpr_vtracks", (DL_FUNC)&C_gexpr_vtracks, 2},
+    {"C_gpublish_trylock", (DL_FUNC)&C_gpublish_trylock, 2},
+    {"C_gpublish_unlock", (DL_FUNC)&C_gpublish_unlock, 2},
     {"C_gfile_nlinks", (DL_FUNC)&C_gfile_nlinks, 1},
     {"C_save_rng_state", (DL_FUNC)&C_save_rng_state, 0},
     {NULL, NULL, 0}

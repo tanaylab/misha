@@ -69,6 +69,25 @@
 #' name until the new one is in place; if the process is killed at that moment,
 #' the next writer of that track puts the old one back.
 #'
+#' The writer checks its track names and renames its tracks into place under a
+#' lock on the tracks directory (a hidden file, \code{.pymisha-publish.lock},
+#' that PyMisha locks too), which \code{\link{gintervals.save}} takes as well:
+#' a writer or a save of another process waits for it, up to 60 seconds, and
+#' then finds the names this one published taken. The lock is held for the
+#' checks and the renames only; the tracks are completed (chromosomes that were
+#' not written, attributes, the indexed format) before it is taken. A
+#' \code{close} that does not get the lock, because another process holds it
+#' for longer or because it was called by code that runs inside another
+#' publication of this process, fails and leaves the writer open: call
+#' \code{close} again, or \code{abort}. A writer that fails while publishing
+#' removes only the tracks it renamed into place and puts the old ones back; an
+#' old track that cannot be put back stays under its hidden name, which the
+#' error gives.
+#'
+#' The lock is taken with \code{flock}. On a file system mounted with locks
+#' local to each host (NFS with \code{local_lock=flock} or \code{nolock})
+#' processes on different hosts do not exclude each other.
+#'
 #' On an indexed database the tracks are written in the indexed format.
 #'
 #' @param tracks names of the tracks to create
@@ -139,28 +158,18 @@ gtrack.writer <- function(tracks = NULL, binsize = NULL, description = "", overw
     }
     .gtrack.writer.check_attrs(attrs)
 
-    # Old tracks that a writer killed during its swap left under their hidden names: put back if the track
-    # is missing, removed when this writer closes otherwise
-    stale <- character(0)
-    for (track in tracks) {
-        final <- .gtrack.writer.target(track)
-        for (aside in .gtrack.writer.asides(final)) {
-            if (.gtrack.writer.exists(final)) {
-                stale <- c(stale, aside)
-            } else if (file.rename(aside, final)) {
-                .gdb.invalidate_dir_cache(final)
-                .gdb.add_track(track)
-            }
-        }
-    }
-
     # A track of the working database is replaced; a track of another database (a dataset) is shadowed by
-    # the new one, as the other creating functions do
+    # the new one, as the other creating functions do. The names are checked under the publication lock,
+    # so that no other writer is between moving a track aside and renaming its new one in.
     finals <- vapply(tracks, .gtrack.writer.target, character(1), USE.NAMES = FALSE)
-    replaced <- overwrite & vapply(finals, .gtrack.writer.exists, logical(1), USE.NAMES = FALSE)
-    for (i in which(!replaced)) {
-        .gtrack.writer.target(tracks[i], confirm = TRUE)
-    }
+    replaced <- .gdb.with_publish_lock(finals, {
+        .gtrack.writer.recover(tracks, finals)
+        replaced <- overwrite & vapply(finals, .gtrack.writer.exists, logical(1), USE.NAMES = FALSE)
+        for (i in which(!replaced)) {
+            .gtrack.writer.target(tracks[i], confirm = TRUE)
+        }
+        replaced
+    })
 
     staging <- character(0)
     tryCatch(
@@ -193,7 +202,6 @@ gtrack.writer <- function(tracks = NULL, binsize = NULL, description = "", overw
     state$finals <- finals
     state$staging <- staging
     state$replaced <- replaced
-    state$stale <- stale
     state$binsize <- binsize
     state$description <- description
     state$attrs <- attrs
@@ -232,16 +240,46 @@ print.gtrack.writer <- function(x, ...) {
     invisible(x)
 }
 
+# Old tracks that a writer killed during its swap left under their hidden names: put back if the track
+# is missing. Returns the others, which the writer removes when it closes. An old track whose name an
+# interval set took meanwhile is neither: it stays under its hidden name. Called under the publication
+# lock, when no other writer is in the middle of a swap; gintervals.save calls it too, before it accepts
+# a name, so that a set is not saved under the name of a track that is about to be put back.
+.gtrack.writer.recover <- function(tracks, finals) {
+    stale <- character(0)
+    for (i in seq_along(tracks)) {
+        for (aside in .gtrack.writer.asides(finals[i])) {
+            if (.gtrack.writer.exists(finals[i])) {
+                stale <- c(stale, aside)
+            } else if (!file.exists(sub("\\.track$", ".interv", finals[i])) && .gtrack.writer.rename(aside, finals[i])) {
+                .gdb.invalidate_dir_cache(finals[i])
+                .gdb.add_track(tracks[i])
+            }
+        }
+    }
+    stale
+}
+
 # The hidden names that a writer gives the old copy of a track it replaces
 .gtrack.writer.aside <- function(final) {
     file.path(dirname(final), sprintf(".%s.replaced.%d", basename(final), Sys.getpid()))
 }
 
+# The old copies left at a track's path, PyMisha's (pid and a random suffix) included
 .gtrack.writer.asides <- function(final) {
     prefix <- sprintf(".%s.replaced.", basename(final))
     files <- list.files(dirname(final), all.files = TRUE, no.. = TRUE)
-    files <- files[startsWith(files, prefix) & grepl("^[0-9]+$", substring(files, nchar(prefix) + 1))]
+    files <- files[startsWith(files, prefix) & grepl("^[0-9]+(\\.[0-9a-f]+)?$", substring(files, nchar(prefix) + 1))]
     file.path(dirname(final), files)
+}
+
+# Removes an old copy of a track: a track that is a link is replaced as the link itself
+.gtrack.writer.remove <- function(path) {
+    if (.gtrack.writer.is_link(path)) {
+        unlink(path)
+    } else {
+        .gdb.trash(path)
+    }
 }
 
 # Whether a path exists, a symbolic link to nothing included
@@ -426,6 +464,185 @@ print.gtrack.writer <- function(x, ...) {
     invisible(TRUE)
 }
 
+# What close() does before it takes the publication lock, in the staging directories only: fills the
+# chromosomes that were not written, packs the tracks of an indexed database, writes the attributes
+# and syncs. A close() that is called again after it failed to get the lock does the first two once.
+.gtrack.writer.stage <- function(state, track_attrs) {
+    staging <- state$staging
+    if (!isTRUE(state$staged)) {
+        unwritten <- setdiff(names(state$chrom_sizes), state$written)
+        if (length(unwritten)) {
+            .gcall(
+                "gtrack_create_dense_chroms", staging, data.frame(chrom = character(0), start = numeric(0), end = numeric(0)),
+                matrix(numeric(0), 0, length(staging)), unwritten, state$binsize, NaN, "weighted.mean", .misha_env()
+            )
+            state$written <- c(state$written, unwritten)
+        }
+        if (.gdb.is_indexed()) {
+            chroms <- as.character(get("ALLGENOME", envir = .misha)[[1]]$chrom)
+            for (stage_dir in staging) {
+                other <- setdiff(list.files(stage_dir, all.files = TRUE, no.. = TRUE), c(chroms, ".attributes"))
+                if (length(other)) {
+                    stop(sprintf("File %s of %s is not named by a chromosome", other[1], stage_dir), call. = FALSE)
+                }
+                .gtrack.pack_per_chrom_to_indexed(stage_dir, chroms, "dense")
+            }
+        }
+        state$staged <- TRUE
+    }
+    for (i in seq_along(staging)) {
+        .gtrack.writer.stage_attrs(
+            staging[i], state$tracks[i], state$description,
+            sprintf("gtrack.writer(\"%s\", binsize = %s)", state$tracks[i], format(state$binsize, scientific = FALSE)),
+            track_attrs[[i]]
+        )
+        .gdb.fsync(staging[i], recursive = TRUE)
+    }
+    invisible()
+}
+
+# Writes the attributes file of a track that is still in its staging directory: the attributes that
+# .gtrack_set_created_attrs gives a created track, in the file format of GenomeTrack::save_attrs
+# (name and value, each ended by a zero byte, by name). A read-only attribute is refused as there.
+.gtrack.writer.stage_attrs <- function(stage_dir, track, description, created_by, attrs) {
+    values <- list(
+        created.by = created_by, created.date = date(), created.user = Sys.getenv("USER"),
+        description = description
+    )
+    readonly <- gdb.get_readonly_attrs()
+    for (name in names(attrs)) {
+        value <- as.character(attrs[[name]])
+        if (name %in% readonly && !identical(value, as.character(values[[name]] %||% ""))) {
+            stop(sprintf("Attempt to change read-only attribute %s for track %s", name, track), call. = FALSE)
+        }
+        values[[name]] <- value
+    }
+    values <- vapply(values, function(v) as.character(v)[1], character(1))
+    values <- values[!is.na(values) & nzchar(values)]
+    values <- values[order(names(values), method = "radix")]
+    path <- file.path(stage_dir, ".attributes")
+    unlink(path)
+    if (length(values)) {
+        con <- .gwith_umask(file(path, "wb"))
+        on.exit(close(con))
+        writeBin(as.vector(rbind(names(values), unname(values))), con, useBytes = TRUE)
+    }
+    invisible()
+}
+
+.gtrack.writer.rename <- function(from, to) {
+    suppressWarnings(file.rename(from, to))
+}
+
+# Publishes the staged tracks; called under the publication lock, which is held from the checks of
+# the names to the end of a rollback: no other writer publishes one of these names between the check
+# and the rename, or removes a track this one put back. An error after the first rename takes back
+# what was published and puts the old copies back.
+.gtrack.writer.publish <- function(state, asides) {
+    tracks <- state$tracks
+    finals <- state$finals
+    staging <- state$staging
+    stale <- .gtrack.writer.recover(tracks, finals)
+    moved <- rep(FALSE, length(tracks))
+    published <- rep(FALSE, length(tracks))
+    ids <- rep(NA_character_, length(tracks))
+    done <- FALSE
+    failure <- NULL
+    kept <- character(0)
+    tryCatch(
+        {
+            # a track or an interval set created meanwhile, by another writer or session, is not replaced
+            for (i in seq_along(tracks)) {
+                if (file.exists(sub("\\.track$", ".interv", finals[i]))) {
+                    stop(sprintf("Interval %s already exists", tracks[i]), call. = FALSE)
+                }
+                if (!state$replaced[i] && .gtrack.writer.exists(finals[i])) {
+                    stop(sprintf("Track %s already exists", tracks[i]), call. = FALSE)
+                }
+            }
+            for (i in which(!state$replaced)) {
+                .gconfirmtrackcreate(tracks[i])
+            }
+            for (i in seq_along(tracks)) {
+                if (.gtrack.writer.exists(finals[i])) {
+                    if (!state$replaced[i]) {
+                        stop(sprintf("Refusing to overwrite existing %s", finals[i]), call. = FALSE)
+                    }
+                    if (!.gtrack.writer.rename(finals[i], asides[i])) {
+                        stop(sprintf("Failed to rename %s -> %s", finals[i], asides[i]), call. = FALSE)
+                    }
+                    moved[i] <- TRUE
+                }
+                ids[i] <- .Call("C_gfile_ids", staging[i], PACKAGE = "misha")
+                if (!.gtrack.writer.rename(staging[i], finals[i])) {
+                    stop(sprintf("Failed to rename %s -> %s", staging[i], finals[i]), call. = FALSE)
+                }
+                published[i] <- TRUE
+                .gdb.fsync(dirname(finals[i]))
+                .gdb.invalidate_dir_cache(finals[i])
+            }
+            for (i in seq_along(tracks)) {
+                .gdb.add_track(tracks[i])
+            }
+            done <- TRUE
+        },
+        error = function(e) {
+            failure <<- e
+        },
+        finally = {
+            if (!done) {
+                kept <- .gtrack.writer.rollback(tracks, finals, asides, moved, published, ids)
+                if (length(kept) && is.null(failure)) {
+                    warning(.gtrack.writer.kept_message(kept), call. = FALSE)
+                }
+            }
+        }
+    )
+    if (!is.null(failure)) {
+        msg <- conditionMessage(failure)
+        if (length(kept)) {
+            msg <- paste0(msg, "\n", .gtrack.writer.kept_message(kept))
+        }
+        stop(msg, call. = FALSE)
+    }
+    for (old in c(asides[vapply(asides, .gtrack.writer.exists, logical(1))], stale)) {
+        .gtrack.writer.remove(old)
+    }
+    invisible()
+}
+
+# Takes back a publication that failed. Only the tracks this writer renamed in are removed (the
+# directory it renamed, not another one published at that name since), and the old copies are put
+# back. An old copy that cannot be put back, because the rename fails or the name is taken, stays
+# under its hidden name; returns those, named by their tracks.
+.gtrack.writer.rollback <- function(tracks, finals, asides, moved, published, ids) {
+    kept <- character(0)
+    for (i in which(published | moved)) {
+        if (published[i] && identical(.Call("C_gfile_ids", finals[i], PACKAGE = "misha"), ids[i])) {
+            .gdb.trash(finals[i])
+        }
+        if (moved[i] && .gtrack.writer.exists(asides[i])) {
+            if (.gtrack.writer.exists(finals[i]) || !.gtrack.writer.rename(asides[i], finals[i])) {
+                kept[tracks[i]] <- asides[i]
+            }
+        }
+        .gdb.invalidate_dir_cache(finals[i])
+        if (!.gtrack.writer.exists(finals[i])) {
+            try(.gdb.rm_track(tracks[i]), silent = TRUE)
+        } else {
+            try(.gdb.add_track(tracks[i]), silent = TRUE)
+        }
+    }
+    kept
+}
+
+.gtrack.writer.kept_message <- function(kept) {
+    paste(sprintf(
+        "The previous copy of track %s could not be put back: it is kept at %s (rename it to %s to restore it)",
+        names(kept), kept, sub("^\\.(.*)\\.replaced\\.[0-9a-f.]+$", "\\1", basename(kept))
+    ), collapse = "\n")
+}
+
 .gtrack.writer.close <- function(state, attrs = NULL) {
     .gtrack.writer.check_pid(state)
     if (state$closed) {
@@ -440,96 +657,43 @@ print.gtrack.writer <- function(x, ...) {
     }
     tracks <- state$tracks
     finals <- state$finals
-    staging <- state$staging
     asides <- vapply(finals, .gtrack.writer.aside, character(1), USE.NAMES = FALSE)
     track_attrs <- lapply(tracks, function(track) .gtrack.writer.track_attrs(all_attrs, track))
 
-    # The track names are relative to the directory the writer was created in: the tracks are created,
-    # listed and given their attributes there, and the user's directory is restored afterwards
+    # The track names are relative to the directory the writer was created in: the tracks are created
+    # and listed there, and the user's directory is restored afterwards
     user_gwd <- get("GWD", envir = .misha)
     if (!identical(user_gwd, state$gwd)) {
         on.exit(.gdir.cd(user_gwd, FALSE), add = TRUE)
         .gdir.cd(state$gwd, FALSE)
     }
 
-    state$closed <- TRUE
-    swapped <- rep(FALSE, length(tracks))
-    added <- rep(FALSE, length(tracks))
+    # The writer is closed once it published, or failed in a way that leaves nothing to publish. While
+    # it waits for the lock nothing was changed: a close() that does not get it (another process holds
+    # it for too long, an interrupt, a close() from inside another publication) leaves the writer open,
+    # to be closed again or aborted.
+    step <- "stage"
     success <- FALSE
     tryCatch(
         {
-            # a track created meanwhile, by another writer or session, is not replaced
-            for (i in which(!state$replaced)) {
-                .gconfirmtrackcreate(tracks[i])
-            }
-            unwritten <- setdiff(names(state$chrom_sizes), state$written)
-            if (length(unwritten)) {
-                .gcall(
-                    "gtrack_create_dense_chroms", staging, data.frame(chrom = character(0), start = numeric(0), end = numeric(0)),
-                    matrix(numeric(0), 0, length(tracks)), unwritten, state$binsize, NaN, "weighted.mean", .misha_env()
-                )
-            }
-            for (i in seq_along(tracks)) {
-                .gdb.fsync(staging[i], recursive = TRUE)
-            }
-            for (i in seq_along(tracks)) {
-                if (.gtrack.writer.exists(finals[i])) {
-                    if (!state$replaced[i]) {
-                        stop(sprintf("Refusing to overwrite existing %s", finals[i]), call. = FALSE)
-                    }
-                    if (!file.rename(finals[i], asides[i])) {
-                        stop(sprintf("Failed to rename %s -> %s", finals[i], asides[i]), call. = FALSE)
-                    }
-                }
-                swapped[i] <- TRUE
-                if (!file.rename(staging[i], finals[i])) {
-                    stop(sprintf("Failed to rename %s -> %s", staging[i], finals[i]), call. = FALSE)
-                }
-                .gdb.fsync(dirname(finals[i]))
-                .gdb.invalidate_dir_cache(finals[i])
-            }
-            for (i in seq_along(tracks)) {
-                .gdb.add_track(tracks[i])
-                added[i] <- TRUE
-                .gtrack_set_created_attrs(
-                    tracks[i], state$description,
-                    sprintf("gtrack.writer(\"%s\", binsize = %s)", tracks[i], format(state$binsize, scientific = FALSE)),
-                    track_attrs[[i]]
-                )
-                if (.gdb.is_indexed()) {
-                    gtrack.convert_to_indexed(tracks[i])
-                }
-            }
+            .gtrack.writer.stage(state, track_attrs)
+            step <- "lock"
+            .gdb.with_publish_lock(finals, {
+                step <- "publish"
+                .gtrack.writer.publish(state, asides)
+            })
             success <- TRUE
         },
         finally = {
-            if (!success) {
-                for (stage_dir in staging[dir.exists(staging)]) {
+            if (success || step != "lock") {
+                state$closed <- TRUE
+            }
+            if (!success && step != "lock") {
+                for (stage_dir in state$staging[dir.exists(state$staging)]) {
                     .gdb.trash(stage_dir)
-                }
-                for (i in which(swapped)) {
-                    if (file.exists(finals[i])) {
-                        .gdb.trash(finals[i])
-                    }
-                    if (file.exists(asides[i])) {
-                        file.rename(asides[i], finals[i])
-                    }
-                    .gdb.invalidate_dir_cache(finals[i])
-                    if (!file.exists(finals[i])) {
-                        try(.gdb.rm_track(tracks[i]), silent = TRUE)
-                    } else {
-                        try(.gdb.add_track(tracks[i]), silent = TRUE)
-                    }
                 }
             }
         }
     )
-    for (old in c(asides[vapply(asides, .gtrack.writer.exists, logical(1))], state$stale)) {
-        if (.gtrack.writer.is_link(old)) {
-            unlink(old)
-        } else {
-            .gdb.trash(old)
-        }
-    }
     invisible(tracks)
 }

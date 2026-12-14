@@ -1066,6 +1066,57 @@
 #'
 #' K-mer parameters can be supplied as a list or via named arguments (see examples), but not both in the same call.
 #'
+#' \strong{Function sources}
+#'
+#' \code{src} may be a function of the iterator intervals:
+#' \code{gvtrack.create("x", function(intervals) ...)}. The function gets a
+#' data frame with the columns \code{chrom}, \code{start} and \code{end}, the
+#' iterator intervals after \code{sshift} and \code{eshift} cut to their
+#' chromosome, and returns one number per row, in row order: a numeric vector
+#' or a one-column data frame or matrix. The values are kept as single
+#' precision floats, as the values of a data frame source are. An interval that
+#' the shifts leave empty is not passed and gets \code{NaN}. A wrong number of
+#' values, or values that are not numbers, is an error that names the virtual
+#' track. \code{func} must be omitted or \code{"avg"}, and \code{params} and
+#' \code{dim} are not accepted. With a filter (\code{\link{gvtrack.filter}})
+#' an interval that the filter covers whole gets \code{NaN}.
+#'
+#' The function is called once per evaluation buffer (the \code{gbuf.size}
+#' option, 1000 intervals by default), so several times per query, each time
+#' on a subset of the rows: the value of an interval must not depend on the
+#' other rows. With multitasking the calls run in the forked processes, so
+#' what the function assigns outside itself (\code{<<-}) does not reach the
+#' session. The function may call misha itself, and may handle the errors of
+#' those calls (\code{tryCatch}), in a forked process as in the session. A function source needs a 1D iterator, given explicitly unless the
+#' expression has a track that sets it. It works wherever a track expression
+#' does (\code{gextract}, \code{gscreen}, \code{gsummary}, \code{gquantiles},
+#' \code{gdist}, \code{gtrack.create}, \code{gtrack.smooth}, ...). In
+#' \code{\link{gextract.variants}} the function must have a parameter named
+#' \code{variants} with a default (see there).
+#'
+#' \strong{Function sources with edits}
+#'
+#' A function source takes \code{edits} too (see the section 'Edits' for the
+#' table), but applies them itself: misha cannot know what a function reads.
+#' The function must have a parameter named \code{edits} with a default and
+#' is called as \code{f(intervals, edits = df)}. \code{df} holds, for each of
+#' the intervals of that call, the edits whose span (an insertion: its
+#' position) meets or touches it, and for an interval that meets a deletion
+#' also the edits within reach of the bases removed (a deletion brings bases
+#' from past the interval's far end into it), as bases: the columns
+#' \code{row} (the 1-based position of the interval in \code{intervals}),
+#' \code{chrom}, \code{start}, \code{end}, \code{op} (\code{"seq"}) and
+#' \code{seq} (\code{seq} in place of \code{[start, end)}; an insertion has
+#' \code{start == end} and a deletion an empty \code{seq}). An edit that
+#' meets several intervals is there once for each. Transplants, reverse
+#' complements and shuffles arrive as the bases they write. \code{anchor} is
+#' passed as \code{anchor =} only to a function that has a parameter of that
+#' name; with \code{anchor = NULL} every edit is converted to one that keeps
+#' the length. Without \code{edits} the function is called as
+#' \code{f(intervals)}. With a row table each interval of a call gets the
+#' edits of its iterator row that meet or touch it (\code{row} in \code{df}
+#' is still the position in that call).
+#'
 #' Modify iterator behavior with 'gvtrack.iterator' or 'gvtrack.iterator.2d'.
 #'
 #' @param vtrack virtual track name
@@ -1073,6 +1124,8 @@
 #' tracks, provide a data frame with columns \code{chrom}, \code{start}, \code{end},
 #' and one numeric value column. The data frame functions as an in-memory sparse
 #' track and supports all track-based summarizer functions. Intervals must not overlap.
+#' A function of the iterator intervals that returns one number per row is
+#' also a source (see "Function sources").
 #' @param func function name (see above). \code{"mean"} is accepted for
 #' \code{"avg"} and \code{"std"} for \code{"stddev"}; the virtual track
 #' stores the canonical name.
@@ -1088,8 +1141,125 @@
 #' takes no additional named parameters, raises an error naming the offending
 #' argument and the accepted ones. \code{masked.count} / \code{masked.frac}
 #' are the exception: they warn and ignore the extra arguments.
+#' @param edits edits of the genome, applied to the sequence the virtual track
+#' reads: a data frame with one edit per row, as the \code{\link{gseq.edit}}
+#' functions make, or \code{NULL}. For a sequence virtual track (\code{src =
+#' NULL} with a pwm, edit distance, kmer, masked or potts function) and for a
+#' function source that has an \code{edits} parameter. With a \code{chrom}
+#' column the table edits the genome; with a \code{row} column and no
+#' \code{chrom} each edit belongs to one row of the iterator of the query.
+#' See the section 'Edits' below.
+#' @param anchor only with \code{edits}. For edits that change the length
+#' (insertions, deletions, transplants of another length): the position of
+#' each piece of sequence the virtual track reads that stays in place,
+#' \code{"center"} (default), \code{"left"} or \code{"right"}. \code{NULL}
+#' makes every edit keep the length instead. See the section 'Edits' below.
+#' \code{edits} and \code{anchor} follow \code{...}, so they are matched by
+#' their full names only.
 #' @inheritParams gvtrack.iterator
 #' @inheritParams gvtrack.filter
+#'
+#' @section Edits:
+#' With \code{edits}, the virtual track reads the genome with the edits
+#' applied, so one \code{gextract} puts a value next to the same value on an
+#' edited genome. The \code{\link{gseq.edit}} functions make the table from
+#' intervals. Each row of the table is one edit of the half-open span
+#' \code{[start, end)} (chromosome coordinates on the plus strand; a
+#' \code{strand} column is not interpreted). The \code{op} column names the
+#' edit:
+#' \itemize{
+#'   \item \code{"seq"}: the span is replaced by the bases in the \code{seq}
+#'   column (A, C, G, T or N, in either case). Bases of the length of the
+#'   span are an implant, \code{start == end} is an insertion before
+#'   \code{start}, and an empty \code{seq} is a deletion.
+#'   \item \code{"copy"}: a transplant. The span is replaced by the
+#'   reference sequence of \code{chrom_src}, \code{start_src},
+#'   \code{end_src}, reverse complemented when the optional
+#'   \code{strand_src} is -1.
+#'   \item \code{"revcomp"}: the span is replaced by its reverse complement.
+#'   \item \code{"shuffle"}: the bases of the span are shuffled by
+#'   \code{\link{gseq.shuffle}}, keeping the counts of the k-mers of length
+#'   \code{k} (optional column, 2 when missing or \code{NA}), with the seed in
+#'   the optional \code{seed} column (\code{NA} or a negative number: no
+#'   seed). \code{k} is 1 to 32 and a seed a whole number below 2^53, as in
+#'   \code{\link{gseq.edit.shuffle}}.
+#' }
+#' Edits of one chromosome (or one row) must not overlap. An insertion at the
+#' start of another edit is allowed and comes first, and insertions at one
+#' position keep the order of the table.
+#'
+#' A \code{chrom} table is turned into the bases it writes when the virtual
+#' track is created, against the genome of that moment: transplant sources
+#' and reverse complements are read and shuffles are drawn once, so every
+#' query of the virtual track sees the same bases. \code{gvtrack.info} returns
+#' these bases (columns \code{chrom}, \code{start}, \code{end}, \code{seq}).
+#' A shuffle without a seed is drawn anew by each \code{gvtrack.create}, so
+#' two virtual tracks made from one such table read different bases; a
+#' warning says so. Give a \code{seed} when several virtual tracks should
+#' read the same edited genome.
+#'
+#' An edit that keeps the length (as many bases written as replaced) writes
+#' each base in the case of the reference base it replaces, so
+#' \code{masked.count} and \code{masked.frac} see the same mask. The bases of
+#' an edit that changes the length are upper case.
+#'
+#' \strong{Edits that change the length.} The sequence a virtual track reads
+#' keeps its length, so after an insertion or a deletion something has to
+#' move. The piece of sequence a virtual track reads for an iterator interval
+#' is the interval after \code{sshift} and \code{eshift}, plus what the
+#' function reads past its ends (as a motif does with \code{extend = TRUE}).
+#' With \code{anchor} \code{"left"}, \code{"right"} or \code{"center"} the
+#' left end, the right end or the middle of each piece stays in place, and
+#' the bases on the other side of an edit move by its length change. It
+#' follows that:
+#' \itemize{
+#'   \item A piece that touches no edit reads the reference, wherever the
+#'   edits are: an insertion upstream does not shift it.
+#'   \item Values are reported by position in the piece. A
+#'   \code{pwm.max.pos} or a filter is at the coordinates the same column of
+#'   the piece has without edits.
+#'   \item Neighbouring pieces each anchor on themselves. On a bin-size
+#'   iterator the values near a length-changing edit therefore do not come
+#'   from one coordinate system; for a single picture of the locus use one
+#'   interval that holds it.
+#' }
+#' With \code{anchor = NULL} nothing moves: an edit that replaces
+#' \code{[s, e)} by \code{m} bases writes over
+#' \code{[s, s + max(e - s, m))}. An insertion of \code{k} bases overwrites
+#' the \code{k} bases after it, and a deletion of \code{k} bases is filled by
+#' the \code{k} bases that follow it (N past the chromosome end). These
+#' widened spans must not overlap. What an edit would write past the end of
+#' its chromosome is not written, so an insertion at the end of a chromosome
+#' writes nothing; a warning says so.
+#'
+#' \strong{Row tables.} In a table with \code{row} and no \code{chrom},
+#' \code{row} is the number of a row of the iterator intervals of the query,
+#' counted from 1 as the \code{intervalID} of \code{gextract} is, and
+#' positions are coordinates on the chromosome of that row. Each iterator row
+#' is read with its own edits only, so an intervals table that repeats a
+#' locus carries many edited versions of it: the values of row \code{r} are
+#' in the rows of the result with \code{intervalID == r}.
+#'
+#' A row table is checked at each query. Only \code{gextract} applies it,
+#' with an intervals data frame as the iterator and the same rows in the same
+#' order as the intervals (\code{gextract(expr, lib, iterator = lib)});
+#' every \code{row} must be one of them. Every other function raises an
+#' error, among them \code{gsummary}, \code{gquantiles}, \code{gdist},
+#' \code{gscreen}, \code{gtrack.create}, \code{gextract.matrix} and
+#' \code{gextract.windows} (which make their own bins). The edits belong to
+#' that one \code{gextract}: a query that R code of it starts (a function
+#' source, a function in a track expression) is a query of its own, and
+#' needs its own iterator. The chromosome of a row is known
+#' only at the query, so the table is turned into bases then: bases that are
+#' not A, C, G, T or N and overlapping edits of a row are reported at the
+#' query. The seed of a shuffle without one is fixed when the virtual track
+#' is created, so the same iterator always gives the same bases. Edits that
+#' lie far from the row they address give a warning, as they usually mean
+#' rows numbered wrongly.
+#'
+#' \code{\link{gextract.variants}} refuses an expression with a virtual track
+#' that has edits.
+#'
 #' @return None.
 #' @seealso \code{\link{gvtrack.info}}, \code{\link{gvtrack.iterator}},
 #' \code{\link{gvtrack.iterator.2d}}, \code{\link{gvtrack.array.slice}},
@@ -1374,21 +1544,42 @@
 #'     gintervals(1, 0, 2000),
 #'     iterator = 200
 #' )
+#'
+#' # --- A function as the source ---
+#' # The function gets the iterator intervals and returns one number per row.
+#' gc_content <- function(intervals) {
+#'     seqs <- toupper(gseq.extract(intervals))
+#'     nchar(gsub("[^GC]", "", seqs)) / nchar(seqs)
+#' }
+#' gvtrack.create("gc", gc_content)
+#' gextract("gc", "dense_track", gintervals(1, 0, 500), iterator = 100)
 #' @seealso \code{\link{gvtrack.iterator}}, \code{\link{gvtrack.iterator.2d}}, \code{\link{gvtrack.filter}}
 #' @export gvtrack.create
-gvtrack.create <- function(vtrack = NULL, src = NULL, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ...) {
+gvtrack.create <- function(vtrack = NULL, src = NULL, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ..., edits = NULL, anchor = "center") {
     if (is.null(substitute(vtrack))) {
-        stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ...)", call. = FALSE)
+        stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ..., edits = NULL, anchor = \"center\")", call. = FALSE)
     }
     # aliases: "mean" for "avg", "std" for "stddev", in any case, as the function names are
     if (is.character(func) && length(func) == 1 && !is.na(func) && tolower(func) %in% c("mean", "std")) {
         func <- c(mean = "avg", std = "stddev")[[tolower(func)]]
     }
     if (is.null(substitute(src)) && !(func %in% .VTRACK_SOURCELESS_FUNCS)) {
-        stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ...)", call. = FALSE)
+        stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ..., edits = NULL, anchor = \"center\")", call. = FALSE)
     }
 
     .gcheckroot()
+
+    # A function of the iterator intervals as the source: checked before the function-specific
+    # parameters, as it takes none.
+    function_fields <- NULL
+    srcstr <- do.call(.gexpr2str, list(substitute(src)), envir = parent.frame())
+    if (!(is.character(srcstr) && !is.na(match(srcstr, get("GTRACKS", envir = .misha)))) &&
+        tryCatch(is.function(src), error = function(e) FALSE)) {
+        function_fields <- .gvtrack_function_create(
+            do.call(.gexpr2str, list(substitute(vtrack)), envir = parent.frame()), src, func, params, dim, edits, anchor
+        )
+        func <- NULL
+    }
 
     # Process function-specific parameters using dispatch table
     if (!is.null(func) && func %in% names(.VTRACK_PARAM_HANDLERS)) {
@@ -1428,6 +1619,18 @@ gvtrack.create <- function(vtrack = NULL, src = NULL, func = NULL, params = NULL
     }
     var$func <- func
     var$params <- params
+    if (!is.null(function_fields)) {
+        var[names(function_fields)] <- function_fields
+    }
+
+    # Edits of the sequence the virtual track reads (those of a function source are in its fields)
+    if (is.null(function_fields)) {
+        .gvtrack_edits_check_source(vtrackstr, var$src, func, edits, anchor)
+        if (!is.null(edits)) {
+            var <- c(var, .gvtrack_edits_prepare(edits, anchor, vtrackstr))
+            .gvtrack_edits_warn_unseeded(edits, vtrackstr)
+        }
+    }
 
     .gvtrack.set(vtrackstr, var)
 
@@ -1478,6 +1681,7 @@ gvtrack.info <- function(vtrack = NULL) {
 
     vtrackstr <- do.call(.gvtrack, list(substitute(vtrack)), envir = parent.frame())
     info <- .gvtrack.get(vtrackstr)
+    info$edits.by <- NULL # internal: whether the edits table has chrom or row
 
     # If filter is present, add filter statistics
     if (!is.null(info$filter)) {

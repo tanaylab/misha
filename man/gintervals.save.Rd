@@ -19,6 +19,12 @@ Saves intervals to a named intervals set.
 }
 \details{
 This function saves 'intervals' as a named intervals set.
+
+The set is written under a hidden name, or for a big set under a name with a
+\code{_tmp} suffix, and renamed into place under the lock that
+\code{\link{gtrack.writer}} takes on the tracks directory: a save of the
+same name, or a track of that name, from another process waits for this one
+and then finds the name taken.
 }
 \examples{
 \dontshow{

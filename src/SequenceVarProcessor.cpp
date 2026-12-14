@@ -305,14 +305,19 @@ void SequenceVarProcessor::classify_track_vars(
 	TrackExpressionVars::Track_vars &track_vars)
 {
 	m_kmer_vtracks.clear();
+	m_plain_kmer_vtracks.clear();
+	m_edited_kmer_vtracks.clear();
 	m_pwm_vtracks.clear();
 	m_potts_vtracks.clear();
 	m_masked_vtracks.clear();
 	m_pwm_edit_distance_vtracks.clear();
 	m_pwm_lse_edit_distance_vtracks.clear();
 	m_any_filtered = false;
+	m_edited_vtracks.clear();
 
 	for (TrackExpressionVars::Track_vars::iterator ivar = track_vars.begin(); ivar != track_vars.end(); ++ivar) {
+		if (ivar->has_edits && TrackExpressionVars::is_sequence_based_function(ivar->val_func))
+			m_edited_vtracks.push_back(&*ivar);
 		if (TrackExpressionVars::is_pwm_lse_edit_distance_function(ivar->val_func)) {
 			m_pwm_lse_edit_distance_vtracks.push_back(&*ivar);
 		} else if (TrackExpressionVars::is_pwm_edit_distance_function(ivar->val_func)) {
@@ -323,6 +328,7 @@ void SequenceVarProcessor::classify_track_vars(
 			m_pwm_vtracks.push_back(&*ivar);
 		} else if (TrackExpressionVars::is_kmer_function(ivar->val_func)) {
 			m_kmer_vtracks.push_back(&*ivar);
+			(ivar->has_edits ? m_edited_kmer_vtracks : m_plain_kmer_vtracks).push_back(&*ivar);
 		} else if (TrackExpressionVars::is_masked_function(ivar->val_func)) {
 			m_masked_vtracks.push_back(&*ivar);
 		}
@@ -374,26 +380,79 @@ static inline bool seq_var_out_of_range(TrackExpressionVars::Track_var *var, uns
 	return false;
 }
 
+// The scorer of a sequence-based virtual track
+static GenomeSeqScorer *seq_scorer(TrackExpressionVars::Track_var *var)
+{
+	return var->pwm_scorer ? (GenomeSeqScorer *)var->pwm_scorer.get() :
+		var->potts_scorer ? (GenomeSeqScorer *)var->potts_scorer.get() :
+		var->pwm_edit_distance_scorer ? (GenomeSeqScorer *)var->pwm_edit_distance_scorer.get() :
+		var->pwm_lse_edit_distance_scorer ? (GenomeSeqScorer *)var->pwm_lse_edit_distance_scorer.get() :
+		var->kmer_counter ? (GenomeSeqScorer *)var->kmer_counter.get() :
+		var->masked_counter ? (GenomeSeqScorer *)var->masked_counter.get() : nullptr;
+}
+
+void SequenceVarProcessor::set_edit_pieces(const GInterval &interval, int64_t edit_row)
+{
+	const GenomeChromKey &chromkey = m_iu.get_chromkey();
+
+	for (TrackExpressionVars::Track_var *var : m_edited_vtracks) {
+		if (var->seq_imdf1d && var->seq_imdf1d->out_of_range)
+			continue;
+		const GenomeSeqScorer *scorer = seq_scorer(var);
+		if (!scorer)
+			continue;
+
+		const GInterval &seq_interval = var->seq_imdf1d ? var->seq_imdf1d->interval : interval;
+		GenomeSeqFetch &fetch = *var->seqfetch;
+
+		// Edits by iterator row: those of this interval's row
+		bool changed = fetch.has_row_edits() && fetch.set_row(edit_row, seq_interval.chromid);
+
+		// The piece this interval reads: the interval after its shifts plus the scorer's reach
+		// (the unmasked parts of a filter lie inside it). Where an edit changes its length the
+		// reads come from the piece's edited sequence, which the scores kept from other reads
+		// do not describe.
+		if (fetch.has_edits()) {
+			const int64_t piece_end = std::min<int64_t>(seq_interval.end + scorer->read_extension(),
+			                                            (int64_t)chromkey.get_chrom_size(seq_interval.chromid));
+			if (fetch.set_piece(seq_interval.chromid, seq_interval.start, piece_end, chromkey))
+				changed = true;
+		}
+
+		if (changed) {
+			if (var->pwm_scorer)
+				var->pwm_scorer->invalidate_cache();
+			if (var->potts_scorer)
+				var->potts_scorer->invalidate_cache();
+		}
+	}
+}
+
 void SequenceVarProcessor::process_sequence_vars(
 	TrackExpressionVars::Track_vars &track_vars,
 	const GInterval &interval,
-	unsigned idx)
+	unsigned idx,
+	int64_t edit_row)
 {
 	// Classify track variables once; reuse on subsequent calls
 	if (!m_classification_done) {
 		classify_track_vars(track_vars);
 	}
 
+	if (!m_edited_vtracks.empty())
+		set_edit_pieces(interval, edit_row);
+
 	// Only k-mer vtracks are batched: one scan of the bin's sequence serves all
 	// of them. That costs more per bin than a scan per k-mer unless there are
 	// many k-mers and the bin is long. On mm10 the batched path was slower with
 	// fewer than 32 k-mers or bins under 100 bp (2-5x on 1 bp bins at any
 	// count) and up to 13x faster beyond both. Both paths give the same values,
-	// so the choice is made per bin. Filtered vtracks are never batched.
-	if (!m_any_filtered && m_kmer_vtracks.size() >= 32 && interval.range() >= 100) {
-		batch_process_sequence_vtracks(m_kmer_vtracks, interval, idx);
-		vector<TrackExpressionVars::Track_var*> no_kmers;
-		process_individual_sequence_vars(no_kmers, m_pwm_vtracks, m_potts_vtracks, m_masked_vtracks, m_pwm_edit_distance_vtracks, m_pwm_lse_edit_distance_vtracks, interval, idx);
+	// so the choice is made per bin. Filtered vtracks are never batched, nor
+	// are vtracks with edits, which read through their own fetchers: those
+	// are scored one by one next to the batch of the others.
+	if (!m_any_filtered && m_plain_kmer_vtracks.size() >= 32 && interval.range() >= 100) {
+		batch_process_sequence_vtracks(m_plain_kmer_vtracks, interval, idx);
+		process_individual_sequence_vars(m_edited_kmer_vtracks, m_pwm_vtracks, m_potts_vtracks, m_masked_vtracks, m_pwm_edit_distance_vtracks, m_pwm_lse_edit_distance_vtracks, interval, idx);
 	} else {
 		process_individual_sequence_vars(m_kmer_vtracks, m_pwm_vtracks, m_potts_vtracks, m_masked_vtracks, m_pwm_edit_distance_vtracks, m_pwm_lse_edit_distance_vtracks, interval, idx);
 	}

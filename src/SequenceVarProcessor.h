@@ -15,7 +15,8 @@ public:
 	void process_sequence_vars(
 		TrackExpressionVars::Track_vars &track_vars,
 		const GInterval &interval,
-		unsigned idx
+		unsigned idx,
+		int64_t edit_row = -1
 	);
 
 private:
@@ -26,12 +27,21 @@ private:
 	// Populated once on first call and reused across subsequent calls.
 	bool m_classification_done = false;
 	std::vector<TrackExpressionVars::Track_var*> m_kmer_vtracks;
+	// the k-mer vtracks without and with edits (together m_kmer_vtracks)
+	std::vector<TrackExpressionVars::Track_var*> m_plain_kmer_vtracks;
+	std::vector<TrackExpressionVars::Track_var*> m_edited_kmer_vtracks;
 	std::vector<TrackExpressionVars::Track_var*> m_pwm_vtracks;
 	std::vector<TrackExpressionVars::Track_var*> m_potts_vtracks;
 	std::vector<TrackExpressionVars::Track_var*> m_masked_vtracks;
 	std::vector<TrackExpressionVars::Track_var*> m_pwm_edit_distance_vtracks;
 	std::vector<TrackExpressionVars::Track_var*> m_pwm_lse_edit_distance_vtracks;
 	bool m_any_filtered = false;
+	// The virtual tracks that read through a fetcher of their own, with edits
+	std::vector<TrackExpressionVars::Track_var*> m_edited_vtracks;
+
+	// Before the reads of an iterator interval: gives the fetcher of each virtual track with
+	// edits the row of the interval and the piece the virtual track reads of it.
+	void set_edit_pieces(const GInterval &interval, int64_t edit_row);
 
 	void classify_track_vars(TrackExpressionVars::Track_vars &track_vars);
 
