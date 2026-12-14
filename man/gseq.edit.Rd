@@ -39,7 +39,7 @@ an optional \code{strand}), one per interval, or one for all.}
 
 \item{k}{length of the k-mers whose counts the shuffle keeps.}
 
-\item{seed}{a whole number from 0 to 2^53 seeding the shuffles of this call,
+\item{seed}{a whole number from 0 to 2^53 - 1 seeding the shuffles of this call,
 or \code{NULL}: the table then has \code{seed} -1 and the virtual track
 draws its own seed.}
 }

@@ -328,3 +328,20 @@ test_that("use: delete a canonic interval set", {
     expect_equal(after$end - after$start, rep(10, 4))
     expect_identical(after$seq, rep("", 4))
 })
+
+test_that("gseq.edit.shuffle takes the k and the seed that the edits table takes", {
+    peaks <- gintervals(1, c(1000, 5000), c(1200, 5200))
+    withr::defer(gvtrack.clear())
+    expect_error(gseq.edit.shuffle(peaks, seed = 2^53), "seed must be a whole number from 0 to 2\\^53 - 1")
+    expect_error(gseq.edit.shuffle(peaks, k = 33), "k must be a whole number between 1 and 32")
+    expect_error(gseq.edit.shuffle(peaks, k = 0), "k must be a whole number between 1 and 32")
+    ed <- gseq.edit.shuffle(peaks, k = 32, seed = 2^53 - 1)
+    expect_identical(ed$seed, rep(2^53 - 1, 2))
+    expect_error(gvtrack.create("v", NULL, "kmer.count", kmer = "AC", edits = ed), NA)
+    # what the builder refuses, the table refuses too
+    ed$seed <- 2^53
+    expect_error(gvtrack.create("v", NULL, "kmer.count", kmer = "AC", edits = ed), "must be a whole number below 2\\^53")
+    ed$seed <- 1
+    ed$k <- 33
+    expect_error(gvtrack.create("v", NULL, "kmer.count", kmer = "AC", edits = ed), "between 1 and 32")
+})

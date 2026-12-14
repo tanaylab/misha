@@ -113,7 +113,7 @@
 #' @param source intervals to copy (\code{chrom}, \code{start}, \code{end} and
 #'   an optional \code{strand}), one per interval, or one for all.
 #' @param k length of the k-mers whose counts the shuffle keeps.
-#' @param seed a whole number from 0 to 2^53 seeding the shuffles of this call,
+#' @param seed a whole number from 0 to 2^53 - 1 seeding the shuffles of this call,
 #'   or \code{NULL}: the table then has \code{seed} -1 and the virtual track
 #'   draws its own seed.
 #' @param row \code{NULL}, or the 1-based output row of each edit (one number
@@ -218,14 +218,14 @@ gseq.edit.revcomp <- function(intervals, row = NULL) {
 #' @export
 gseq.edit.shuffle <- function(intervals, k = 2, seed = NULL, row = NULL) {
     fn <- "gseq.edit.shuffle"
-    if (!is.numeric(k) || length(k) != 1 || is.na(k) || k < 1 || k != floor(k)) {
-        stop(sprintf("%s: k must be a whole number of at least 1", fn), call. = FALSE)
+    # the limits of the edits table (.gvtrack_edits_table) and of gseq.shuffle
+    if (!is.numeric(k) || length(k) != 1 || !.gvtrack_edits_shuffle_k_ok(k)) {
+        stop(sprintf("%s: k must be a whole number between 1 and 32", fn), call. = FALSE)
     }
     if (is.null(seed)) {
         seed <- -1
-    } else if (!is.numeric(seed) || length(seed) != 1 || is.na(seed) || seed < 0 || seed > 2^53 ||
-        seed != floor(seed)) {
-        stop(sprintf("%s: seed must be a whole number from 0 to 2^53, or NULL", fn), call. = FALSE)
+    } else if (!is.numeric(seed) || length(seed) != 1 || !.gvtrack_edits_shuffle_seed_ok(seed) || seed < 0) {
+        stop(sprintf("%s: seed must be a whole number from 0 to 2^53 - 1, or NULL", fn), call. = FALSE)
     }
     row <- .gseq_edit_check(fn, intervals, row)
     .gseq_edit_table(intervals, row, intervals$start, intervals$end, list(
