@@ -53,7 +53,7 @@ test_that("the edited read equals PyMisha's gseq_extract_edited", {
         gvtrack.clear()
         reset_test_db_root()
     })
-    suppressMessages(gsetroot(edits_fixture("genome.fa")))
+    suppressMessages(gsetroot(edits_fixture("genome.fasta")))
     windows <- read.delim(edits_fixture("windows.tsv"), stringsAsFactors = FALSE)
     edits <- read.delim(edits_fixture("edits.tsv"), colClasses = c("numeric", "numeric", "numeric", "character"))
     expected <- read.delim(edits_fixture("expected.tsv"), stringsAsFactors = FALSE)
