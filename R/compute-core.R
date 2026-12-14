@@ -362,6 +362,8 @@ gextract.matrix <- function(..., intervals = NULL, iterator = 1, colnames = NULL
     } else if (length(colnames) != length(exprs)) {
         stop("Number of column names must match the number of track expressions", call. = FALSE)
     }
+    # the bins are made here, so they are not the rows that a 'row' table of edits numbers
+    .gvtrack_edits_refuse_rows(exprs)
 
     if (is.character(intervals) && length(intervals) == 1) {
         intervals <- gintervals.load(intervals)

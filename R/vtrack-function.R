@@ -69,15 +69,16 @@
 # buffer, already shifted and cut to their chromosomes: the values of virtual track `name` on
 # them. `chromid` are 1-based chromosome ids, `row` the 1-based row of the query's intervals each
 # one comes from. In gextract.variants `sub_pos` and `sub_base` (0..3 = A, C, G, T; -1 = none)
-# give one substitution per interval.
-.gvtrack_function_values <- function(name, chromid, start, end, row, sub_pos, sub_base) {
+# give one substitution per interval. `row_edits` are the literal edits of this scan for a virtual
+# track whose edits are a table by iterator row (NULL otherwise).
+.gvtrack_function_values <- function(name, chromid, start, end, row, sub_pos, sub_base, row_edits = NULL) {
     var <- .gvtrack.get(name)
     f <- var$src
     chroms <- levels(get("ALLGENOME", envir = .misha)[[1]]$chrom)
     intervals <- data.frame(chrom = factor(chroms[chromid], levels = chroms), start = start, end = end)
 
     if (is.null(sub_base)) {
-        return(.gvtrack_function_call(name, f, intervals, .gvtrack_function_edits_args(name, var, intervals, row)))
+        return(.gvtrack_function_call(name, f, intervals, .gvtrack_function_edits_args(name, var, intervals, row, row_edits)))
     }
 
     values <- numeric(nrow(intervals))

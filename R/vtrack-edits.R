@@ -27,6 +27,16 @@
     !is.na(x) & is.finite(x) & x == floor(x) & abs(x) < 2^53
 }
 
+# Whether each k, and each seed, is one that a shuffle edit takes: the limits of gseq.shuffle, for
+# the edit builders (gseq.edit.shuffle) and for the edits table alike
+.gvtrack_edits_shuffle_k_ok <- function(k) {
+    .gvtrack_edits_whole(k) & k >= 1 & k <= 32
+}
+
+.gvtrack_edits_shuffle_seed_ok <- function(seed) {
+    .gvtrack_edits_whole(seed)
+}
+
 # The edits table, checked, as a plain data frame (its row order decides between insertions)
 .gvtrack_edits_table <- function(edits, name) {
     if (!is.data.frame(edits)) {
@@ -79,14 +89,14 @@
     if (any(shuffles)) {
         if ("k" %in% colnames(edits)) {
             k <- edits$k[shuffles]
-            if (any(!is.na(k) & (!.gvtrack_edits_whole(k) | k < 1 | k > 32))) {
+            if (any(!is.na(k) & !.gvtrack_edits_shuffle_k_ok(k))) {
                 stop(sprintf("Virtual track %s: the 'k' of a shuffle edit must be a whole number between 1 and 32", name), call. = FALSE)
             }
         }
         if ("seed" %in% colnames(edits)) {
             seed <- edits$seed[shuffles]
-            if (any(!is.na(seed) & !.gvtrack_edits_whole(seed)) || (is.logical(seed) && !all(is.na(seed)))) {
-                stop(sprintf("Virtual track %s: the 'seed' of a shuffle edit must be a whole number, or NA or a negative number for none", name), call. = FALSE)
+            if (any(!is.na(seed) & !.gvtrack_edits_shuffle_seed_ok(seed)) || (is.logical(seed) && !all(is.na(seed)))) {
+                stop(sprintf("Virtual track %s: the 'seed' of a shuffle edit must be a whole number below 2^53, or NA or a negative number for none", name), call. = FALSE)
             }
         }
     }
@@ -266,6 +276,7 @@
         stop(sprintf("Virtual track %s: the edit [%s, %s) of %s %s", name, format(s[i], scientific = FALSE), format(e[i], scientific = FALSE), where(i), why), call. = FALSE)
     }
     seqs <- .gvtrack_edits_bases(ed, chrom, s, e, sizes, name)
+    wrote <- nchar(seqs) > 0
     m <- nchar(seqs)
     pad <- rep(0, length(seqs)) # N written for reference past the chromosome end
     if (is.null(anchor)) {
@@ -281,6 +292,16 @@
         seqs <- substr(paste0(seqs, .gseq_toupper(after), strrep("N", pad)), 1, m)
     }
     keep <- e > s | m > 0 # an edit that replaces nothing by nothing is dropped
+    if (is.null(anchor)) {
+        # an insertion at the end of its chromosome: all of it would lie past the end
+        lost <- sum(!keep & wrote)
+        if (lost) {
+            warning(sprintf(
+                "Virtual track %s: %d of %d edits write nothing: with anchor = NULL an edit keeps the length, and what an insertion at the end of its chromosome would write lies past the end",
+                name, lost, length(keep)
+            ), call. = FALSE)
+        }
+    }
     at <- which(keep)
     at <- at[order(group[at], s[at], e[at] > s[at], at)] # insertions first at one start
     g <- group[at]
@@ -418,7 +439,8 @@
     !is.null(var$edits) && identical(var$edits.by, "row")
 }
 
-# The virtual tracks with edits that the expressions name
+# The virtual tracks with edits that the expressions name, found as the scan finds the virtual
+# tracks of an expression
 .gvtrack_edits_in_exprs <- function(exprs) {
     if (!exists("GVTRACKS", envir = .misha) || !exists("GWD", envir = .misha)) {
         return(character(0))
@@ -427,13 +449,28 @@
     if (!length(vtracks)) {
         return(character(0))
     }
-    edited <- names(vtracks)[vapply(vtracks, function(v) !is.null(v$edits), logical(1))]
     exprs <- unlist(exprs)
-    exprs <- exprs[vapply(exprs, is.character, logical(1))]
-    Filter(function(name) {
-        pattern <- paste0("(^|[^A-Za-z0-9._])", gsub(".", "\\.", name, fixed = TRUE), "($|[^A-Za-z0-9._])")
-        any(grepl(pattern, exprs))
-    }, edited)
+    exprs <- as.character(exprs[vapply(exprs, is.character, logical(1))])
+    if (!length(exprs)) {
+        return(character(0))
+    }
+    named <- .gcall("C_gexpr_vtracks", exprs, .misha_env())
+    named[vapply(named, function(name) !is.null(vtracks[[name]]$edits), logical(1))]
+}
+
+# Refuses the expressions that name a virtual track whose edits are a 'row' table: for the
+# functions that make the iterator's rows themselves
+.gvtrack_edits_refuse_rows <- function(exprs) {
+    names <- .gvtrack_edits_in_exprs(exprs)
+    if (length(names)) {
+        vtracks <- get("GVTRACKS", envir = .misha)[[get("GWD", envir = .misha)]]
+        for (name in sort(names)) {
+            if (.gvtrack_edits_by_row(vtracks[[name]])) {
+                .gvtrack_edits_rows_unsupported(name)
+            }
+        }
+    }
+    invisible()
 }
 
 # The error of a query that cannot apply a 'row' table
@@ -493,18 +530,22 @@
             "Virtual track %s: its edits address rows of the iterator (a 'row' table), so the intervals of the query must be the iterator itself: gextract(expr, lib, iterator = lib). Other intervals cut and merge the iterator's rows", name
         ), call. = FALSE)
     }
-    out <- .gvtrack_edits_literal_rows(var$edits, iterator, var$anchor, name)
-    far <- .GVTRACK_EDIT_FAR + max(abs(c(var$itr$sshift, var$itr$eshift, 0)), na.rm = TRUE)
-    .gvtrack_edits_warn_far(out, iterator, far, name)
-    out
+    .gvtrack_edits_literal_rows(var$edits, iterator, var$anchor, name)
+}
+
+# How far from its row an edit of the virtual track may lie before the query warns (.gvtrack_edits_warn_far)
+.gvtrack_edits_far <- function(var) {
+    .GVTRACK_EDIT_FAR + max(abs(c(var$itr$sshift, var$itr$eshift, 0)), na.rm = TRUE)
 }
 
 # For gextract: makes the 'row' tables of the virtual tracks that the expressions name literal
 # against the query's iterator and leaves them in GVTRACK_ROW_EDITS, by virtual track name, as
-# the columns row (counted from 0), chrom, start, end and seq. The scan reads them there for a
-# sequence virtual track, and .gvtrack_function_edits_args for a function source. Returns NULL
-# when no expression names such a virtual track, else a function that puts back what was there
-# before; the caller calls it when the query is over.
+# the columns row (counted from 0), chrom, start, end and seq. Virtual tracks that hold one table
+# with one anchor get one literal table (the same object), made once. The scan of this gextract
+# takes them from there and hides the variable (IntervUtils::row_edits), so they are the edits
+# of this query's scan only: a query that R code of the scan starts does not see them. Returns
+# NULL when no expression names such a virtual track, else a function that removes what is left;
+# the caller calls it when the query is over.
 .gvtrack_edits_set_rows <- function(exprs, intervals, iterator) {
     names <- .gvtrack_edits_in_exprs(exprs)
     if (!length(names)) {
@@ -515,16 +556,28 @@
     if (!length(names)) {
         return(NULL)
     }
-    rows <- lapply(stats::setNames(names, names), function(name) {
-        literal <- .gvtrack_edits_query_rows(name, vtracks[[name]], intervals, iterator)
-        data.frame(
-            row = as.numeric(literal$row - 1), chrom = literal$chrom, start = as.numeric(literal$start),
-            end = as.numeric(literal$end), seq = literal$seq, stringsAsFactors = FALSE
-        )
-    })
+    rows <- list()
+    made <- list() # the tables made so far: list(var, literal, rows)
+    for (name in names) {
+        var <- vtracks[[name]]
+        same <- Find(function(m) identical(m$var$edits, var$edits) && identical(m$var$anchor, var$anchor), made)
+        if (is.null(same)) {
+            literal <- .gvtrack_edits_query_rows(name, var, intervals, iterator)
+            same <- list(var = var, literal = literal, rows = data.frame(
+                row = as.numeric(literal$row - 1), chrom = literal$chrom, start = as.numeric(literal$start),
+                end = as.numeric(literal$end), seq = literal$seq, stringsAsFactors = FALSE
+            ))
+            made[[length(made) + 1]] <- same
+        }
+        .gvtrack_edits_warn_far(same$literal, iterator, .gvtrack_edits_far(var), name)
+        rows[[name]] <- same$rows
+    }
     prev <- .gvtrack_edits_row_edits()
     assign("GVTRACK_ROW_EDITS", rows, envir = .misha)
     function() {
+        # what function sources looked this query's edits up by
+        cached <- intersect(names, ls(.gvtrack_function_edits_cache))
+        rm(list = cached, envir = .gvtrack_function_edits_cache)
         if (is.null(prev)) {
             if (exists("GVTRACK_ROW_EDITS", envir = .misha, inherits = FALSE)) {
                 rm("GVTRACK_ROW_EDITS", envir = .misha)
@@ -535,7 +588,7 @@
     }
 }
 
-# The literal edits of the running gextract, by virtual track (NULL outside one)
+# The literal edits that a gextract left and its scan has not taken yet (NULL otherwise)
 .gvtrack_edits_row_edits <- function() {
     if (exists("GVTRACK_ROW_EDITS", envir = .misha, inherits = FALSE)) get("GVTRACK_ROW_EDITS", envir = .misha) else NULL
 }

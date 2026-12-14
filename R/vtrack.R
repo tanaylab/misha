@@ -1086,7 +1086,8 @@
 #' on a subset of the rows: the value of an interval must not depend on the
 #' other rows. With multitasking the calls run in the forked processes, so
 #' what the function assigns outside itself (\code{<<-}) does not reach the
-#' session. A function source needs a 1D iterator, given explicitly unless the
+#' session. The function may call misha itself, and may handle the errors of
+#' those calls (\code{tryCatch}), in a forked process as in the session. A function source needs a 1D iterator, given explicitly unless the
 #' expression has a track that sets it. It works wherever a track expression
 #' does (\code{gextract}, \code{gscreen}, \code{gsummary}, \code{gquantiles},
 #' \code{gdist}, \code{gtrack.create}, \code{gtrack.smooth}, ...). In
@@ -1180,7 +1181,8 @@
 #'   \code{\link{gseq.shuffle}}, keeping the counts of the k-mers of length
 #'   \code{k} (optional column, 2 when missing or \code{NA}), with the seed in
 #'   the optional \code{seed} column (\code{NA} or a negative number: no
-#'   seed).
+#'   seed). \code{k} is 1 to 32 and a seed a whole number below 2^53, as in
+#'   \code{\link{gseq.edit.shuffle}}.
 #' }
 #' Edits of one chromosome (or one row) must not overlap. An insertion at the
 #' start of another edit is allowed and comes first, and insertions at one
@@ -1226,7 +1228,9 @@
 #' \code{[s, s + max(e - s, m))}. An insertion of \code{k} bases overwrites
 #' the \code{k} bases after it, and a deletion of \code{k} bases is filled by
 #' the \code{k} bases that follow it (N past the chromosome end). These
-#' widened spans must not overlap.
+#' widened spans must not overlap. What an edit would write past the end of
+#' its chromosome is not written, so an insertion at the end of a chromosome
+#' writes nothing; a warning says so.
 #'
 #' \strong{Row tables.} In a table with \code{row} and no \code{chrom},
 #' \code{row} is the number of a row of the iterator intervals of the query,
@@ -1241,7 +1245,11 @@
 #' order as the intervals (\code{gextract(expr, lib, iterator = lib)});
 #' every \code{row} must be one of them. Every other function raises an
 #' error, among them \code{gsummary}, \code{gquantiles}, \code{gdist},
-#' \code{gscreen} and \code{gtrack.create}. The chromosome of a row is known
+#' \code{gscreen}, \code{gtrack.create}, \code{gextract.matrix} and
+#' \code{gextract.windows} (which make their own bins). The edits belong to
+#' that one \code{gextract}: a query that R code of it starts (a function
+#' source, a function in a track expression) is a query of its own, and
+#' needs its own iterator. The chromosome of a row is known
 #' only at the query, so the table is turned into bases then: bases that are
 #' not A, C, G, T or N and overlapping edits of a row are reported at the
 #' query. The seed of a shuffle without one is fixed when the virtual track

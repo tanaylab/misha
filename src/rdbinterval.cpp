@@ -179,10 +179,26 @@ IntervUtils::IntervUtils(SEXP envir) :
 
 IntervUtils::~IntervUtils()
 {
+	// Only where the variable is still there, hidden: nothing is allocated then
+	if (m_row_edits && m_row_edits != R_NilValue && find_in_misha(m_envir, "GVTRACK_ROW_EDITS") == R_NilValue)
+		define_in_misha(m_envir, "GVTRACK_ROW_EDITS", m_row_edits);
 	for (vector<GIntervalsFetcher1D *>::iterator iinterv = m_kids_intervals1d.begin(); iinterv != m_kids_intervals1d.end(); ++iinterv) 
 		delete *iinterv;
 	for (vector<GIntervalsFetcher2D *>::iterator iinterv = m_kids_intervals2d.begin(); iinterv != m_kids_intervals2d.end(); ++iinterv) 
 		delete *iinterv;
+}
+
+SEXP IntervUtils::row_edits()
+{
+	if (!m_row_edits) {
+		m_row_edits = R_NilValue;
+		SEXP redits = find_in_misha(m_envir, "GVTRACK_ROW_EDITS");
+		if (redits != R_UnboundValue && Rf_isVectorList(redits) && Rf_length(redits)) {
+			m_row_edits = rprotect_ptr(redits);
+			define_in_misha(m_envir, "GVTRACK_ROW_EDITS", R_NilValue);
+		}
+	}
+	return m_row_edits;
 }
 
 const GenomeTrack::ChromFiles &IntervUtils::get_chrom_files(const string &dir) const

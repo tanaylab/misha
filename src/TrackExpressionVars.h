@@ -281,6 +281,8 @@ public:
         int64_t                    sshift{0};
         int64_t                    eshift{0};
         std::shared_ptr<Genome1DFilter> filter;
+        // this query's literal edits of a table by iterator row (R_NilValue: another table or none)
+        SEXP                       row_edits{R_NilValue};
     };
 
     typedef vector<Function_var> Function_vars;
@@ -423,6 +425,8 @@ private:
 	SeqSubstitution         m_substitution;
 	// The fetchers of the sequence virtual tracks that have edits, one each
 	std::vector<std::unique_ptr<GenomeSeqFetch>> m_edit_seqfetches;
+	// The literal edits by iterator row of this query, by the R table they were read from
+	std::unordered_map<SEXP, std::shared_ptr<const SeqRowEdits>> m_row_edit_tables;
 	bool                    m_has_row_edits{false};
 	int64_t                 m_edit_row{-1};
 	// A virtual track with edits by iterator row that the query left without literal edits
@@ -450,6 +454,7 @@ private:
 										  const vector<unsigned> &slice, GenomeTrackArrays::SliceFunctions slice_func, double slice_percentile,
 										  const Iterator_modifier1D &imdf1d, const Iterator_modifier2D &imdf2d);
 	Track_var           &add_track_var(const string &track);
+	SEXP                 vtrack_row_edits(const string &vtrack);
 	GenomeSeqFetch      *vtrack_seqfetch(Track_var &var, SEXP rvtrack, const string &vtrack);
 	void                 add_vtrack_var(const string &track, SEXP rvtrack);
 	Track_var           &add_vtrack_var_src_track(SEXP rvtrack, const string &vtrack, const string &track);

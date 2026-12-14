@@ -106,9 +106,20 @@ The writer checks its track names and renames its tracks into place under a
 lock on the tracks directory (a hidden file, \code{.pymisha-publish.lock},
 that PyMisha locks too), which \code{\link{gintervals.save}} takes as well:
 a writer or a save of another process waits for it, up to 60 seconds, and
-then finds the names this one published taken. Code that runs while the lock
-is held in this process cannot start another such publication. A writer
-that fails while publishing removes only the tracks it renamed into place.
+then finds the names this one published taken. The lock is held for the
+checks and the renames only; the tracks are completed (chromosomes that were
+not written, attributes, the indexed format) before it is taken. A
+\code{close} that does not get the lock, because another process holds it
+for longer or because it was called by code that runs inside another
+publication of this process, fails and leaves the writer open: call
+\code{close} again, or \code{abort}. A writer that fails while publishing
+removes only the tracks it renamed into place and puts the old ones back; an
+old track that cannot be put back stays under its hidden name, which the
+error gives.
+
+The lock is taken with \code{flock}. On a file system mounted with locks
+local to each host (NFS with \code{local_lock=flock} or \code{nolock})
+processes on different hosts do not exclude each other.
 
 On an indexed database the tracks are written in the indexed format.
 }
