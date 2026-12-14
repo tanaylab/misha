@@ -1146,6 +1146,8 @@
 #' @param anchor what stays in place when an edit changes the length:
 #' \code{"center"}, \code{"left"}, \code{"right"}, or \code{NULL} to convert
 #' every edit to one that keeps the length. Only with \code{edits}.
+#' \code{edits} and \code{anchor} follow \code{...}, so they are matched by
+#' their full names only.
 #' @param func function name (see above). \code{"mean"} is accepted for
 #' \code{"avg"} and \code{"std"} for \code{"stddev"}; the virtual track
 #' stores the canonical name.
@@ -1458,16 +1460,16 @@
 #' gextract("gc", "dense_track", gintervals(1, 0, 500), iterator = 100)
 #' @seealso \code{\link{gvtrack.iterator}}, \code{\link{gvtrack.iterator.2d}}, \code{\link{gvtrack.filter}}
 #' @export gvtrack.create
-gvtrack.create <- function(vtrack = NULL, src = NULL, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, edits = NULL, anchor = "center", ...) {
+gvtrack.create <- function(vtrack = NULL, src = NULL, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ..., edits = NULL, anchor = "center") {
     if (is.null(substitute(vtrack))) {
-        stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, edits = NULL, anchor = \"center\", ...)", call. = FALSE)
+        stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ..., edits = NULL, anchor = \"center\")", call. = FALSE)
     }
     # aliases: "mean" for "avg", "std" for "stddev", in any case, as the function names are
     if (is.character(func) && length(func) == 1 && !is.na(func) && tolower(func) %in% c("mean", "std")) {
         func <- c(mean = "avg", std = "stddev")[[tolower(func)]]
     }
     if (is.null(substitute(src)) && !(func %in% .VTRACK_SOURCELESS_FUNCS)) {
-        stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, edits = NULL, anchor = \"center\", ...)", call. = FALSE)
+        stop("Usage: gvtrack.create(vtrack, src, func = NULL, params = NULL, dim = NULL, sshift = NULL, eshift = NULL, filter = NULL, ..., edits = NULL, anchor = \"center\")", call. = FALSE)
     }
 
     .gcheckroot()

@@ -13,9 +13,9 @@ gvtrack.create(
   sshift = NULL,
   eshift = NULL,
   filter = NULL,
+  ...,
   edits = NULL,
-  anchor = "center",
-  ...
+  anchor = "center"
 )
 }
 \arguments{
@@ -50,14 +50,6 @@ stores the canonical name.}
   \item NULL to clear the filter
 }}
 
-\item{edits}{sequence edits for a function source that has an \code{edits}
-parameter: a table made by the \code{gseq.edit.*} functions (see "Function
-sources with edits"). \code{NULL} for none.}
-
-\item{anchor}{what stays in place when an edit changes the length:
-\code{"center"}, \code{"left"}, \code{"right"}, or \code{NULL} to convert
-every edit to one that keeps the length. Only with \code{edits}.}
-
 \item{...}{additional named parameters for functions that accept them this
 way instead of \code{params} - currently the PWM, k-mer and edit-distance
 families, and \code{neighbor.count}. Use one style or the other: supplying
@@ -69,6 +61,16 @@ unrecognised name, or any name passed via \code{...} for a \code{func} that
 takes no additional named parameters, raises an error naming the offending
 argument and the accepted ones. \code{masked.count} / \code{masked.frac}
 are the exception: they warn and ignore the extra arguments.}
+
+\item{edits}{sequence edits for a function source that has an \code{edits}
+parameter: a table made by the \code{gseq.edit.*} functions (see "Function
+sources with edits"). \code{NULL} for none.}
+
+\item{anchor}{what stays in place when an edit changes the length:
+\code{"center"}, \code{"left"}, \code{"right"}, or \code{NULL} to convert
+every edit to one that keeps the length. Only with \code{edits}.
+\code{edits} and \code{anchor} follow \code{...}, so they are matched by
+their full names only.}
 }
 \value{
 None.
