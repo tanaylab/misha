@@ -509,6 +509,24 @@ It returns the value of the code and then reopens the previous database with its
 
 Both `gsynth.train` and `gsynth.sample` handle scopes with more iterator bins than `gmax.data.size` by cutting the intervals into chunks of whole rows: `max_chunk_size` (bases per chunk; the default fits one extraction), `allow_parallel = TRUE` and `num_cores` (default `getOption("gmax.processes")`). The trained model does not depend on the chunks. A multi-chunk sample draws each chunk from its own seed derived from `seed`, so it is reproducible whatever the number of processes but differs from a one-chunk sample with the same seed.
 
+**Sequence edits inside a query (`edits =`).** To score sequence with motifs implanted, deleted, shuffled or moved, there is no need to write an edited genome: a sequence vtrack (pwm, edit distance, kmer, masked, potts families) takes `edits =` and reads the genome with the edits applied, so one `gextract` returns the reference value next to the edited one.
+
+```r
+ko <- dplyr::bind_rows(
+    gseq.edit.shuffle(motif_hits, k = 2, seed = 60427), # keep dinucleotide counts
+    gseq.edit.implant(sites, "TGACTCA")                 # sites are 7 bp wide
+)
+gvtrack.create("ctcf_ref", NULL, "pwm.max", pssm = pssm)
+gvtrack.create("ctcf_ko", NULL, "pwm.max", pssm = pssm, edits = ko)
+gextract(c("ctcf_ref", "ctcf_ko"), peaks, iterator = peaks)
+```
+
+- Builders, one edit per interval: `gseq.edit.implant`, `gseq.edit.insert`, `gseq.edit.delete`, `gseq.edit.transplant` (copy of another interval), `gseq.edit.revcomp`, `gseq.edit.shuffle`. Join kinds with `dplyr::bind_rows`. Edits of one chromosome must not overlap.
+- Insertions, deletions and transplants of another length change the length. `anchor = "center"` (default), `"left"` or `"right"` says which part of each piece read stays in place; `anchor = NULL` makes every edit keep the length (an insertion overwrites the bases after it).
+- Give `gseq.edit.shuffle` a `seed` when several vtracks should read the same shuffled bases; without one each `gvtrack.create` draws its own and warns.
+- A library of variants of the same loci: `lib <- gintervals.repeat(loci, n)`, then builders with `row =` (the 1-based row of `lib` each edit belongs to) and `gextract(expr, lib, iterator = lib)`; the values of row `r` have `intervalID == r`. Only `gextract` with the library as both intervals and iterator applies a row table.
+- A function source with an `edits` parameter (`function(intervals, edits = NULL)`) takes `edits =` too and is called with the edits that meet its intervals as bases (`row`, `chrom`, `start`, `end`, `seq`); it applies them itself.
+
 **Synthetic perturbation genomes (`ggenome.*`).** Build a derived FASTA by editing the source genome at chosen intervals, then optionally bootstrap a new trackdb on top of it for downstream extraction.
 
 - `ggenome.implant(intervals, donor, output, create_trackdb = TRUE, trackdb_path = ...)` - replace `intervals` in the source genome with the corresponding donor sequences (one per row). Used for CRE-destroy / motif-shuffle ablations.
