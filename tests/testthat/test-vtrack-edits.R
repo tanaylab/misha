@@ -236,23 +236,23 @@ test_that("gvtrack.info gives the edits and the anchor", {
     edits_kmer("v", cbind(chrom = "chr1", ed), anchor = NULL)
     info <- gvtrack.info("v")
     expect_null(info$anchor)
-    expect_null(info$edits_by)
+    expect_null(info$edits.by)
     expect_equal(colnames(info$edits), c("chrom", "start", "end", "seq"))
-    expect_equal(.gvtrack.get("v")$edits_by, "chrom")
+    expect_equal(.gvtrack.get("v")$edits.by, "chrom")
     edits_kmer("r", ed)
     info <- gvtrack.info("r")
     expect_equal(info$anchor, "center")
-    expect_null(info$edits_by)
+    expect_null(info$edits.by)
     expect_equal(info$edits$row, 1)
     expect_equal(info$edits$seq, "ACGT")
-    expect_equal(.gvtrack.get("r")$edits_by, "row")
+    expect_equal(.gvtrack.get("r")$edits.by, "row")
     # the shifts and a filter leave the edits in place
     gvtrack.iterator("v", sshift = -5, eshift = 5)
     gvtrack.filter("v", data.frame(chrom = "chr1", start = 0, end = 10))
     expect_equal(gvtrack.info("v")$edits$seq, "ACGT")
     # creating the virtual track again without edits drops them
     gvtrack.create("v", NULL, "kmer.count", kmer = "A")
-    expect_false(any(c("edits", "edits_by", "anchor") %in% names(.gvtrack.get("v"))))
+    expect_false(any(c("edits", "edits.by", "anchor") %in% names(.gvtrack.get("v"))))
 })
 
 test_that("chromosome names of the edits resolve as chromosome names do", {

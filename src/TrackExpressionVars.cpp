@@ -208,7 +208,7 @@ struct EditColumns {
 
 // The fetcher a sequence virtual track reads through: the shared one, or one of its own that
 // carries the virtual track's edits. The virtual track holds them as a list element "edits": for
-// edits_by "chrom", literal edits (chrom, start, end, seq) against the genome; for edits_by "row",
+// edits.by "chrom", literal edits (chrom, start, end, seq) against the genome; for edits.by "row",
 // a table by iterator row, whose literal edits for this query (row, 0-based, start, end, seq)
 // gextract() leaves in GVTRACK_ROW_EDITS under the virtual track's name. A query that does not
 // leave them cannot apply the table: init() refuses it.
@@ -219,7 +219,7 @@ GenomeSeqFetch *TrackExpressionVars::vtrack_seqfetch(Track_var &var, SEXP rvtrac
 	if (Rf_isNull(redits))
 		return var.seqfetch;
 
-	SEXP rby = get_rvector_col(rvtrack, "edits_by", vtrack.c_str(), false);
+	SEXP rby = get_rvector_col(rvtrack, "edits.by", vtrack.c_str(), false);
 	if (!Rf_isString(rby) || Rf_length(rby) != 1)
 		verror("Virtual track %s: invalid format of the edits", vtrack.c_str());
 	const bool by_row = !strcmp(CHAR(STRING_ELT(rby, 0)), "row");

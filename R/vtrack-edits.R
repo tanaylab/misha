@@ -369,7 +369,7 @@
 }
 
 # The fields of a virtual track's edits: 'edits' (the literal edits of a 'chrom' table, or a 'row'
-# table with a seed drawn for its unseeded shuffles), 'edits_by' ("chrom" or "row") and 'anchor'.
+# table with a seed drawn for its unseeded shuffles), 'edits.by' ("chrom" or "row") and 'anchor'.
 # A 'row' column next to 'chrom' is ignored.
 .gvtrack_edits_prepare <- function(edits, anchor, name) {
     if (!is.null(anchor) && !(is.character(anchor) && length(anchor) == 1 && !is.na(anchor) && anchor %in% .GVTRACK_EDIT_ANCHORS)) {
@@ -377,7 +377,7 @@
     }
     ed <- .gvtrack_edits_table(edits, name)
     if ("chrom" %in% colnames(ed)) {
-        return(list(edits = .gvtrack_edits_literal(ed, anchor, name), edits_by = "chrom", anchor = anchor))
+        return(list(edits = .gvtrack_edits_literal(ed, anchor, name), edits.by = "chrom", anchor = anchor))
     }
     at <- which(ed$op == "shuffle")
     if (length(at)) {
@@ -391,7 +391,7 @@
             ed$seed[at] <- seed
         }
     }
-    list(edits = ed, edits_by = "row", anchor = anchor)
+    list(edits = ed, edits.by = "row", anchor = anchor)
 }
 
 # Refuses 'edits' for a source that does not read sequence, and 'anchor' without 'edits'
@@ -412,7 +412,7 @@
 
 # Whether the virtual track's edits are a 'row' table
 .gvtrack_edits_by_row <- function(var) {
-    !is.null(var$edits) && identical(var$edits_by, "row")
+    !is.null(var$edits) && identical(var$edits.by, "row")
 }
 
 # The virtual tracks with edits that the expressions name

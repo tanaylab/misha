@@ -13,7 +13,9 @@ gvtrack.create(
   sshift = NULL,
   eshift = NULL,
   filter = NULL,
-  ...
+  ...,
+  edits = NULL,
+  anchor = "center"
 )
 }
 \arguments{
@@ -57,6 +59,19 @@ unrecognised name, or any name passed via \code{...} for a \code{func} that
 takes no additional named parameters, raises an error naming the offending
 argument and the accepted ones. \code{masked.count} / \code{masked.frac}
 are the exception: they warn and ignore the extra arguments.}
+
+\item{edits}{edits of the genome, applied to the sequence the virtual track
+reads: a data frame with one edit per row, or \code{NULL}. Only for a
+sequence virtual track (\code{src = NULL} with a pwm, edit distance, kmer,
+masked or potts function). With a \code{chrom} column the table edits the
+genome; with a \code{row} column and no \code{chrom} each edit belongs to
+one row of the iterator of the query. See the section 'Edits' below.}
+
+\item{anchor}{only with \code{edits}. For edits that change the length
+(insertions, deletions, transplants of another length): the position of
+each piece of sequence the virtual track reads that stays in place,
+\code{"center"} (default), \code{"left"} or \code{"right"}. \code{NULL}
+makes every edit keep the length instead. See the section 'Edits' below.}
 }
 \value{
 None.
@@ -350,6 +365,100 @@ K-mer parameters can be supplied as a list or via named arguments (see examples)
 
 Modify iterator behavior with 'gvtrack.iterator' or 'gvtrack.iterator.2d'.
 }
+\section{Edits}{
+
+With \code{edits}, the virtual track reads the genome with the edits
+applied, so one \code{gextract} puts a value next to the same value on an
+edited genome. Each row of the table is one edit of the half-open span
+\code{[start, end)} (chromosome coordinates on the plus strand; a
+\code{strand} column is not interpreted). The \code{op} column names the
+edit:
+\itemize{
+  \item \code{"seq"}: the span is replaced by the bases in the \code{seq}
+  column (A, C, G, T or N, in either case). Bases of the length of the
+  span are an implant, \code{start == end} is an insertion before
+  \code{start}, and an empty \code{seq} is a deletion.
+  \item \code{"copy"}: a transplant. The span is replaced by the
+  reference sequence of \code{chrom_src}, \code{start_src},
+  \code{end_src}, reverse complemented when the optional
+  \code{strand_src} is -1.
+  \item \code{"revcomp"}: the span is replaced by its reverse complement.
+  \item \code{"shuffle"}: the bases of the span are shuffled by
+  \code{\link{gseq.shuffle}}, keeping the counts of the k-mers of length
+  \code{k} (optional column, 2 when missing or \code{NA}), with the seed in
+  the optional \code{seed} column.
+}
+Edits of one chromosome (or one row) must not overlap. An insertion at the
+start of another edit is allowed and comes first, and insertions at one
+position keep the order of the table.
+
+A \code{chrom} table is turned into the bases it writes when the virtual
+track is created, against the genome of that moment: transplant sources
+and reverse complements are read and shuffles are drawn once, so every
+query of the virtual track sees the same bases. \code{gvtrack.info} returns
+these bases (columns \code{chrom}, \code{start}, \code{end}, \code{seq}).
+A shuffle without a seed is drawn anew by each \code{gvtrack.create}, so
+two virtual tracks made from one such table read different bases; a
+warning says so. Give a \code{seed} when several virtual tracks should
+read the same edited genome.
+
+An edit that keeps the length (as many bases written as replaced) writes
+each base in the case of the reference base it replaces, so
+\code{masked.count} and \code{masked.frac} see the same mask. The bases of
+an edit that changes the length are upper case.
+
+\strong{Edits that change the length.} The sequence a virtual track reads
+keeps its length, so after an insertion or a deletion something has to
+move. The piece of sequence a virtual track reads for an iterator interval
+is the interval after \code{sshift} and \code{eshift}, plus what the
+function reads past its ends (as a motif does with \code{extend = TRUE}).
+With \code{anchor} \code{"left"}, \code{"right"} or \code{"center"} the
+left end, the right end or the middle of each piece stays in place, and
+the bases on the other side of an edit move by its length change. It
+follows that:
+\itemize{
+  \item A piece that touches no edit reads the reference, wherever the
+  edits are: an insertion upstream does not shift it.
+  \item Values are reported by position in the piece. A
+  \code{pwm.max.pos} or a filter is at the coordinates the same column of
+  the piece has without edits.
+  \item Neighbouring pieces each anchor on themselves. On a bin-size
+  iterator the values near a length-changing edit therefore do not come
+  from one coordinate system; for a single picture of the locus use one
+  interval that holds it.
+}
+With \code{anchor = NULL} nothing moves: an edit that replaces
+\code{[s, e)} by \code{m} bases writes over
+\code{[s, s + max(e - s, m))}. An insertion of \code{k} bases overwrites
+the \code{k} bases after it, and a deletion of \code{k} bases is filled by
+the \code{k} bases that follow it (N past the chromosome end). These
+widened spans must not overlap.
+
+\strong{Row tables.} In a table with \code{row} and no \code{chrom},
+\code{row} is the number of a row of the iterator intervals of the query,
+counted from 1 as the \code{intervalID} of \code{gextract} is, and
+positions are coordinates on the chromosome of that row. Each iterator row
+is read with its own edits only, so an intervals table that repeats a
+locus carries many edited versions of it: the values of row \code{r} are
+in the rows of the result with \code{intervalID == r}.
+
+A row table is checked at each query. Only \code{gextract} applies it,
+with an intervals data frame as the iterator and the same rows in the same
+order as the intervals (\code{gextract(expr, lib, iterator = lib)});
+every \code{row} must be one of them. Every other function raises an
+error, among them \code{gsummary}, \code{gquantiles}, \code{gdist},
+\code{gscreen} and \code{gtrack.create}. The chromosome of a row is known
+only at the query, so the table is turned into bases then: bases that are
+not A, C, G, T or N and overlapping edits of a row are reported at the
+query. The seed of a shuffle without one is fixed when the virtual track
+is created, so the same iterator always gives the same bases. Edits that
+lie far from the row they address give a warning, as they usually mean
+rows numbered wrongly.
+
+\code{\link{gextract.variants}} refuses an expression with a virtual track
+that has edits.
+}
+
 \examples{
 \dontshow{
 options(gmax.processes = 2)
