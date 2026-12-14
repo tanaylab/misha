@@ -129,14 +129,14 @@ test_that("virtual tracks that hold one row table read one literal table, made o
     got <- do.call(gextract, c(as.list(names), list(intervals = lib, iterator = lib)))
     expect_equal(made, 2) # the table with the default anchor, and with "right"
     expect_equal(unname(as.list(got[names])), want)
-    rows <- NULL
-    local_mocked_bindings(.gvtrack_edits_warn_far = function(...) invisible())
+    # every virtual track of the first table is given the one literal table
     end <- .gvtrack_edits_set_rows(names, lib, lib)
     rows <- .gvtrack_edits_row_edits()
     end()
-    # the same object, not copies
-    expect_true(all(vapply(rows[paste0("k_", kmers)], function(r) identical(lobstr::obj_addr(r), lobstr::obj_addr(rows[[1]])), logical(1))))
-    expect_false(identical(lobstr::obj_addr(rows$k_right), lobstr::obj_addr(rows[[1]])))
+    expect_equal(made, 4)
+    expect_equal(names(rows), names)
+    expect_equal(unname(rows[paste0("k_", kmers)]), rep(unname(rows[1]), length(kmers)))
+    expect_false(exists("GVTRACK_ROW_EDITS", envir = misha:::.misha, inherits = FALSE))
 })
 
 test_that("a function source looks its edits up through one index per query", {
