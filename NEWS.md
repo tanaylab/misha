@@ -1,3 +1,9 @@
+# misha (development version)
+
+### Features
+
+* New `gpileup()` sums the cis contacts of POINTS tracks on a grid around each anchor, as in PyMisha. It gives the same sums as a `weighted.sum` rectangle per anchor and cell, faster and without building the rectangles. Replicate tracks can be pooled and anchors summed.
+
 # misha 5.24.0
 
 ### Features

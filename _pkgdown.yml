@@ -155,6 +155,7 @@ reference:
       - gextract.variants
       - glookup
       - gpartition
+      - gpileup
       - gquantiles
       - gsample
       - gscreen
