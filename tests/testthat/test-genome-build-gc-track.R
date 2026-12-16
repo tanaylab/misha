@@ -49,6 +49,17 @@ for (format in c("per-chromosome", "indexed")) {
         expect_error(gdb.install_gc_track(root, track = "gc"), "exist")
         expect_equal(gdb.install_gc_track(root, track = "gc", overwrite = TRUE), length(gc_positions("chr1")))
         expect_true(gtrack.exists("gc"))
+        expect_match(gtrack.attr.get("gc", "created.by"), "\"gc\"")
+    })
+
+    test_that(sprintf("a failed overwrite keeps the track it would replace (%s)", format), {
+        root <- make_gc_db(format)
+        gdb.install_gc_track(root, track = "gc")
+        before <- gextract("gc", gintervals.all())
+        local_mocked_bindings(gseq.extract = function(...) stop("read failed"), .package = "misha")
+        expect_error(gdb.install_gc_track(root, track = "gc", overwrite = TRUE), "read failed")
+        expect_equal(gextract("gc", gintervals.all()), before)
+        expect_equal(grep("^gc", gtrack.ls(), value = TRUE), "gc")
     })
 }
 

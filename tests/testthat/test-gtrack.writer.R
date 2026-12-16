@@ -116,6 +116,15 @@ test_that("gtrack.writer takes a vector for one track; a chromosome not written 
     expect_true(all(is.nan(track_values("solo", "chr2", 10))))
 })
 
+test_that("gtrack.writer refuses fractional coordinates", {
+    local_two_chrom_db()
+    w <- gtrack.writer("frac", binsize = 10)
+    expect_error(w$write("chr1", 0, 1.5, 1), "whole numbers")
+    expect_error(w$write("chr1", 0.5, 10, 1), "whole numbers")
+    w$abort()
+    expect_false(gtrack.exists("frac"))
+})
+
 test_that("gtrack.writer rebins as gtrack.create_dense", {
     local_two_chrom_db()
     set.seed(60427)

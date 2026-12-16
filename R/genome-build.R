@@ -2016,7 +2016,14 @@ gdb.install_gc_track <- function(groot, track = "seq.G_or_C", overwrite = FALSE)
     }
     gdb.init(groot)
     if (overwrite && gtrack.exists(track)) {
+        # the replacement is built under another name first, so that a failure keeps the track
+        tmp <- paste0(track, "_gc_", Sys.getpid())
+        on.exit(if (gtrack.exists(tmp)) gtrack.rm(tmp, force = TRUE), add = TRUE)
+        total <- gdb.install_gc_track(groot, tmp)
         gtrack.rm(track, force = TRUE)
+        gtrack.mv(tmp, track)
+        .gtrack.attr.set(track, "created.by", sprintf("gdb.install_gc_track(groot, \"%s\")", track), TRUE)
+        return(invisible(total))
     }
     if (gtrack.exists(track)) {
         stop(sprintf("Track %s already exists", track), call. = FALSE)

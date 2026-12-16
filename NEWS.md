@@ -1,3 +1,11 @@
+# misha (development version)
+
+### Fixes
+
+* A length-keeping edit of a sequence virtual track writes all its bases where a sequence file is shorter than its chromosome; the bases past the file's end were dropped.
+* `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.
+* The `gseq.edit.*` builders and `gtrack.writer()` refuse fractional coordinates.
+
 # misha 5.24.0
 
 ### Features

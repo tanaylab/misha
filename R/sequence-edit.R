@@ -22,6 +22,12 @@
             fn, paste(clash, collapse = ", ")
         ), call. = FALSE)
     }
+    for (col in c("start", "end")) {
+        x <- intervals[[col]]
+        if (!is.numeric(x) || any(x != floor(x), na.rm = TRUE)) {
+            stop(sprintf("%s: start and end must be whole numbers", fn), call. = FALSE)
+        }
+    }
     if (is.null(row)) {
         return(NULL)
     }

@@ -586,13 +586,18 @@ void GenomeSeqFetch::read_interval(const GInterval &interval, const GenomeChromK
 	    interval.end > interval.start && interval.end <= m_piece_start + (int64_t)m_piece.size()) {
 		result.assign(m_piece.begin() + (interval.start - m_piece_start), m_piece.begin() + (interval.end - m_piece_start));
 	} else {
+		// A short .seq file supplies N beyond EOF. Literal edits can replace those bases.
+		const SeqEdits *edits = edits_of(interval.chromid);
+		const bool row_edits = row_has_edits() && interval.chromid == m_row_chromid;
 		read_raw(interval, chromkey, result);
+		if ((edits || row_edits) && interval.end - interval.start > (int64_t)result.size())
+			result.resize(interval.end - interval.start, 'N');
 
 		// Edits that keep the length, in genome coordinates, before the reverse complement.
 		// Their bases carry their case, or take that of the bases they replace (ref_case).
-		if (const SeqEdits *edits = edits_of(interval.chromid))
+		if (edits)
 			edits->overwrite(interval.start, result.data(), (int64_t)result.size());
-		else if (row_has_edits() && interval.chromid == m_row_chromid)
+		else if (row_edits)
 			m_row_edits->overwrite(m_row_idx, interval.start, result.data(), (int64_t)result.size());
 
 		// The substituted base takes the case of the base it replaces, so masked.*
