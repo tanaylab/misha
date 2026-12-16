@@ -29,6 +29,9 @@
 #' @param reduce \code{"none"}: one map per anchor. \code{"sum"}: the sum over
 #'   the anchors.
 #'
+#' Chromosomes are split across up to \code{getOption("gmax.processes")}
+#' worker processes when \code{gmultitasking} is on.
+#'
 #' @return A numeric array \code{[anchor, cell, group]} in the order of
 #'   \code{anchors} and \code{tracks}, or a matrix \code{[cell, group]} with
 #'   \code{reduce = "sum"}. Upper cells are ordered by \code{i}, then \code{j}
@@ -103,15 +106,55 @@ gpileup <- function(tracks, anchors, binsize = 5000, radius = 150000,
     } else {
         data.frame(i = rep(seq_len(side), each = side), j = rep(seq_len(side), side))
     }
-    res <- .gcall(
-        "C_gpileup", lapply(groups, as.character), as.character(anchors$chrom), center,
-        as.numeric(binsize), as.numeric(radius), triangle == "upper", reduce == "sum", .misha_env()
-    )
+    groups <- lapply(groups, as.character)
+    chroms <- as.character(anchors$chrom)
+    pile <- function(rows) {
+        .gcall(
+            "C_gpileup", groups, chroms[rows], center[rows],
+            as.numeric(binsize), as.numeric(radius), triangle == "upper", reduce == "sum", .misha_env()
+        )
+    }
+    by_chrom <- split(seq_along(chroms), chroms)
+    n_workers <- min(length(by_chrom), as.integer(.ggetOption("gmax.processes")))
+    if (.Platform$OS.type != "unix" || !isTRUE(.ggetOption("gmultitasking")) || is.na(n_workers) || n_workers < 2) {
+        res <- pile(seq_along(chroms))
+    } else {
+        res <- .gpileup_parallel(pile, by_chrom, n_workers, length(chroms), reduce == "sum")
+    }
     if (reduce == "sum") {
         dimnames(res) <- list(NULL, names(groups))
     } else {
         dimnames(res) <- list(NULL, NULL, names(groups))
     }
     attr(res, "cells") <- cells
+    res
+}
+
+# One forked job per chromosome, the largest chromosomes first; the slices are
+# put back in anchor order, or added up for reduce = "sum".
+.gpileup_parallel <- function(pile, by_chrom, n_workers, n, pooled) {
+    sizes <- gintervals.all()
+    size <- sizes$end[match(names(by_chrom), sizes$chrom)]
+    by_chrom <- by_chrom[order(-size)]
+    out <- parallel::mclapply(by_chrom, function(rows) {
+        options(gmultitasking = FALSE)
+        pile(rows)
+    }, mc.cores = n_workers, mc.preschedule = FALSE)
+    for (k in seq_along(out)) {
+        if (inherits(out[[k]], "try-error")) {
+            stop(conditionMessage(attr(out[[k]], "condition")), call. = FALSE)
+        }
+        if (!is.numeric(out[[k]])) {
+            stop(sprintf("gpileup: the worker for %s ended without a result (killed, e.g. by the out-of-memory killer, or crashed)", names(by_chrom)[k]), call. = FALSE)
+        }
+    }
+    if (pooled) {
+        return(Reduce(`+`, out))
+    }
+    d <- dim(out[[1]])
+    res <- array(0, c(n, d[2], d[3]))
+    for (k in seq_along(out)) {
+        res[by_chrom[[k]], , ] <- out[[k]]
+    }
     res
 }

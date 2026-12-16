@@ -116,6 +116,17 @@ for (format in c("per-chromosome", "indexed")) {
     })
 }
 
+test_that("chromosome workers give the serial result in anchor order", {
+    pileup_db("indexed")
+    tracks <- import_contacts()
+    withr::local_options(gmultitasking = FALSE)
+    serial <- gpileup(tracks, ANCHORS, BIN, RADIUS)
+    serial_sum <- gpileup(list(both = tracks), ANCHORS, BIN, RADIUS, reduce = "sum")
+    withr::local_options(gmultitasking = TRUE, gmax.processes = 2)
+    expect_identical(gpileup(tracks, ANCHORS, BIN, RADIUS), serial)
+    expect_equal(gpileup(list(both = tracks), ANCHORS, BIN, RADIUS, reduce = "sum"), serial_sum, tolerance = 1e-12)
+})
+
 test_that("gpileup validates its arguments", {
     pileup_db("per-chromosome")
     tracks <- import_contacts()

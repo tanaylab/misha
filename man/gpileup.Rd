@@ -32,7 +32,10 @@ a diagonal cell counts points of both orientations). \code{"full"}: all
 cells.}
 
 \item{reduce}{\code{"none"}: one map per anchor. \code{"sum"}: the sum over
-the anchors.}
+  the anchors.
+
+Chromosomes are split across up to \code{getOption("gmax.processes")}
+worker processes when \code{gmultitasking} is on.}
 }
 \value{
 A numeric array \code{[anchor, cell, group]} in the order of
