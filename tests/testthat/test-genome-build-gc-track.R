@@ -61,6 +61,20 @@ for (format in c("per-chromosome", "indexed")) {
         expect_equal(gextract("gc", gintervals.all()), before)
         expect_equal(grep("^gc", gtrack.ls(), value = TRUE), "gc")
     })
+
+    test_that(sprintf("a failed swap of the new track keeps the old one (%s)", format), {
+        root <- make_gc_db(format)
+        gdb.install_gc_track(root, track = "gc")
+        before <- gextract("gc", gintervals.all())
+        mv <- gtrack.mv
+        local_mocked_bindings(gtrack.mv = function(src, dest) {
+            if (grepl("_gc_[0-9]+$", src)) stop("move failed")
+            mv(src, dest)
+        }, .package = "misha")
+        expect_error(gdb.install_gc_track(root, track = "gc", overwrite = TRUE), "move failed")
+        expect_equal(gextract("gc", gintervals.all()), before)
+        expect_equal(grep("^gc", gtrack.ls(), value = TRUE), "gc")
+    })
 }
 
 test_that("gdb.install_gc_track reads the sequence in chunks", {

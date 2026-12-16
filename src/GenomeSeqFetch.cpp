@@ -586,12 +586,17 @@ void GenomeSeqFetch::read_interval(const GInterval &interval, const GenomeChromK
 	    interval.end > interval.start && interval.end <= m_piece_start + (int64_t)m_piece.size()) {
 		result.assign(m_piece.begin() + (interval.start - m_piece_start), m_piece.begin() + (interval.end - m_piece_start));
 	} else {
-		// A short .seq file supplies N beyond EOF. Literal edits can replace those bases.
+		// A short .seq file gives fewer bases than asked. Edits may write past its end: the read
+		// is padded with a mark for them to overwrite, and keeps the bases up to the last one an
+		// edit wrote (the marks before it read as N), so that it is as long as without edits
+		// unless an edit reaches past the file.
 		const SeqEdits *edits = edits_of(interval.chromid);
 		const bool row_edits = row_has_edits() && interval.chromid == m_row_chromid;
 		read_raw(interval, chromkey, result);
-		if ((edits || row_edits) && interval.end - interval.start > (int64_t)result.size())
-			result.resize(interval.end - interval.start, 'N');
+		const size_t raw = result.size();
+		const bool padded = (edits || row_edits) && interval.end - interval.start > (int64_t)raw;
+		if (padded)
+			result.resize(interval.end - interval.start, '\0');
 
 		// Edits that keep the length, in genome coordinates, before the reverse complement.
 		// Their bases carry their case, or take that of the bases they replace (ref_case).
@@ -599,6 +604,13 @@ void GenomeSeqFetch::read_interval(const GInterval &interval, const GenomeChromK
 			edits->overwrite(interval.start, result.data(), (int64_t)result.size());
 		else if (row_edits)
 			m_row_edits->overwrite(m_row_idx, interval.start, result.data(), (int64_t)result.size());
+		if (padded) {
+			size_t n = result.size();
+			while (n > raw && result[n - 1] == '\0')
+				--n;
+			result.resize(n);
+			std::replace(result.begin() + raw, result.end(), '\0', 'N');
+		}
 
 		// The substituted base takes the case of the base it replaces, so masked.*
 		// sees the same mask. Applied before the reverse complement, in genome

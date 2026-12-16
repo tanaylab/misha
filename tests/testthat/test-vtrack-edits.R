@@ -475,6 +475,27 @@ test_that("an implant over the end of a short sequence file writes all its bases
     }
 })
 
+test_that("an edit elsewhere on the chromosome leaves a read past a short file's end as it is", {
+    dir <- withr::local_tempdir()
+    withr::defer({
+        gvtrack.clear()
+        reset_test_db_root()
+    })
+    db <- file.path(dir, "db")
+    dir.create(file.path(db, "tracks"), recursive = TRUE)
+    dir.create(file.path(db, "seq"))
+    writeBin(charToRaw(strrep("c", 100)), file.path(db, "seq", "chr1.seq"))
+    writeLines("chr1\t1000", file.path(db, "chrom_sizes.txt"))
+    suppressMessages(gsetroot(db))
+    gvtrack.clear()
+    row <- data.frame(chrom = "chr1", start = 90, end = 110)
+    far <- gseq.edit.implant(data.frame(chrom = "chr1", start = 10, end = 12), "AA")
+    gvtrack.create("plain", NULL, "masked.frac")
+    gvtrack.create("edited", NULL, "masked.frac", edits = far)
+    got <- gextract("plain", "edited", intervals = row, iterator = row)
+    expect_equal(got$edited, got$plain)
+})
+
 test_that("a read that starts at the end of a sequence file shorter than its chromosome is N", {
     db <- local_two_chrom_db("per-chromosome")
     withr::defer(gvtrack.clear())
