@@ -108,16 +108,14 @@ gpileup <- function(tracks, anchors, binsize = 5000, radius = 150000,
     }
     groups <- lapply(groups, as.character)
     chroms <- as.character(anchors$chrom)
-    # checked here, so that the index is the row of anchors also when the chromosomes are split
-    # across workers; an unknown chromosome is reported by name below
+    # checked here, before the chromosomes are split across workers, so that an error names the
+    # row of anchors
+    chroms <- as.character(.gchroms(chroms))
     sizes <- gintervals.all()
-    known <- tryCatch(as.character(.gchroms(chroms)), error = function(e) NULL)
-    if (!is.null(known)) {
-        lim <- sizes$end[match(known, as.character(sizes$chrom))]
-        bad <- which(center < 0 | center >= lim | center != floor(center))
-        if (length(bad)) {
-            stop(sprintf("Anchor %d is outside its chromosome", bad[1]), call. = FALSE)
-        }
+    lim <- sizes$end[match(chroms, as.character(sizes$chrom))]
+    bad <- which(is.na(center) | center < 0 | center >= lim | center != floor(center))
+    if (length(bad)) {
+        stop(sprintf("Anchor %d is outside its chromosome", bad[1]), call. = FALSE)
     }
     pile <- function(rows) {
         .gcall(

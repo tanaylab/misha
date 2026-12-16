@@ -128,6 +128,9 @@ test_that("chromosome workers give the serial result in anchor order", {
     # an anchor outside its chromosome is reported by its row of anchors, as without workers
     bad <- rbind(ANCHORS, data.frame(chrom = "chr2", start = 299999, end = 300001))
     expect_error(gpileup(tracks, bad, BIN, RADIUS), "Anchor 8 is outside")
+    na <- rbind(ANCHORS, data.frame(chrom = "chr2", start = NA, end = NA))
+    expect_error(gpileup(tracks, na[, c("chrom", "start")], BIN, RADIUS), "Anchor 8 is outside")
+    expect_error(gpileup(tracks, rbind(bad, data.frame(chrom = "chrZ", start = 1, end = 2)), BIN, RADIUS), "chrZ")
 })
 
 test_that("gpileup validates its arguments", {
