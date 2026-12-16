@@ -179,6 +179,12 @@ test_that("the other columns of the intervals are carried", {
     expect_identical(tr$strand, c(1, -1, 1, -1))
 })
 
+test_that("the builders refuse fractional coordinates", {
+    expect_error(gseq.edit.delete(data.frame(chrom = "chr1", start = 0.5, end = 101)), "whole numbers")
+    expect_error(gseq.edit.insert(data.frame(chrom = "chr1", start = 100.5, end = 100.5), "A"), "whole numbers")
+    expect_error(gseq.edit.implant(data.frame(chrom = "chr1", start = 100, end = 102.5), "AC", row = 1), "whole numbers")
+})
+
 test_that("a carried column named like an edits column is an error", {
     peaks <- edit_peaks()
     src <- data.frame(chrom = "chr2", start = 100, end = 130)

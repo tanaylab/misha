@@ -2,7 +2,13 @@
 
 ### Features
 
-* New `gpileup()` sums the cis contacts of POINTS tracks on a grid around each anchor, as in PyMisha. It gives the same sums as a `weighted.sum` rectangle per anchor and cell, faster and without building the rectangles. Replicate tracks can be pooled, anchors summed, and chromosomes run in parallel.
+* New `gpileup()` sums the cis contacts of POINTS tracks on a grid around each anchor, as in PyMisha, without building a rectangle per anchor and cell. Replicate tracks can be pooled, anchors summed, and chromosomes run in parallel.
+
+### Fixes
+
+* Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.
+* `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.
+* The `gseq.edit.*` builders and `gtrack.writer()` refuse fractional coordinates.
 
 # misha 5.24.0
 

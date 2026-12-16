@@ -410,6 +410,9 @@ print.gtrack.writer <- function(x, ...) {
     if (anyNA(starts) || anyNA(ends)) {
         stop("starts and ends must not be NA", call. = FALSE)
     }
+    if (any(starts != floor(starts)) || any(ends != floor(ends))) {
+        stop("starts and ends must be whole numbers", call. = FALSE)
+    }
     if (length(starts) && min(starts) < 0) {
         stop("starts must not be negative", call. = FALSE)
     }

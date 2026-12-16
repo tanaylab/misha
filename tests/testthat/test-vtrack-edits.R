@@ -453,6 +453,49 @@ test_that("an edit across the end of a short sequence file", {
     }
 })
 
+test_that("an implant over the end of a short sequence file writes all its bases", {
+    dir <- withr::local_tempdir()
+    withr::defer({
+        gvtrack.clear()
+        reset_test_db_root()
+    })
+    db <- file.path(dir, "db")
+    dir.create(file.path(db, "tracks"), recursive = TRUE)
+    dir.create(file.path(db, "seq"))
+    writeBin(charToRaw(strrep("C", 100)), file.path(db, "seq", "chr1.seq"))
+    writeLines("chr1\t1000", file.path(db, "chrom_sizes.txt"))
+    suppressMessages(gsetroot(db))
+    gvtrack.clear()
+    # two bases the file holds and two it does not
+    row <- data.frame(chrom = "chr1", start = 98, end = 102)
+    for (by_row in c(FALSE, TRUE)) {
+        ed <- if (by_row) gseq.edit.implant(row, "AAAA", row = 1) else gseq.edit.implant(row, "AAAA")
+        gvtrack.create("v", NULL, "kmer.count", kmer = "A", edits = ed)
+        expect_equal(gextract("v", intervals = row, iterator = row)$v, 4, info = as.character(by_row))
+    }
+})
+
+test_that("an edit elsewhere on the chromosome leaves a read past a short file's end as it is", {
+    dir <- withr::local_tempdir()
+    withr::defer({
+        gvtrack.clear()
+        reset_test_db_root()
+    })
+    db <- file.path(dir, "db")
+    dir.create(file.path(db, "tracks"), recursive = TRUE)
+    dir.create(file.path(db, "seq"))
+    writeBin(charToRaw(strrep("c", 100)), file.path(db, "seq", "chr1.seq"))
+    writeLines("chr1\t1000", file.path(db, "chrom_sizes.txt"))
+    suppressMessages(gsetroot(db))
+    gvtrack.clear()
+    row <- data.frame(chrom = "chr1", start = 90, end = 110)
+    far <- gseq.edit.implant(data.frame(chrom = "chr1", start = 10, end = 12), "AA")
+    gvtrack.create("plain", NULL, "masked.frac")
+    gvtrack.create("edited", NULL, "masked.frac", edits = far)
+    got <- gextract("plain", "edited", intervals = row, iterator = row)
+    expect_equal(got$edited, got$plain)
+})
+
 test_that("a read that starts at the end of a sequence file shorter than its chromosome is N", {
     db <- local_two_chrom_db("per-chromosome")
     withr::defer(gvtrack.clear())
