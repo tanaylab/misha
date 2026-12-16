@@ -125,6 +125,9 @@ test_that("chromosome workers give the serial result in anchor order", {
     withr::local_options(gmultitasking = TRUE, gmax.processes = 2)
     expect_identical(gpileup(tracks, ANCHORS, BIN, RADIUS), serial)
     expect_equal(gpileup(list(both = tracks), ANCHORS, BIN, RADIUS, reduce = "sum"), serial_sum, tolerance = 1e-12)
+    # an anchor outside its chromosome is reported by its row of anchors, as without workers
+    bad <- rbind(ANCHORS, data.frame(chrom = "chr2", start = 299999, end = 300001))
+    expect_error(gpileup(tracks, bad, BIN, RADIUS), "Anchor 8 is outside")
 })
 
 test_that("gpileup validates its arguments", {
