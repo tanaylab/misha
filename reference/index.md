@@ -283,6 +283,8 @@ Data manipulation functions
   Returns values from a lookup table based on track expression
 - [`gpartition()`](https://tanaylab.github.io/misha/reference/gpartition.md)
   : Partitions the values of track expression
+- [`gpileup()`](https://tanaylab.github.io/misha/reference/gpileup.md) :
+  Sum cis contacts on a grid centered on each anchor
 - [`gquantiles()`](https://tanaylab.github.io/misha/reference/gquantiles.md)
   : Calculates quantiles of a track expression
 - [`gsample()`](https://tanaylab.github.io/misha/reference/gsample.md) :
