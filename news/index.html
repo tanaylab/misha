@@ -43,7 +43,14 @@
 <h2 class="pkg-version" data-toc-text="development version" id="misha-development-version">misha (development version)<a class="anchor" aria-label="anchor" href="#misha-development-version"></a></h2>
 <div class="section level4">
 <h4 id="features-development-version">Features<a class="anchor" aria-label="anchor" href="#features-development-version"></a></h4>
-<ul><li>New <code><a href="../reference/gpileup.html">gpileup()</a></code> sums the cis contacts of POINTS tracks on a grid around each anchor, as in PyMisha. It gives the same sums as a <code>weighted.sum</code> rectangle per anchor and cell, faster and without building the rectangles. Replicate tracks can be pooled, anchors summed, and chromosomes run in parallel.</li>
+<ul><li>New <code><a href="../reference/gpileup.html">gpileup()</a></code> sums the cis contacts of POINTS tracks on a grid around each anchor, as in PyMisha, without building a rectangle per anchor and cell. Replicate tracks can be pooled, anchors summed, and chromosomes run in parallel.</li>
+</ul></div>
+<div class="section level4">
+<h4 id="fixes-development-version">Fixes<a class="anchor" aria-label="anchor" href="#fixes-development-version"></a></h4>
+<ul><li>Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.</li>
+<li>
+<code>gdb.install_gc_track(overwrite = TRUE)</code> keeps the existing track if building its replacement fails.</li>
+<li>The <code>gseq.edit.*</code> builders and <code><a href="../reference/gtrack.writer.html">gtrack.writer()</a></code> refuse fractional coordinates.</li>
 </ul></div>
 </div>
     <div class="section level2">
