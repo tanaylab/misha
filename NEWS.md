@@ -1,8 +1,12 @@
 # misha (development version)
 
+### Features
+
+* New `gpileup()` sums the cis contacts of POINTS tracks on a grid around each anchor, as in PyMisha, without building a rectangle per anchor and cell. Replicate tracks can be pooled, anchors summed, and chromosomes run in parallel.
+
 ### Fixes
 
-* A length-keeping edit of a sequence virtual track writes all its bases where a sequence file is shorter than its chromosome; the bases past the file's end were dropped.
+* Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.
 * `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.
 * The `gseq.edit.*` builders and `gtrack.writer()` refuse fractional coordinates.
 
