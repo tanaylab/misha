@@ -20,6 +20,7 @@
 #include "GenomeChromKey.h"
 #include "GenomeUtils.h"
 #include "GInterval.h"
+#include "ReadAhead.h"
 #include "TGLException.h"
 
 // Forward declaration
@@ -192,6 +193,12 @@ public:
 	bool has_substitution() const { return m_sub.chromid >= 0; }
 	void read_interval(const GInterval &interval, const GenomeChromKey &chromkey, std::vector<char> &result);
 
+	// Asks the kernel to read ahead the sequence of these intervals, cut to their chromosomes,
+	// before they are read (ReadAhead.h); budget is lowered by the bytes asked for. Nothing for a
+	// FASTA genome.
+	void ask_read_ahead(const GInterval *intervals, size_t num_intervals, const GenomeChromKey &chromkey,
+	                    uint64_t &budget);
+
 	// The edits every read carries from now on, by chromosome id, and the anchor of those that
 	// change the length (as SeqEdits::window takes it). An edit that keeps the length is
 	// written over each read. One that changes it is seen only by the reads inside a piece
@@ -266,6 +273,11 @@ private:
 	// Reads size bytes at offset of the open file into buf; returns the number of bytes read.
 	uint64_t read_file(int64_t offset, char *buf, uint64_t size);
 	void reset_readahead();
+
+	// ask_read_ahead: what was asked for or skipped last, by chromosome (offsets in its file), and
+	// the ranges of a call
+	std::unordered_map<int, ReadAhead::Last> m_ra_last;
+	std::vector<ReadAhead::Range> m_ra_ranges;
 
 	// Single-interval cache for sequence-based vtracks
 	bool               m_cache_valid;

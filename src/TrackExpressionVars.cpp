@@ -24,6 +24,7 @@
 #include "TrackExpressionVars.h"
 #include "TrackExpressionParams.h"
 #include "GenomeSeqFetch.h"
+#include "ReadAhead.h"
 #include "TrackVarProcessor.h"
 #include "IntervVarProcessor.h"
 #include "ValueVarProcessor.h"
@@ -2776,6 +2777,7 @@ void TrackExpressionVars::set_vars_intervals(const GInterval *intervals, unsigne
 		double              *vals;
 	};
 	vector<Dense_track> tracks;
+	uint64_t budget = ReadAhead::buffer_bytes();
 
 	// a run of intervals of one chromosome at a time
 	for (unsigned first = 0, last; first < num_intervals; first = last) {
@@ -2786,6 +2788,7 @@ void TrackExpressionVars::set_vars_intervals(const GInterval *intervals, unsigne
 		if (m_interval1d.chromid != chromid)
 			start_chrom(intervals[first]);
 		m_interval1d = intervals[last - 1];
+		read_ahead(intervals + first, last - first, budget);
 
 		tracks.clear();
 		for (Track_var &var : m_track_vars) {
@@ -2830,6 +2833,37 @@ void TrackExpressionVars::set_vars_intervals(const GInterval *intervals, unsigne
 		} catch (TGLException &e) {
 			verror("%s", e.msg());
 		}
+	}
+}
+
+bool TrackExpressionVars::reads_dense_tracks() const
+{
+	for (const Track_n_imdf &track_n_imdf : m_track_n_imdfs) {
+		if (track_n_imdf.type == GenomeTrack::FIXED_BIN && !track_n_imdf.imdf2d && !is_sequence_track_n_imdf(track_n_imdf))
+			return true;
+	}
+	return false;
+}
+
+void TrackExpressionVars::read_ahead(const GInterval *intervals, unsigned num_intervals, uint64_t &budget)
+{
+	if (!num_intervals || !budget)
+		return;
+
+	const int chromid = intervals[0].chromid;
+	if (m_interval1d.chromid != chromid) {
+		start_chrom(intervals[0]);
+		m_interval1d = intervals[0];
+	}
+
+	const int64_t chrom_size = (int64_t)m_iu.get_chromkey().get_chrom_size(chromid);
+	for (const Track_n_imdf &track_n_imdf : m_track_n_imdfs) {
+		if (track_n_imdf.type != GenomeTrack::FIXED_BIN || track_n_imdf.has_only_sequence_functions ||
+			track_n_imdf.imdf2d || !track_n_imdf.track)
+			continue;
+		const Iterator_modifier1D *imdf = track_n_imdf.imdf1d;
+		((GenomeTrackFixedBin *)track_n_imdf.track.get())
+			->read_ahead(intervals, num_intervals, imdf ? imdf->sshift : 0, imdf ? imdf->eshift : 0, chrom_size, budget);
 	}
 }
 

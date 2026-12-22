@@ -160,6 +160,7 @@ extern "C" {
     extern SEXP C_test_leak_scope(void);
     extern SEXP C_test_file_size_limit(SEXP);
     extern SEXP C_test_address_space_limit(SEXP);
+    extern SEXP C_test_readahead_stats(SEXP, SEXP);
     extern SEXP C_take_write_error(SEXP);
     extern SEXP C_gfile_ids(SEXP);
     extern SEXP C_gfile_nlinks(SEXP);
@@ -321,6 +322,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_test_leak_scope", (DL_FUNC)&C_test_leak_scope, 0},
     {"C_test_file_size_limit", (DL_FUNC)&C_test_file_size_limit, 1},
     {"C_test_address_space_limit", (DL_FUNC)&C_test_address_space_limit, 1},
+    {"C_test_readahead_stats", (DL_FUNC)&C_test_readahead_stats, 2},
     {"C_take_write_error", (DL_FUNC)&C_take_write_error, 1},
     {"C_gfile_ids", (DL_FUNC)&C_gfile_ids, 1},
     {"C_gexpr_vtracks", (DL_FUNC)&C_gexpr_vtracks, 2},

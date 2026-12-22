@@ -345,8 +345,17 @@ public:
 	void set_vars_bins(const GInterval *intervals, int64_t first_bin, int64_t bin_size, unsigned num_bins, unsigned idx);
 
 	// For dense_tracks_only() variables: sets slots 0, ..., num_intervals - 1 of every variable as
-	// set_vars() sets them for intervals[0], ..., intervals[num_intervals - 1], any 1D intervals.
+	// set_vars() sets them for intervals[0], ..., intervals[num_intervals - 1], any 1D intervals. What
+	// the intervals of each chromosome read is asked for ahead first (read_ahead).
 	void set_vars_intervals(const GInterval *intervals, unsigned num_intervals);
+
+	// Whether set_vars() reads a dense track: a track named as is or the source of a 1D virtual track
+	bool reads_dense_tracks() const;
+
+	// Asks the kernel to read ahead what the dense tracks, shifted or not, will read for these 1D
+	// intervals, all of one chromosome, before any of it is read (ReadAhead.h), opening that
+	// chromosome as set_vars() opens it; budget is lowered by the bytes asked for.
+	void read_ahead(const GInterval *intervals, unsigned num_intervals, uint64_t &budget);
 
 	// Whether every variable is the avg, sum, min or max of a dense track (a virtual track, shifted
 	// or not, or the track named as is) with no filter, percentile, slice or 2D shift, there are no
