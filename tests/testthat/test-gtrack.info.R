@@ -42,3 +42,21 @@ test_that("gtrack.info works", {
         )
     )
 })
+
+test_that("gtrack.info(validate = TRUE) checks the index of a 2D track as a 2D index", {
+    gdir.create("temp", showWarnings = FALSE)
+    track <- "temp.info_validate_2d"
+    gtrack.rm(track, force = TRUE)
+    withr::defer(gtrack.rm(track, force = TRUE))
+    intervs <- gintervals.2d(
+        chroms1 = c(1, 2), starts1 = c(100, 300), ends1 = c(200, 400),
+        chroms2 = c(1, 2), starts2 = c(300, 500), ends2 = c(400, 600)
+    )
+    gtrack.2d.create(track, "", intervs, c(1, 2))
+    gtrack.2d.convert_to_indexed(track, remove.old = TRUE)
+
+    info <- gtrack.info(track, validate = TRUE)
+    expect_equal(info$type, "rectangles")
+    expect_equal(info$format, "indexed")
+    expect_equal(gtrack.info(track), info)
+})

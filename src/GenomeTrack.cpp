@@ -157,10 +157,11 @@ GenomeTrack::ChromFiles::ChromFiles(const GenomeChromKey &chromkey, const string
 	// the name with "chr" added or removed
 	auto toggled = [](const string &name) { return name.compare(0, 3, "chr") ? "chr" + name : name.substr(3); };
 
-	// also by the "chr" toggle, which the aliases of over 1000 contigs without "chr" leave out (.compute_chrom_aliases)
+	// also by the "chr" toggle, which the aliases of over 1000 contigs without "chr" leave out (.compute_chrom_aliases);
+	// not by the aliases of chrom_aliases.tsv, which files are not named by
 	auto find_chromid = [&chromkey, &toggled](const string &name) {
-		int chromid = chromkey.find_chromid(name);
-		return chromid >= 0 ? chromid : chromkey.find_chromid(toggled(name));
+		int chromid = chromkey.find_chromid_basic(name);
+		return chromid >= 0 ? chromid : chromkey.find_chromid_basic(toggled(name));
 	};
 
 	unordered_map<string, string> unreachable;

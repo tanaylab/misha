@@ -420,7 +420,9 @@
 #     every .gcall(). Keeping this small bounds per-call overhead.
 #   - The full map (including TSV extras) goes to .misha$CHROM_ALIAS_ENV, used
 #     by the R-side .gchroms() for query-time alias resolution. The C++ side
-#     never sees it.
+#     does not get it: its chromosome key reads chrom_aliases.tsv itself, at the
+#     first name that is neither a chromosome nor a CHROM_ALIAS alias
+#     (GenomeChromKey::set_aliases_file).
 # Self-mapping entries (chrom -> chrom) are kept in the alias map so that
 # .gchroms() always takes the alias-resolution path for canonical names; that
 # path returns chroms typed by ALLGENOME's factor, while the fast "all
@@ -616,7 +618,8 @@
     # CHROM_ALIAS is what the C++ IntervUtils constructor reads on every
     # .gcall(). Iterating it costs ~2 hash ops per entry, so we only put the
     # basic toggles (chr-prefix + MT) here. TSV-derived extras stay in the
-    # R-only env mirror and are invisible to the C++ side.
+    # R-only env mirror; the C++ side reads them from chrom_aliases.tsv when it
+    # first meets a name it does not know.
     if (n_basic > 0L && n_basic <= length(alias_map)) {
         cpp_map <- alias_map[seq_len(n_basic)]
     } else {

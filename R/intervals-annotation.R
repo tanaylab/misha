@@ -221,7 +221,7 @@ gintervals.annotate <- function(intervals,
             result[[dist_col]] <- rep(NA_real_, n)
         }
         result$.orig_order <- NULL
-        return(result)
+        return(.gintervals.save_set_or_return(result, intervals.set.out))
     }
 
     # The neighbors result is the query columns, then the annotation columns, then

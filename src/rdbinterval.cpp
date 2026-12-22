@@ -127,6 +127,18 @@ const GenomeChromKey &IntervUtils::get_or_build_chrom_key(SEXP envir)
 		}
 	}
 
+	// The aliases of <groot>/chrom_aliases.tsv, which .gchroms() resolves on the R side but CHROM_ALIAS
+	// leaves out: the file is read at the first name that is neither a chromosome nor an alias of
+	// CHROM_ALIAS, so the C++ paths (data frames of intervals, set operations, track creation,
+	// imports) take them too
+	SEXP groot = find_in_misha(envir, "GROOT");
+	if (Rf_isString(groot) && Rf_length(groot) == 1 && STRING_ELT(groot, 0) != NA_STRING) {
+		string aliases_path = string(CHAR(STRING_ELT(groot, 0))) + "/chrom_aliases.tsv";
+		struct stat st;
+		if (!stat(aliases_path.c_str(), &st) && !S_ISDIR(st.st_mode))
+			new_key->set_aliases_file(aliases_path);
+	}
+
 	std::lock_guard<std::mutex> lock(s_chrom_key_cache_mutex);
 	// Double-checked: another thread may have populated since our miss check.
 	if (s_chrom_key_cache &&

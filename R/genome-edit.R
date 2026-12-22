@@ -33,10 +33,11 @@
 #' @param create_trackdb Logical. If \code{TRUE}, creates a misha trackdb from
 #'   the output FASTA using \code{gdb.create}.
 #' @param trackdb_path Path for the new trackdb. Defaults to
-#'   \code{<dirname(output)>/trackdb}.
+#'   \code{<dirname(output)>/trackdb}. It cannot be the directory of
+#'   \code{output} or a directory above it.
 #' @param line_width Integer. Number of bases per FASTA line. Default: 80.
-#' @param overwrite Logical. If \code{TRUE}, overwrite existing output file.
-#'   Default: \code{FALSE}.
+#' @param overwrite Logical. If \code{TRUE}, overwrite existing output file
+#'   and replace an existing \code{trackdb_path}. Default: \code{FALSE}.
 #'
 #' @return Invisibly returns the output FASTA path.
 #'
@@ -115,6 +116,21 @@ ggenome.implant <- function(intervals, donor, output, genome_fasta = NULL,
     if (create_trackdb) {
         if (is.null(trackdb_path)) {
             trackdb_path <- file.path(dirname(output), "trackdb")
+        }
+        # the output's own directory, or one above it: replacing it would remove the output file and
+        # everything else in it, also with overwrite = TRUE
+        if (dir.exists(trackdb_path)) {
+            tdb <- normalizePath(trackdb_path)
+            d <- normalizePath(out_dir)
+            repeat {
+                if (identical(d, tdb)) {
+                    stop(sprintf("trackdb_path %s holds the output file %s: give another directory", trackdb_path, output), call. = FALSE)
+                }
+                if (identical(dirname(d), d)) {
+                    break
+                }
+                d <- dirname(d)
+            }
         }
         if (dir.exists(trackdb_path) && !overwrite) {
             stop(sprintf("Trackdb directory already exists: %s. Use overwrite = TRUE to replace it.", trackdb_path), call. = FALSE)
