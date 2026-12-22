@@ -9,6 +9,9 @@
 * Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.
 * `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.
 * The `gseq.edit.*` builders and `gtrack.writer()` refuse fractional coordinates.
+* The aliases of `<groot>/chrom_aliases.tsv` are taken wherever a chromosome is named, as the import error message says: in data frames of intervals given to `gextract()`, `gscreen()`, `gsummary()`, `gseq.extract()`, `gtrack.create_sparse()`, the interval set operations and the other functions that read them in C++, and in the files of `gtrack.import()` and the other imports. Only the functions that resolve names in R, such as `gintervals()`, took them. The file is read at the first name that is neither a chromosome nor a built-in alias.
+* **Behavior fix:** `gintervals.2d.union()` and `gintervals.2d.intersect()` resolve chromosome aliases: `1` for `chr1` gave `NA` chromosomes in the union and no rows in the intersection.
+* **Behavior fix:** `gdb.build_genome()` from NCBI names the contigs of a GCA assembly by `chrom_naming` and writes their aliases. Its FASTA names them by GenBank accession, so they kept that name and `chrom_aliases.tsv` mapped the aliases to names not in the database (`NA` for an assembly without RefSeq accessions).
 
 # misha 5.24.0
 

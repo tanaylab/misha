@@ -84,7 +84,9 @@ gintervals.2d.band_intersect <- function(intervals = NULL, band = NULL, interval
     if (!all(ok)) {
         stop(sprintf("Invalid format of interval at index %d", which(!ok)[1]), call. = FALSE)
     }
-    intervals
+    # the database's names for aliases (1 for chr1, or a name of chrom_aliases.tsv), so that rows that
+    # name one chromosome two ways meet, and the result is not NA where the input named an alias
+    .gnormalize_chrom_names(intervals)
 }
 
 
