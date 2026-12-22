@@ -275,7 +275,7 @@ void TextChunkReader::reserve(size_t n)
 
 		if (m_len)
 			memcpy(buf.get(), m_buf.get(), m_len);
-		m_buf = move(buf);
+		m_buf = std::move(buf);
 		m_cap = cap;
 	}
 }
