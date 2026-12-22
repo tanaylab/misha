@@ -953,6 +953,11 @@ void ParquetWriter::Rows::clear()
 void ParquetWriter::open(const string &filename, const vector<string> &value_names, bool int64_coords, const string &created_by, const string &name,
                          const vector<vector<pair<string, string>>> &value_metadata, unsigned num_threads)
 {
+	// a batch of an earlier file that is still being written uses m_meta, m_offset and m_fd
+	if (m_writer.joinable())
+		m_writer.join();
+	m_writer_error = nullptr;
+
 	const char *coords[] = { "chrom", "start", "end" };
 
 	for (size_t i = 0; i < value_names.size(); ++i) {
@@ -987,9 +992,6 @@ void ParquetWriter::open(const string &filename, const vector<string> &value_nam
 		}
 	}
 
-	if (m_writer.joinable())
-		m_writer.join();
-	m_writer_error = nullptr;
 	m_int64_coords = int64_coords;
 	m_num_threads = max(num_threads, 1u);
 	m_chrom.clear();
