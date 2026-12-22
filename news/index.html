@@ -51,6 +51,11 @@
 <li>
 <code>gdb.install_gc_track(overwrite = TRUE)</code> keeps the existing track if building its replacement fails.</li>
 <li>The <code>gseq.edit.*</code> builders and <code><a href="../reference/gtrack.writer.html">gtrack.writer()</a></code> refuse fractional coordinates.</li>
+<li>Chromosome aliases of <code>chrom_aliases.tsv</code> are accepted wherever a chromosome is named, including interval data frames given to <code><a href="../reference/gextract.html">gextract()</a></code>, <code><a href="../reference/gscreen.html">gscreen()</a></code> and the set operations, and imported files.</li>
+<li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gintervals.2d.union.html">gintervals.2d.union()</a></code> and <code><a href="../reference/gintervals.2d.intersect.html">gintervals.2d.intersect()</a></code> resolve chromosome aliases (<code>1</code> for <code>chr1</code>); they returned <code>NA</code> chromosomes or no rows.</li>
+<li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gdb.build_genome.html">gdb.build_genome()</a></code> from NCBI names the contigs of a GCA assembly by <code>chrom_naming</code> and writes valid aliases for them.</li>
 <li>Opening a database from many sessions at once no longer leaves its <code>.db.cache</code> marked dirty, which made every later session rescan.</li>
 <li>A <code>.db.cache</code> lock left by a killed session is recognised as stale also when the file server’s clock differs from the host’s.</li>
 <li>

@@ -20,6 +20,21 @@
 - The `gseq.edit.*` builders and
   [`gtrack.writer()`](https://tanaylab.github.io/misha/reference/gtrack.writer.md)
   refuse fractional coordinates.
+- Chromosome aliases of `chrom_aliases.tsv` are accepted wherever a
+  chromosome is named, including interval data frames given to
+  [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md),
+  [`gscreen()`](https://tanaylab.github.io/misha/reference/gscreen.md)
+  and the set operations, and imported files.
+- **Behavior fix:**
+  [`gintervals.2d.union()`](https://tanaylab.github.io/misha/reference/gintervals.2d.union.md)
+  and
+  [`gintervals.2d.intersect()`](https://tanaylab.github.io/misha/reference/gintervals.2d.intersect.md)
+  resolve chromosome aliases (`1` for `chr1`); they returned `NA`
+  chromosomes or no rows.
+- **Behavior fix:**
+  [`gdb.build_genome()`](https://tanaylab.github.io/misha/reference/gdb.build_genome.md)
+  from NCBI names the contigs of a GCA assembly by `chrom_naming` and
+  writes valid aliases for them.
 - Opening a database from many sessions at once no longer leaves its
   `.db.cache` marked dirty, which made every later session rescan.
 - A `.db.cache` lock left by a killed session is recognised as stale
