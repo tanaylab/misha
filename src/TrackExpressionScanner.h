@@ -123,6 +123,19 @@ private:
 	bool            m_bulk_minmax{false};
 	// whether eval_next() sets a batch's values after its intervals (see can_fill_intervals_bulk())
 	bool            m_bulk_intervals{false};
+	// fill_bins_bulk(): the runs of bins of the buffer, each of one scope interval (num_bins 0: the
+	// one slot of an empty scope interval); with set_vars_read_ahead(), the pieces of one chromosome
+	// of the buffer that are read ahead
+	struct Bulk_run {
+		unsigned first;
+		int64_t  first_bin;
+		unsigned num_bins;
+	};
+	vector<Bulk_run> m_bulk_runs;
+	vector<GInterval> m_ahead;
+	// whether eval_next() sets the values of the 1D buffer's slots after its intervals, with
+	// set_vars_read_ahead(): any other 1D buffer whose variables read a dense track
+	bool            m_read_ahead_slots{false};
 
 	struct {
 		GIntervals   intervals;  // iterator intervals
@@ -169,6 +182,7 @@ private:
 	bool can_fill_bins_bulk() const;
 	bool can_fill_intervals_bulk() const;
 	void fill_bins_bulk();
+	void set_vars_read_ahead();
 	void report_progress();
 
 	void verify_1d_iter(GIntervalsFetcher1D *scope1d, GIntervalsFetcher2D *scope2d) const;

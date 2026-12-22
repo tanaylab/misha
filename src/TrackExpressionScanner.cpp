@@ -28,6 +28,7 @@
 
 #include "GenomeTrack.h"
 #include "GenomeTrackFixedBin.h"
+#include "ReadAhead.h"
 #include "TrackExpressionBigSet1DIterator.h"
 #include "TrackExpressionBigSet2DIterator.h"
 #include "TrackExpressionCartesianGridIterator.h"
@@ -308,6 +309,8 @@ bool TrackExprScanner::begin(const vector<string> &track_exprs, GIntervalsFetche
 	m_bulk_bins = can_fill_bins_bulk();
 	m_bulk_minmax = m_bulk_bins && !m_expr_vars.dense_tracks_only();
 	m_bulk_intervals = can_fill_intervals_bulk();
+	m_read_ahead_slots = m_expr_itr->is_1d() && !m_bulk_bins && !m_bulk_intervals && !m_rows && !m_row_subs &&
+		!m_expr_vars.has_row_edits() && m_expr_vars.reads_dense_tracks();
 
 	return next();
 }
@@ -349,9 +352,11 @@ bool TrackExprScanner::eval_next()
 				fill_bins_bulk();
 			else {
 				for (m_eval_buf_size = 0; m_eval_buf_size < m_eval_buf_limit && !m_expr_itr->isend(); ++m_eval_buf_size)
-					fill_slot1d(m_eval_buf_size, !m_bulk_intervals);
+					fill_slot1d(m_eval_buf_size, !m_bulk_intervals && !m_read_ahead_slots);
 				if (m_bulk_intervals)
 					m_expr_vars.set_vars_intervals(&m_1d.expr_itr_intervals[0], m_eval_buf_size);
+				else if (m_read_ahead_slots)
+					set_vars_read_ahead();
 			}
 
 			// Pad the remainder with sentinel values so R-side vectors remain valid
@@ -468,6 +473,31 @@ void TrackExprScanner::fill_slot1d(unsigned idx, bool set_vars)
 	m_expr_itr->next();
 }
 
+// Sets the values of the slots of the 1D buffer as fill_slot1d() sets them, a chromosome at a time,
+// after what the dense tracks read for that chromosome's slots is asked for ahead
+// (TrackExpressionVars::read_ahead): the slots that follow each other on the chromosome are asked
+// for as one piece.
+void TrackExprScanner::set_vars_read_ahead()
+{
+	const GInterval *intervals = &m_1d.expr_itr_intervals[0];
+	uint64_t budget = ReadAhead::buffer_bytes();
+
+	for (unsigned first = 0, last; first < m_eval_buf_size; first = last) {
+		const int chromid = intervals[first].chromid;
+		m_ahead.clear();
+		for (last = first; last < m_eval_buf_size && intervals[last].chromid == chromid; ++last) {
+			if (!m_ahead.empty() && intervals[last].start <= m_ahead.back().end && intervals[last].start >= m_ahead.back().start)
+				m_ahead.back().end = max(m_ahead.back().end, intervals[last].end);
+			else
+				m_ahead.emplace_back(chromid, intervals[last].start, intervals[last].end, 0);
+		}
+		m_expr_vars.read_ahead(m_ahead.data(), (unsigned)m_ahead.size(), budget);
+
+		for (unsigned i = first; i < last; ++i)
+			m_expr_vars.set_vars(intervals[i], i);
+	}
+}
+
 // With a fixed-bin iterator and only dense tracks named as is in the expressions
 // (TrackExpressionVars::dense_tracks_only), the value of an iterator interval is the mean of the
 // track's bins it overlaps: the value of the one bin it lies in when the track's bin size is the
@@ -504,12 +534,15 @@ bool TrackExprScanner::can_fill_intervals_bulk() const
 
 // Fills the 1D buffers as fill_slot1d() would, a run of bins of one scope interval at a time:
 // the intervals are clipped to the scope interval as TrackExpressionFixedBinIterator::next() clips
-// them, and the values come from TrackExpressionVars::set_vars_bins() or set_vars_minmax().
+// them, and the values come from TrackExpressionVars::set_vars_bins() or set_vars_minmax(). The
+// intervals of the whole buffer are filled first and then the values, a chromosome at a time, after
+// what that chromosome's runs read is asked for ahead (TrackExpressionVars::read_ahead).
 void TrackExprScanner::fill_bins_bulk()
 {
 	TrackExpressionFixedBinIterator &itr = *(TrackExpressionFixedBinIterator *)m_expr_itr;
 	const int64_t binsize = itr.get_bin_size();
 
+	m_bulk_runs.clear();
 	m_eval_buf_size = 0;
 	while (m_eval_buf_size < m_eval_buf_limit && !itr.isend()) {
 		const int64_t first_bin = itr.get_cur_bin();
@@ -517,7 +550,8 @@ void TrackExprScanner::fill_bins_bulk()
 
 		// only an empty scope interval has no bins: its interval is filled as the per-interval code fills it
 		if (num_bins <= 0) {
-			fill_slot1d(m_eval_buf_size++);
+			m_bulk_runs.push_back({m_eval_buf_size, 0, 0});
+			fill_slot1d(m_eval_buf_size++, false);
 			continue;
 		}
 
@@ -566,12 +600,33 @@ void TrackExprScanner::fill_bins_bulk()
 		fill_n(m_expr_itr_scope_chrom_idx.begin() + first, num_bins, scope_chrom_idx);
 		m_1d.cur_chromid = chromid;
 
-		if (m_bulk_minmax)
-			m_expr_vars.set_vars_minmax(intervals, (unsigned)num_bins, m_eval_buf_size);
-		else
-			m_expr_vars.set_vars_bins(intervals, first_bin, binsize, (unsigned)num_bins, m_eval_buf_size);
+		m_bulk_runs.push_back({first, first_bin, (unsigned)num_bins});
 		m_eval_buf_size += num_bins;
 		itr.advance(num_bins);
+	}
+
+	uint64_t budget = ReadAhead::buffer_bytes();
+	for (size_t irun = 0, end; irun < m_bulk_runs.size(); irun = end) {
+		const int chromid = m_1d.expr_itr_intervals[m_bulk_runs[irun].first].chromid;
+		m_ahead.clear();
+		for (end = irun; end < m_bulk_runs.size() && m_1d.expr_itr_intervals[m_bulk_runs[end].first].chromid == chromid; ++end) {
+			const Bulk_run &run = m_bulk_runs[end];
+			if (run.num_bins)
+				m_ahead.emplace_back(chromid, m_1d.expr_itr_intervals[run.first].start,
+									 m_1d.expr_itr_intervals[run.first + run.num_bins - 1].end, 0);
+		}
+		m_expr_vars.read_ahead(m_ahead.data(), (unsigned)m_ahead.size(), budget);
+
+		for (size_t i = irun; i < end; ++i) {
+			const Bulk_run &run = m_bulk_runs[i];
+			const GInterval *intervals = &m_1d.expr_itr_intervals[run.first];
+			if (!run.num_bins)
+				m_expr_vars.set_vars(*intervals, run.first);
+			else if (m_bulk_minmax)
+				m_expr_vars.set_vars_minmax(intervals, run.num_bins, run.first);
+			else
+				m_expr_vars.set_vars_bins(intervals, run.first_bin, binsize, run.num_bins, run.first);
+		}
 	}
 }
 

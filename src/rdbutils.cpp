@@ -36,6 +36,7 @@
 #include "rdbinterval.h"
 #include "rdbutils.h"
 #include "BufferedFile.h"
+#include "ReadAhead.h"
 #include "System.h"
 #include "Thread.h"
 #include "TGLException.h"
@@ -1730,6 +1731,23 @@ SEXP C_test_address_space_limit(SEXP _limit)
 		s_capped = false;
 	}
 	return Rf_ScalarLogical(capped);
+}
+
+// Test support: c(calls, bytes), the WILLNEED calls the scans of this process made and the bytes they
+// asked for (ReadAhead.h); reset sets both to 0 after reading them. A buffer_bytes of 0 or more sets the
+// most one buffer asks for (0: the default). No RdbInitializer, like C_test_file_size_limit.
+SEXP C_test_readahead_stats(SEXP _reset, SEXP _buffer_bytes)
+{
+	double buffer_bytes = Rf_asReal(_buffer_bytes);
+	if (buffer_bytes >= 0)
+		ReadAhead::set_buffer_bytes((uint64_t)buffer_bytes);
+	uint64_t calls = 0, bytes = 0;
+	ReadAhead::stats(calls, bytes, Rf_asLogical(_reset) == TRUE);
+	SEXP answer = PROTECT(Rf_allocVector(REALSXP, 2));
+	REAL(answer)[0] = (double)calls;
+	REAL(answer)[1] = (double)bytes;
+	UNPROTECT(1);
+	return answer;
 }
 
 }

@@ -12,12 +12,16 @@
 #include "port.h"
 
 #include "GenomeSeqFetch.h"
+#include "ReadAhead.h"
 #include "SeqOneHot.h"
 #include "rdbinterval.h"
 #include "rdbutils.h"
 
 using namespace std;
 using namespace rdb;
+
+// The most windows gseq.onehot encodes after one read-ahead of their sequence
+static const int64_t ONEHOT_PART_WINDOWS = 65536;
 
 // dtype codes, as R/sequence-onehot.R passes them
 enum OneHotType { ONEHOT_RAW = 0, ONEHOT_INTEGER = 1, ONEHOT_DOUBLE = 2 };
@@ -155,13 +159,30 @@ SEXP C_gseq_onehot(SEXP _chroms, SEXP _starts, SEXP _width, SEXP _revcomp, SEXP 
 		GenomeSeqFetch seqfetch;
 		seqfetch.set_seqdir(string(rdb::get_groot(_envir)) + "/seq");
 
+		// The windows are encoded a part at a time, of at most ReadAhead::buffer_bytes() of sequence
+		// and ONEHOT_PART_WINDOWS windows, and the reads of a part are asked for ahead (ReadAhead.h)
+		const uint64_t part_bytes = ReadAhead::buffer_bytes();
+		const int64_t part = max<int64_t>(1, min<int64_t>(ONEHOT_PART_WINDOWS, (int64_t)(part_bytes / (uint64_t)width)));
+		vector<GInterval> ahead;
 		auto interrupt = []() { check_interrupt(); };
-		if (type == RAWSXP)
-			seqonehot::encode_windows(seqfetch, chromkey, chromids.data(), starts.data(), revcomp.data(), num, width, 0, RAW(answer), s, interrupt);
-		else if (type == INTSXP)
-			seqonehot::encode_windows(seqfetch, chromkey, chromids.data(), starts.data(), revcomp.data(), num, width, 0, INTEGER(answer), s, interrupt);
-		else
-			seqonehot::encode_windows(seqfetch, chromkey, chromids.data(), starts.data(), revcomp.data(), num, width, 0, REAL(answer), s, interrupt);
+		for (int64_t first = 0; first < num; first += part) {
+			const int64_t n = min(part, num - first);
+			ahead.clear();
+			for (int64_t i = first; i < first + n; ++i)
+				ahead.emplace_back(chromids[i], starts[i], starts[i] + width, 0);
+			uint64_t budget = part_bytes;
+			seqfetch.ask_read_ahead(ahead.data(), ahead.size(), chromkey, budget);
+
+			const int *c = chromids.data() + first;
+			const int64_t *st = starts.data() + first;
+			const unsigned char *rc = revcomp.data() + first;
+			if (type == RAWSXP)
+				seqonehot::encode_windows(seqfetch, chromkey, c, st, rc, n, width, first, RAW(answer), s, interrupt);
+			else if (type == INTSXP)
+				seqonehot::encode_windows(seqfetch, chromkey, c, st, rc, n, width, first, INTEGER(answer), s, interrupt);
+			else
+				seqonehot::encode_windows(seqfetch, chromkey, c, st, rc, n, width, first, REAL(answer), s, interrupt);
+		}
 
 		if (masked) {
 			if (type == RAWSXP)

@@ -5,7 +5,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <errno.h>
+#include <fcntl.h>
+#include <numeric>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "port.h"
 
@@ -66,9 +69,66 @@ uint64_t GenomeSeqFetch::read_file(int64_t offset, char *buf, uint64_t size)
     return n;
 }
 
+void GenomeSeqFetch::ask_read_ahead(const GInterval *intervals, size_t num_intervals, const GenomeChromKey &chromkey,
+                                    uint64_t &budget)
+{
+	if (!num_intervals || !budget || m_fasta_mode || m_seqdir.empty())
+		return;
+
+	std::vector<size_t> order(num_intervals);
+	std::iota(order.begin(), order.end(), 0);
+	std::sort(order.begin(), order.end(), [intervals](size_t a, size_t b) {
+		return intervals[a].chromid != intervals[b].chromid ? intervals[a].chromid < intervals[b].chromid
+		                                                     : intervals[a].start < intervals[b].start;
+	});
+
+	const int dat_fd = m_indexed_mode ? open((m_seqdir + "/genome.seq").c_str(), O_RDONLY) : -1;
+	for (size_t i = 0, j; i < num_intervals && budget; i = j) {
+		const int chromid = intervals[order[i]].chromid;
+		for (j = i + 1; j < num_intervals && intervals[order[j]].chromid == chromid; ++j)
+			;
+		if (chromid < 0 || (uint64_t)chromid >= chromkey.get_num_chroms())
+			continue;
+
+		// the file of the chromosome's sequence, and where it starts there
+		int64_t size = (int64_t)chromkey.get_chrom_size(chromid);
+		uint64_t base = 0;
+		int fd = dat_fd;
+		if (m_indexed_mode) {
+			const ContigIndexEntry *entry = m_index ? m_index->get_entry(chromid) : nullptr;
+			if (!entry)
+				continue;
+			base = entry->offset;
+			size = std::min<int64_t>(size, (int64_t)entry->length);
+		} else {
+			// as read_raw() finds it
+			const std::string &name = chromkey.id2chrom(chromid);
+			fd = open((m_seqdir + "/" + name + ".seq").c_str(), O_RDONLY);
+			if (fd < 0 && strncmp(name.c_str(), "chr", 3))
+				fd = open((m_seqdir + "/chr" + name + ".seq").c_str(), O_RDONLY);
+		}
+		if (fd < 0)
+			continue;
+
+		m_ra_ranges.clear();
+		for (size_t k = i; k < j; ++k) {
+			const int64_t s = std::max<int64_t>(0, intervals[order[k]].start);
+			const int64_t e = std::min<int64_t>(size, intervals[order[k]].end);
+			if (s < e)
+				m_ra_ranges.push_back({base + (uint64_t)s, base + (uint64_t)e});
+		}
+		ReadAhead::ask(m_ra_ranges, nullptr, fd, m_ra_last[chromid], budget);
+		if (fd != dat_fd)
+			close(fd);
+	}
+	if (dat_fd >= 0)
+		close(dat_fd);
+}
+
 void GenomeSeqFetch::set_seqdir(const std::string &dir) {
     m_seqdir = dir;
     reset_readahead();
+    m_ra_last.clear();
 
     // Indexed format: genome.idx and genome.seq both, as R (.is_per_chromosome_db,
     // gdb.convert_to_indexed) and rdb::is_db_indexed count it; a genome.idx left alone by an

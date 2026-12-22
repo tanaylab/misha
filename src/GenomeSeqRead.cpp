@@ -4,6 +4,7 @@
 #include "GIntervalsBigSet1D.h"
 #include "GenomeSeqFetch.h"
 #include "GenomeIndex.h"
+#include "ReadAhead.h"
 #include "rdbinterval.h"
 #include "rdbutils.h"
 
@@ -64,6 +65,40 @@ static uint64_t count_readahead_windows(GIntervals::const_iterator ibegin, GInte
 	}
 
 	return windows;
+}
+
+// Reads the sequences of intervals, from where its iteration stands to its end, the first skip of
+// them left out, a part at a time: the intervals of a part, of about ReadAhead::buffer_bytes() of
+// sequence and at most SEQ_PART_INTERVALS of them, are asked for ahead
+// (GenomeSeqFetch::ask_read_ahead) and then read in their order. f(interval, buf) gets each one.
+static const size_t SEQ_PART_INTERVALS = 65536;
+
+template <class F>
+static void read_in_parts(GIntervalsFetcher1D &intervals, uint64_t skip, GenomeSeqFetch &seqfetch,
+						  const GenomeChromKey &chromkey, vector<char> &buf, F &&f)
+{
+	const uint64_t part_bytes = ReadAhead::buffer_bytes();
+	vector<GInterval> part;
+
+	while (!intervals.isend()) {
+		part.clear();
+		uint64_t bytes = 0;
+		for (; !intervals.isend() && part.size() < SEQ_PART_INTERVALS && (part.empty() || bytes < part_bytes); intervals.next()) {
+			if (skip) {
+				--skip;
+				continue;
+			}
+			part.push_back(intervals.cur_interval());
+			bytes += (uint64_t)max<int64_t>(0, part.back().end - part.back().start);
+		}
+
+		uint64_t budget = part_bytes;
+		seqfetch.ask_read_ahead(part.data(), part.size(), chromkey, budget);
+		for (const GInterval &interval : part) {
+			seqfetch.read_interval(interval, chromkey, buf);
+			f(interval, buf);
+		}
+	}
 }
 
 // gseq.extract.probe.usec overrides SEQ_PROBE_MIN_USEC: 0 always distributes (which is how the
@@ -221,26 +256,23 @@ SEXP gseqread(SEXP _intervals, SEXP _envir)
 				GenomeSeqFetch kid_seqfetch;
 				kid_seqfetch.set_seqdir(seqdir);
 
-				for (kid_intervals->begin_iter(); !kid_intervals->isend(); kid_intervals->next()) {
-					const GInterval &interval = kid_intervals->cur_interval();
-
-					kid_seqfetch.read_interval(interval, iu.get_chromkey(), buf);
-
+				kid_intervals->begin_iter();
+				read_in_parts(*kid_intervals, 0, kid_seqfetch, iu.get_chromkey(), buf, [&](const GInterval &interval, const vector<char> &seq) {
 					uint64_t idx = iu.get_orig_interv_idx(interval);
-					uint64_t len = buf.size();
+					uint64_t len = seq.size();
 					size_t offset = packed.size();
 
 					packed.resize(offset + SEQ_REC_HEADER + len);
 					memcpy(&packed[offset], &idx, sizeof(idx));
 					memcpy(&packed[offset + sizeof(idx)], &len, sizeof(len));
 					if (len)
-						memcpy(&packed[offset + SEQ_REC_HEADER], &buf[0], len);
+						memcpy(&packed[offset + SEQ_REC_HEADER], &seq[0], len);
 
 					if (++num_read % 128 == 0)
 						update_progress((unsigned char)(100 * num_read / max<uint64_t>(1, kid_num_intervs)));
 
 					check_interrupt();
-				}
+				});
 
 				void *res = allocate_res(packed.size());
 				if (!packed.empty())
@@ -284,21 +316,16 @@ SEXP gseqread(SEXP _intervals, SEXP _envir)
 			return answer;
 		}
 
-		uint64_t iinterv_idx = 0;
-
-		for (intervals->begin_iter(); !intervals->isend(); intervals->next()) {
-			if (iinterv_idx++ < num_probed)   // already read (and kept) by the probe above
-				continue;
-
-			seqfetch.read_interval(intervals->cur_interval(), iu.get_chromkey(), buf);
-			seqlen += buf.size();
+		// the intervals the probe above read (and kept) are left out
+		intervals->begin_iter();
+		read_in_parts(*intervals, num_probed, seqfetch, iu.get_chromkey(), buf, [&](const GInterval &interval, const vector<char> &seq) {
+			seqlen += seq.size();
 			iu.verify_max_data_size(seqlen, "Result sequence");
 			// Avoid strlen by constructing string with known length
-			SET_STRING_ELT(answer,
-						   iu.get_orig_interv_idx(intervals->cur_interval()),
-						   RSaneMkCharLenCE(buf.empty() ? "" : &buf[0], (int)buf.size(), CE_NATIVE));
+			SET_STRING_ELT(answer, iu.get_orig_interv_idx(interval),
+						   RSaneMkCharLenCE(seq.empty() ? "" : &seq[0], (int)seq.size(), CE_NATIVE));
 			check_interrupt();
-		}
+		});
 		return answer;
 	} catch (TGLException &e) {
 		rerror("%s", e.msg());

@@ -1218,6 +1218,41 @@ int64_t GenomeTrackFixedBin::read_bins_bulk(int64_t start_bin, int64_t num_bins,
 	return to_read;
 }
 
+void GenomeTrackFixedBin::add_read_ahead(const GInterval *intervals, unsigned num_intervals, int64_t sshift,
+                                         int64_t eshift, int64_t chrom_size)
+{
+	// a dependent object reads through its master's mapping
+	GenomeTrackFixedBin *src = this;
+	while (src->m_master_obj)
+		src = src->m_master_obj;
+	if (!src->m_mmap_data || !src->m_mmap.is_open() || !src->m_bin_size)
+		return;
+
+	const int64_t bin_size = (int64_t)src->m_bin_size;
+	const uint64_t data = (uint64_t)((const unsigned char *)src->m_mmap_data - src->m_mmap.data());
+	for (unsigned i = 0; i < num_intervals; ++i) {
+		const int64_t s = std::max<int64_t>(0, intervals[i].start + sshift);
+		const int64_t e = std::min<int64_t>(chrom_size, intervals[i].end + eshift);
+		if (s >= e)
+			continue;
+		const int64_t sbin = s / bin_size;
+		const int64_t ebin = std::min<int64_t>(src->m_mmap_num_bins, (e + bin_size - 1) / bin_size);
+		if (sbin < ebin)
+			src->m_ra_ranges.push_back({data + (uint64_t)sbin * sizeof(float), data + (uint64_t)ebin * sizeof(float)});
+	}
+}
+
+void GenomeTrackFixedBin::ask_read_ahead(uint64_t &budget)
+{
+	GenomeTrackFixedBin *src = this;
+	while (src->m_master_obj)
+		src = src->m_master_obj;
+	if (src->m_ra_ranges.empty())
+		return;
+	ReadAhead::ask(src->m_ra_ranges, src->m_mmap.data(), -1, src->m_ra_last, budget);
+	src->m_ra_ranges.clear();
+}
+
 void GenomeTrackFixedBin::read_header_at_current_pos_(BufferedFile &bf)
 {
 	int32_t signature = 0;
@@ -1426,6 +1461,7 @@ void GenomeTrackFixedBin::init_read_once(const char *filename, const char *mode,
 			m_mmap.close();
 			m_mmap.open(file_path, true /* sequential */);
 			m_mmap_path = file_path;
+			m_ra_last = ReadAhead::Last();
 		}
 
 		if (m_mmap.is_open()) {
