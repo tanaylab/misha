@@ -614,8 +614,12 @@
         seqrep$chrName,
         seqrep$sequenceName
     )
+    # (a sequence without a RefSeq accession, as in an assembly that has none, by its GenBank one)
+    acc <- ifelse(is.na(seqrep$refseqAccession) | !nzchar(seqrep$refseqAccession),
+        seqrep$genbankAccession, seqrep$refseqAccession
+    )
     ucsc <- mapply(.ncbi_to_ucsc_name,
-        seqrep$refseqAccession, seqrep$chrName, seqrep$role,
+        acc, seqrep$chrName, seqrep$role,
         USE.NAMES = FALSE
     )
     data.frame(
@@ -657,33 +661,38 @@
 
 # Build a named character vector: original FASTA/GFF id -> target canonical
 # chrom name, given the desired chrom_naming and a parsed sequence report.
-# Always indexed by the refseqAccession used in the FASTA/GFF (the field NCBI
-# uses as the seqid).
+# NCBI names a sequence in the FASTA/GFF by its RefSeq accession in a GCF
+# assembly and by its GenBank accession in a GCA one (which may have no RefSeq
+# accessions at all), so the map is indexed by both: each accession maps to the
+# name its row gets when the FASTA uses that accession.
 .build_ncbi_rename_map <- function(seqrep, chrom_naming) {
     chrom_naming <- match.arg(chrom_naming, .NCBI_CHROM_NAMING_VALUES)
-    targets <- if (chrom_naming == "accession") {
-        seqrep$refseqAccession
-    } else if (chrom_naming == "sequence_name") {
-        # Use NCBI chrName for assembled molecules; refseq accession for
-        # everything else (chrName="Un" would collide).
-        ifelse(seqrep$role == "assembled-molecule",
-            seqrep$chrName,
-            seqrep$refseqAccession
-        )
-    } else { # ucsc
-        mapply(.ncbi_to_ucsc_name,
-            seqrep$refseqAccession, seqrep$chrName, seqrep$role,
-            USE.NAMES = FALSE
-        )
+    by_accession <- function(acc) {
+        keep <- !is.na(acc) & nzchar(acc)
+        if (!any(keep)) {
+            return(stats::setNames(character(0), character(0)))
+        }
+        rows <- seqrep[keep, , drop = FALSE]
+        acc <- acc[keep]
+        targets <- if (chrom_naming == "accession") {
+            acc
+        } else if (chrom_naming == "sequence_name") {
+            # Use NCBI chrName for assembled molecules; the accession for
+            # everything else (chrName="Un" would collide).
+            ifelse(rows$role == "assembled-molecule", rows$chrName, acc)
+        } else { # ucsc
+            mapply(.ncbi_to_ucsc_name, acc, rows$chrName, rows$role, USE.NAMES = FALSE)
+        }
+        if (anyDuplicated(targets)) {
+            dups <- unique(targets[duplicated(targets)])
+            stop(sprintf(
+                "chrom_naming='%s' produced duplicate names: %s",
+                chrom_naming, paste(utils::head(dups, 5), collapse = ", ")
+            ), call. = FALSE)
+        }
+        stats::setNames(targets, acc)
     }
-    if (anyDuplicated(targets)) {
-        dups <- unique(targets[duplicated(targets)])
-        stop(sprintf(
-            "chrom_naming='%s' produced duplicate names: %s",
-            chrom_naming, paste(utils::head(dups, 5), collapse = ", ")
-        ), call. = FALSE)
-    }
-    setNames(targets, seqrep$refseqAccession)
+    c(by_accession(seqrep$refseqAccession), by_accession(seqrep$genbankAccession))
 }
 
 # Stream-rewrite FASTA: replace headers ">acc ..." with ">new_name". Works

@@ -711,6 +711,11 @@ gdb.reload <- function(rescan = TRUE) {
 # rescan's marking and final write. A lock older than `stale` seconds belongs to a holder that was
 # killed, and is broken (.gdb.cache_break_lock). Returns the token, or NULL when the lock could not
 # be taken within `wait` seconds (or cannot be created at all: a read-only database).
+# The age of a lock is its modification time against the time of the file system that holds it, as
+# its server's clock gives both: a file made beside the lock (and removed at once) tells how far that
+# clock is from this host's. By this host's clock alone, a client and a file server whose clocks
+# differ by more than `stale` would keep a lock left by a killed session (every rescan then waits
+# `wait` seconds for it and leaves the cache dirty), or break a live one.
 .gdb.cache_lock <- function(groot, wait = 5, stale = 30) {
     cache_path <- .gdb.cache_path(groot)
     if (is.null(cache_path)) {
@@ -719,6 +724,9 @@ gdb.reload <- function(rescan = TRUE) {
     path <- paste0(cache_path, ".lock")
     token <- paste(.gdb.host_tag(), Sys.getpid(), basename(tempfile("")))
     deadline <- Sys.time() + wait
+    # the file system's clock less this host's (seconds), read when the lock is first found held; 0
+    # when no file can be made there
+    clock_offset <- NULL
     repeat {
         con <- tryCatch(suppressWarnings(.gwith_umask(file(path, "wx"))), error = function(e) NULL)
         if (!is.null(con)) {
@@ -749,7 +757,19 @@ gdb.reload <- function(rescan = TRUE) {
         # break that failed: a root that cannot be written) the deadline is checked and the next
         # attempt waits
         mtime <- file.info(path)$mtime
-        broken <- !is.na(mtime) && difftime(Sys.time(), mtime, units = "secs") > stale && .gdb.cache_break_lock(path, mtime)
+        if (!is.na(mtime) && is.null(clock_offset)) {
+            clock_offset <- 0
+            probe <- paste0(path, ".clock.", .gdb.host_tag(), "-", Sys.getpid(), "-", basename(tempfile("")))
+            if (isTRUE(suppressWarnings(file.create(probe)))) {
+                fs_now <- file.info(probe)$mtime
+                host_now <- Sys.time()
+                unlink(probe)
+                if (!is.na(fs_now)) {
+                    clock_offset <- as.numeric(difftime(fs_now, host_now, units = "secs"))
+                }
+            }
+        }
+        broken <- !is.na(mtime) && difftime(Sys.time() + clock_offset, mtime, units = "secs") > stale && .gdb.cache_break_lock(path, mtime)
         if (Sys.time() > deadline) {
             return(NULL)
         }
@@ -800,8 +820,8 @@ gdb.reload <- function(rescan = TRUE) {
 # the cache during the scan (.gdb.cache_update_lists leaves a dirty cache alone). Under the lock
 # again, it writes the scan only if its own flag is still there: a rescan that started after this one
 # removed it, and wrote a newer scan. Having written, it removes its own flag and the ones it noted;
-# a flag made during the scan stays. Nothing is written to a database that cannot be written.
-# Returns the scan.
+# a flag made during the scan stays. One that cannot take the lock to write removes only its own flag.
+# Nothing is written to a database that cannot be written. Returns the scan.
 .gdb.cache_rescan <- function(groot) {
     tracks_dir <- file.path(groot, "tracks")
     cache_path <- .gdb.cache_path(groot)
@@ -842,7 +862,14 @@ gdb.reload <- function(rescan = TRUE) {
     }
     if (!is.null(token) && !is.null(res)) {
         lock <- .gdb.cache_lock(groot)
-        if (!is.null(lock)) {
+        if (is.null(lock)) {
+            # Without the lock nothing is written, and the rescan removes its own flag: the cache is left
+            # as it was before the scan (a writer that found it dirty during the scan left a flag of its
+            # own, and the flags there were before the scan stay). Left in place, the flags of the
+            # sessions that waited for the lock in vain, as many as open the database at once, kept the
+            # cache dirty for all the sessions after them.
+            .gdb.cache_clear_dirty(groot, token)
+        } else {
             if (file.exists(paste0(cache_path, ".dirty.", token))) {
                 written <- tryCatch(.gdb.cache_write_file(cache_path, res), error = function(e) FALSE)
                 if (isTRUE(written)) {

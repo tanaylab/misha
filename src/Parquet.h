@@ -9,8 +9,10 @@
 #define PARQUET_H_
 
 #include <cstdint>
+#include <exception>
 #include <map>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace std;
@@ -159,6 +161,16 @@ struct FileMetaData {
 // chromosome; a row group holds one chromosome and at most MAX_ROW_GROUP_ROWS rows.
 // The file is complete only after close(); the destructor closes the file without finishing it.
 //
+// The column chunks are encoded and compressed on up to num_threads threads, each into a buffer
+// of its own, and written in file order: the file is the same, byte for byte, for any number of
+// threads. With one thread, each row group is written by the calling thread as soon as it is
+// complete. With more, complete row groups wait until they hold at least 2 * num_threads column
+// chunks (or close()), so that a few columns still keep the threads busy, and are then written
+// by a thread of their own while more rows are added; one such batch at a time. An error of
+// that thread is raised where the next batch is handed over (by add_row() or add_rows()) or by
+// close(). The threads exist only while a batch is written, and block signals, which go to the
+// calling thread. The destructor waits for a batch being written.
+//
 // merge() concatenates files written by ParquetWriter with the same schema into one: their row
 // groups in the order of parts, under one footer. A part without rows is left out unless no
 // part has rows.
@@ -177,33 +189,62 @@ public:
 	// (the target that filename, a temporary file, stands for). value_metadata, if not empty, holds
 	// key-value pairs for each value column: written as the Arrow field metadata of the columns
 	// (an Arrow schema in the file's key-value metadata, as pyarrow writes it), when any has some.
+	// num_threads: the threads that encode the column chunks (0 counts as 1).
 	void open(const string &filename, const vector<string> &value_names, bool int64_coords, const string &created_by, const string &name,
-	          const vector<vector<pair<string, string>>> &value_metadata = vector<vector<pair<string, string>>>());
+	          const vector<vector<pair<string, string>>> &value_metadata = vector<vector<pair<string, string>>>(), unsigned num_threads = 1);
 	void add_row(const string &chrom, int64_t start, int64_t end, const double *values);
+	// add_row() for n rows of chromosome chrom: values holds the values of the n rows, one row
+	// after the other. The file is the same as with add_row() for each row.
+	void add_rows(const string &chrom, size_t n, const int64_t *starts, const int64_t *ends, const double *values);
 	void close();
 
 	// name: what messages call target
 	static void merge(const string &target, const vector<string> &parts, const string &name);
 
 private:
+	// A complete row group not written yet: its chromosome and its rows in the buffers
+	struct PendingRowGroup {
+		string chrom;
+		size_t begin;
+		size_t end;
+	};
+
 	int                      m_fd = -1;
 	string                   m_filename;  // what messages call the file
 	bool                     m_int64_coords = false;
+	unsigned                 m_num_threads = 1;
 	uint64_t                 m_offset = 0;
 	parquet::FileMetaData    m_meta;
 
-	// the row group being buffered
+	// Rows not written yet: those of complete row groups (groups), in file order, then, in m_rows,
+	// those of the row group being buffered (from m_begin, of chromosome m_chrom)
+	struct Rows {
+		vector<int64_t>          starts;
+		vector<int64_t>          ends;
+		vector<vector<uint64_t>> values;  // double bit patterns, one vector per value column
+		vector<PendingRowGroup>  groups;
+
+		void clear();
+	};
+
+	Rows                     m_rows;     // the rows being added
 	string                   m_chrom;
-	vector<int64_t>          m_starts;
-	vector<int64_t>          m_ends;
-	vector<vector<uint64_t>> m_values;  // double bit patterns, one vector per value column
+	size_t                   m_begin = 0;
+	Rows                     m_writing;  // the rows m_writer writes
+	std::thread              m_writer;
+	std::exception_ptr       m_writer_error;
 
 	void create(const string &filename, const string &name);
 	void flush_row_group();
-	void write_coord_column(parquet::ColumnChunk &cc, const string &name, const vector<int64_t> &coords);
-	template <typename T> void write_fixed_column(parquet::ColumnChunk &cc, int type, const string &name, const vector<T> &vals);
-	void write_dictionary_chunk(parquet::ColumnMetaData &md, const string &dict, uint32_t dict_size, const vector<uint32_t> &indices);
-	uint64_t write_page(parquet::PageHeader &header, const string &payload);
+	void write_pending();
+	void wait_writer();
+	void write_rows(const Rows &rows);
+	// These encode a column chunk into out, its offsets counted from the start of out
+	void write_column(const Rows &rows, const PendingRowGroup &rg, size_t col, parquet::ColumnChunk &cc, string &out) const;
+	void write_coord_column(parquet::ColumnChunk &cc, const string &name, const int64_t *coords, size_t n, string &out) const;
+	template <typename T> static void write_fixed_column(parquet::ColumnChunk &cc, int type, const string &name, const T *vals, size_t n, string &out);
+	static void write_dictionary_chunk(parquet::ColumnMetaData &md, const string &dict, uint32_t dict_size, const vector<uint32_t> &indices, string &out);
+	static uint64_t write_page(parquet::PageHeader &header, const string &payload, string &out);
 	void write(const string &bytes);
 	void append(int fd, const string &filename, uint64_t offset, uint64_t size);
 };
