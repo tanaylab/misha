@@ -96,7 +96,8 @@ the output FASTA using <code>gdb.create</code>.</p></dd>
 
 <dt id="arg-trackdb-path">trackdb_path<a class="anchor" aria-label="anchor" href="#arg-trackdb-path"></a></dt>
 <dd><p>Path for the new trackdb. Defaults to
-<code>&lt;dirname(output)&gt;/trackdb</code>.</p></dd>
+<code>&lt;dirname(output)&gt;/trackdb</code>. It cannot be the directory of
+<code>output</code> or a directory above it.</p></dd>
 
 
 <dt id="arg-line-width">line_width<a class="anchor" aria-label="anchor" href="#arg-line-width"></a></dt>
@@ -104,8 +105,8 @@ the output FASTA using <code>gdb.create</code>.</p></dd>
 
 
 <dt id="arg-overwrite">overwrite<a class="anchor" aria-label="anchor" href="#arg-overwrite"></a></dt>
-<dd><p>Logical. If <code>TRUE</code>, overwrite existing output file.
-Default: <code>FALSE</code>.</p></dd>
+<dd><p>Logical. If <code>TRUE</code>, overwrite existing output file
+and replace an existing <code>trackdb_path</code>. Default: <code>FALSE</code>.</p></dd>
 
 </dl></div>
     <div class="section level2">

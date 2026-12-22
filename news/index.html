@@ -51,6 +51,14 @@
 <li>
 <code>gdb.install_gc_track(overwrite = TRUE)</code> keeps the existing track if building its replacement fails.</li>
 <li>The <code>gseq.edit.*</code> builders and <code><a href="../reference/gtrack.writer.html">gtrack.writer()</a></code> refuse fractional coordinates.</li>
+<li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gintervals.annotate.html">gintervals.annotate()</a></code> saves its result to <code>intervals.set.out</code> also when no neighbor is found.</li>
+<li>
+<code>gtrack.array.extract(intervals.set.out = )</code> no longer fails on an empty result.</li>
+<li>
+<code>gtrack.info(validate = TRUE)</code> works on indexed 2D tracks.</li>
+<li>
+<code><a href="../reference/ggenome.implant.html">ggenome.implant()</a></code> and <code><a href="../reference/ggenome.transplant.html">ggenome.transplant()</a></code> refuse a <code>trackdb_path</code> that is the output directory or one above it; with <code>overwrite = TRUE</code> that directory was deleted.</li>
 </ul></div>
 </div>
     <div class="section level2">

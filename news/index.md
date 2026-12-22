@@ -20,6 +20,18 @@
 - The `gseq.edit.*` builders and
   [`gtrack.writer()`](https://tanaylab.github.io/misha/reference/gtrack.writer.md)
   refuse fractional coordinates.
+- **Behavior fix:**
+  [`gintervals.annotate()`](https://tanaylab.github.io/misha/reference/gintervals.annotate.md)
+  saves its result to `intervals.set.out` also when no neighbor is
+  found.
+- `gtrack.array.extract(intervals.set.out = )` no longer fails on an
+  empty result.
+- `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
+- [`ggenome.implant()`](https://tanaylab.github.io/misha/reference/ggenome.implant.md)
+  and
+  [`ggenome.transplant()`](https://tanaylab.github.io/misha/reference/ggenome.transplant.md)
+  refuse a `trackdb_path` that is the output directory or one above it;
+  with `overwrite = TRUE` that directory was deleted.
 
 ## misha 5.24.0
 

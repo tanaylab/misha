@@ -49,7 +49,8 @@ ggenome.implant(
 
 - trackdb_path:
 
-  Path for the new trackdb. Defaults to `<dirname(output)>/trackdb`.
+  Path for the new trackdb. Defaults to `<dirname(output)>/trackdb`. It
+  cannot be the directory of `output` or a directory above it.
 
 - line_width:
 
@@ -57,7 +58,8 @@ ggenome.implant(
 
 - overwrite:
 
-  Logical. If `TRUE`, overwrite existing output file. Default: `FALSE`.
+  Logical. If `TRUE`, overwrite existing output file and replace an
+  existing `trackdb_path`. Default: `FALSE`.
 
 ## Value
 
