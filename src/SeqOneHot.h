@@ -68,11 +68,54 @@ struct Strides {
 	int64_t p;  // between positions
 };
 
+// Whether the compiler vectorizes loops of a fixed count at -O2: clang does, GCC from version 12.
+// Comparing bases with letters is then several times faster than a table lookup per base, and
+// slower when it is not vectorized.
+#if defined(__clang__) || !defined(__GNUC__) || __GNUC__ >= 12
+#define SEQONEHOT_VECTORIZED 1
+#else
+#define SEQONEHOT_VECTORIZED 0
+#endif
+
 // Encodes seq[0, len) as window n: writes all four channels of positions [0, len).
+//
+// With contiguous positions (s.p == 1, a numpy array) and a vectorizing compiler the bases are
+// taken 64 at a time into a local copy (reversed for the reverse complement), and each byte with
+// its lower-case bit cleared (b & 0xDF) is compared with the letter of each channel. Only A/a,
+// C/c, G/g and T/t give 'A', 'C', 'G' and 'T' that way, so the channels set are those of
+// base2channel.
 template <typename T>
 inline void encode(const char *seq, int64_t len, bool revcomp, int64_t n, T *out, const Strides &s)
 {
 	const unsigned char *useq = (const unsigned char *)seq;
+
+	if (SEQONEHOT_VECTORIZED && s.p == 1) {
+		static const unsigned char letters[4] = { 'A', 'C', 'G', 'T' };
+		T *row[4];      // where a base letters[c] is marked: its channel, its complement's if revcomp
+		for (int c = 0; c < 4; ++c)
+			row[c] = out + n * s.n + (revcomp ? 3 - c : c) * s.c;
+		unsigned char chunk[64];
+		int64_t p = 0;
+		for (; p + 64 <= len; p += 64) {
+			if (revcomp) {
+				const unsigned char *src = useq + len - 64 - p;
+				for (int j = 0; j < 64; ++j)
+					chunk[j] = src[63 - j];
+			} else
+				memcpy(chunk, useq + p, 64);
+			for (int c = 0; c < 4; ++c) {
+				T *dst = row[c] + p;
+				for (int j = 0; j < 64; ++j)
+					dst[j] = (T)((chunk[j] & 0xDF) == letters[c]);
+			}
+		}
+		for (; p < len; ++p) {
+			const unsigned char b = revcomp ? useq[len - 1 - p] : useq[p];
+			for (int c = 0; c < 4; ++c)
+				row[c][p] = (T)((b & 0xDF) == letters[c]);
+		}
+		return;
+	}
 
 	for (int c = 0; c < 4; ++c) {
 		const unsigned char *tab = channel_table(revcomp ? 3 - c : c);
