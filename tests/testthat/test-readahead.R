@@ -200,6 +200,51 @@ test_that("a scan asks for its first two buffers, and for nothing from the start
     }
 })
 
+# gextract of ra_big beside a virtual track of it shifted by sshift and eshift: the WILLNEED calls
+shifted_calls <- function(sshift, eshift, intervals) {
+    gvtrack.create("ra_shift", "ra_big", "avg")
+    gvtrack.iterator("ra_shift", sshift = sshift, eshift = eshift)
+    withr::defer(gvtrack.rm("ra_shift"))
+    f <- function() gextract(c("ra_big", "ra_shift"), intervals, iterator = 50, colnames = c("a", "b"))
+    r <- with_one_interval_buffers(f)
+    expect_identical(r$res, r$ref)
+    r$asked[1]
+}
+
+# 100 bins of 50 bp a buffer. The first buffers of a scan ask, not each of its buffers: the shifted
+# range starts before or after the unshifted one, overlaps it (500) or not (20000, 50000; the
+# latter past the first 128 KB of a file)
+expect_shifts_asked_together <- function(indexed) {
+    part <- gintervals("chr1", 200000, 400000)
+    expect_equal(shifted_calls(-500, 500, part), 2)
+    expect_equal(shifted_calls(-500, 500, gintervals.all()), 0)
+    expect_equal(shifted_calls(-20000, -20000, part), 4)
+    # the shifted range of each chromosome starts where the chromosome does, which only for the
+    # first one is the start of an indexed file
+    expect_equal(shifted_calls(-20000, -20000, gintervals.all()), if (indexed) 4 else 0)
+    expect_equal(shifted_calls(50000, 50000, part), 4)
+    expect_equal(shifted_calls(50000, 50000, gintervals.all()), 6)
+}
+
+test_that("a scan of a track and shifted virtual tracks of it asks for its first two buffers only", {
+    withr::local_options(gmultitasking = FALSE, gbuf.size = 100)
+    for (shared in c(FALSE, TRUE)) {
+        withr::local_options(gshared.track.backend = shared)
+        expect_shifts_asked_together(indexed = FALSE)
+    }
+})
+
+test_that("the shifts of a track are asked for once", {
+    withr::local_options(gmultitasking = FALSE)
+    iv <- gintervals("chr1", 100000, 100100)
+    gvtrack.create("ra_shift", "ra_big", "avg")
+    gvtrack.iterator("ra_shift", sshift = -500, eshift = 500)
+    withr::defer(gvtrack.rm("ra_shift"))
+    readahead_stats()
+    gextract(c("ra_big", "ra_shift"), iv, iterator = iv, colnames = c("a", "b"))
+    expect_equal(readahead_stats(), c(1, diff(span(99500, 100600))))
+})
+
 test_that("an interval cut between two buffers is asked for in both", {
     withr::local_options(gmultitasking = FALSE, gbuf.size = 400)
     # 600 bins of 50 bp a window, 400 bins a buffer: w1 | w1 w2 | w2 | w3 | w3
@@ -244,6 +289,10 @@ test_that("indexed tracks and sequence are read ahead too", {
     # of the file and goes on from one chromosome to the next
     gextract("ra_big", gintervals.all(), iterator = 50)
     expect_equal(readahead_stats()[1], 0)
+
+    # the shifts of an indexed track read through one mapping of track.dat
+    withr::local_options(gbuf.size = 100)
+    expect_shifts_asked_together(indexed = TRUE)
 })
 
 test_that("a FASTA genome asks for nothing", {

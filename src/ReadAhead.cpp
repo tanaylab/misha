@@ -58,14 +58,18 @@ void ask(std::vector<Range> &ranges, const unsigned char *base, int fd, Last &la
 	}
 	ranges.resize(n + 1);
 
+	// the ranges of either call are in order and more than a page apart, so that a range continues at
+	// most one of the last call's: the first that does not end more than a page before it
+	size_t iprev = 0;
+	last.next.clear();
 	for (const Range &r : ranges) {
-		const Range &prev = last.range;
-		const bool continues = prev.end > prev.start && r.start >= prev.start && r.start <= prev.end + page;
+		while (iprev < last.pieces.size() && last.pieces[iprev].range.end + page < r.start)
+			++iprev;
+		const bool continues = iprev < last.pieces.size() && last.pieces[iprev].range.start <= r.start;
 		// the start of a mapping is the kernel's (ReadAhead.h)
 		const bool file_start = base && r.start < PIECE;
-		const bool sequential = (continues && last.continued) || file_start;
-		last.range = r;
-		last.continued = continues || file_start;
+		const bool sequential = (continues && last.pieces[iprev].continued) || file_start;
+		last.next.push_back({r, continues || file_start});
 		if (sequential)
 			continue;
 		for (uint64_t a = r.start; a < r.end && budget; ) {
@@ -84,6 +88,7 @@ void ask(std::vector<Range> &ranges, const unsigned char *base, int fd, Last &la
 			a += len;
 		}
 	}
+	last.pieces.swap(last.next);
 }
 
 void stats(uint64_t &calls, uint64_t &bytes, bool reset)

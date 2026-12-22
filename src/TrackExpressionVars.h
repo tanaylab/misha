@@ -53,6 +53,7 @@
 #include "rdbutils.h"
 
 // Forward declarations to avoid circular dependency
+class GenomeTrackFixedBin;
 class TrackVarProcessor;
 class IntervVarProcessor;
 class ValueVarProcessor;
@@ -119,6 +120,9 @@ public:
         Iterator_modifier1D *imdf1d{NULL};
         Iterator_modifier2D *imdf2d{NULL};
         bool                 has_only_sequence_functions{false};
+        // read_ahead(): the dense track of this name through which its shifts are read ahead (the track
+        // of its first Track_n_imdf, set by start_chrom(); null when there is nothing to read ahead)
+        GenomeTrackFixedBin *read_ahead_track{nullptr};
     };
 
     typedef vector<Track_n_imdf> Track_n_imdfs;
@@ -354,7 +358,8 @@ public:
 
 	// Asks the kernel to read ahead what the dense tracks, shifted or not, will read for these 1D
 	// intervals, all of one chromosome, before any of it is read (ReadAhead.h), opening that
-	// chromosome as set_vars() opens it; budget is lowered by the bytes asked for.
+	// chromosome as set_vars() opens it; budget is lowered by the bytes asked for. What all the shifts
+	// of a track read is asked for at once.
 	void read_ahead(const GInterval *intervals, unsigned num_intervals, uint64_t &budget);
 
 	// Whether every variable is the avg, sum, min or max of a dense track (a virtual track, shifted

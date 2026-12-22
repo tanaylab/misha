@@ -2408,6 +2408,16 @@ void TrackExpressionVars::start_chrom(const GInterval &interval)
 			verror("%s\n", e.msg());
 		}
 	}
+
+	// Every shift of a dense track is read ahead through the first one's object: they read one file
+	unordered_map<string, GenomeTrackFixedBin *> read_ahead_tracks;
+	for (Track_n_imdf &track_n_imdf : m_track_n_imdfs) {
+		track_n_imdf.read_ahead_track = nullptr;
+		if (track_n_imdf.type == GenomeTrack::FIXED_BIN && !track_n_imdf.has_only_sequence_functions && !track_n_imdf.imdf2d &&
+			track_n_imdf.track)
+			track_n_imdf.read_ahead_track =
+				read_ahead_tracks.emplace(track_n_imdf.name, (GenomeTrackFixedBin *)track_n_imdf.track.get()).first->second;
+	}
 	register_track_functions();
 
 	// Invalidate PWM scorer caches on chromosome change
@@ -2856,14 +2866,19 @@ void TrackExpressionVars::read_ahead(const GInterval *intervals, unsigned num_in
 		m_interval1d = intervals[0];
 	}
 
+	// all that the shifts of a track read goes in one request: asked for one shift after another, the
+	// ranges of a scan along the chromosome would not continue each other
 	const int64_t chrom_size = (int64_t)m_iu.get_chromkey().get_chrom_size(chromid);
 	for (const Track_n_imdf &track_n_imdf : m_track_n_imdfs) {
-		if (track_n_imdf.type != GenomeTrack::FIXED_BIN || track_n_imdf.has_only_sequence_functions ||
-			track_n_imdf.imdf2d || !track_n_imdf.track)
+		if (!track_n_imdf.read_ahead_track)
 			continue;
 		const Iterator_modifier1D *imdf = track_n_imdf.imdf1d;
-		((GenomeTrackFixedBin *)track_n_imdf.track.get())
-			->read_ahead(intervals, num_intervals, imdf ? imdf->sshift : 0, imdf ? imdf->eshift : 0, chrom_size, budget);
+		track_n_imdf.read_ahead_track->add_read_ahead(intervals, num_intervals, imdf ? imdf->sshift : 0,
+													  imdf ? imdf->eshift : 0, chrom_size);
+	}
+	for (const Track_n_imdf &track_n_imdf : m_track_n_imdfs) {
+		if (track_n_imdf.read_ahead_track)
+			track_n_imdf.read_ahead_track->ask_read_ahead(budget);
 	}
 }
 

@@ -92,12 +92,14 @@ public:
 	// The bins read_bins_bulk would read, in place in the mapping: returns them and sets bins_read, or
 	// returns nullptr when the track is not mapped. A stored inf is left as it is (read_bins_bulk gives NaN).
 	const float *mapped_bins(int64_t start_bin, int64_t num_bins, int64_t &bins_read);
-	// Asks the kernel to read ahead the pages of the bins of these intervals of this chromosome,
-	// shifted by sshift and eshift and cut to [0, chrom_size) as Iterator_modifier1D::transform
-	// shifts and cuts them (ReadAhead.h); budget is lowered by the bytes asked for. Nothing for a
-	// track that is not mapped.
-	void read_ahead(const GInterval *intervals, unsigned num_intervals, int64_t sshift, int64_t eshift,
-	                int64_t chrom_size, uint64_t &budget);
+	// Adds the bins of these intervals of this chromosome, shifted by sshift and eshift and cut to
+	// [0, chrom_size) as Iterator_modifier1D::transform shifts and cuts them, to what ask_read_ahead()
+	// asks for. Nothing for a track that is not mapped. A dependent object adds to its master.
+	void add_read_ahead(const GInterval *intervals, unsigned num_intervals, int64_t sshift, int64_t eshift,
+	                    int64_t chrom_size);
+	// Asks the kernel to read ahead the pages of all that was added since the last call (ReadAhead.h);
+	// budget is lowered by the bytes asked for. Nothing when nothing was added.
+	void ask_read_ahead(uint64_t &budget);
 	void write_next_bin(float val);
 	void write_next_bins(float *vals, uint64_t num_vals);
 
@@ -149,8 +151,8 @@ protected:
 	const float *m_mmap_data{nullptr};  // points to first bin value in mmap'd region
 	int64_t m_mmap_num_bins{0};
 	int64_t m_cur_bin{0};  // current bin index for mmap path
-	// read_ahead: what was asked for or skipped last in the mapping, kept by the object that maps it
-	// for as long as it maps that file, and the ranges of a call
+	// ask_read_ahead: what was asked for or skipped last in the mapping, and the ranges added for the
+	// next call; both kept by the object that maps the file, the first for as long as it maps it
 	ReadAhead::Last m_ra_last;
 	std::vector<ReadAhead::Range> m_ra_ranges;
 

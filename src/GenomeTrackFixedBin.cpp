@@ -1218,19 +1218,18 @@ int64_t GenomeTrackFixedBin::read_bins_bulk(int64_t start_bin, int64_t num_bins,
 	return to_read;
 }
 
-void GenomeTrackFixedBin::read_ahead(const GInterval *intervals, unsigned num_intervals, int64_t sshift, int64_t eshift,
-                                     int64_t chrom_size, uint64_t &budget)
+void GenomeTrackFixedBin::add_read_ahead(const GInterval *intervals, unsigned num_intervals, int64_t sshift,
+                                         int64_t eshift, int64_t chrom_size)
 {
 	// a dependent object reads through its master's mapping
 	GenomeTrackFixedBin *src = this;
 	while (src->m_master_obj)
 		src = src->m_master_obj;
-	if (!src->m_mmap_data || !src->m_mmap.is_open() || !num_intervals || !src->m_bin_size || !budget)
+	if (!src->m_mmap_data || !src->m_mmap.is_open() || !src->m_bin_size)
 		return;
 
 	const int64_t bin_size = (int64_t)src->m_bin_size;
 	const uint64_t data = (uint64_t)((const unsigned char *)src->m_mmap_data - src->m_mmap.data());
-	m_ra_ranges.clear();
 	for (unsigned i = 0; i < num_intervals; ++i) {
 		const int64_t s = std::max<int64_t>(0, intervals[i].start + sshift);
 		const int64_t e = std::min<int64_t>(chrom_size, intervals[i].end + eshift);
@@ -1239,9 +1238,19 @@ void GenomeTrackFixedBin::read_ahead(const GInterval *intervals, unsigned num_in
 		const int64_t sbin = s / bin_size;
 		const int64_t ebin = std::min<int64_t>(src->m_mmap_num_bins, (e + bin_size - 1) / bin_size);
 		if (sbin < ebin)
-			m_ra_ranges.push_back({data + (uint64_t)sbin * sizeof(float), data + (uint64_t)ebin * sizeof(float)});
+			src->m_ra_ranges.push_back({data + (uint64_t)sbin * sizeof(float), data + (uint64_t)ebin * sizeof(float)});
 	}
-	ReadAhead::ask(m_ra_ranges, src->m_mmap.data(), -1, src->m_ra_last, budget);
+}
+
+void GenomeTrackFixedBin::ask_read_ahead(uint64_t &budget)
+{
+	GenomeTrackFixedBin *src = this;
+	while (src->m_master_obj)
+		src = src->m_master_obj;
+	if (src->m_ra_ranges.empty())
+		return;
+	ReadAhead::ask(src->m_ra_ranges, src->m_mmap.data(), -1, src->m_ra_last, budget);
+	src->m_ra_ranges.clear();
 }
 
 void GenomeTrackFixedBin::read_header_at_current_pos_(BufferedFile &bf)
