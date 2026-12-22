@@ -7,15 +7,20 @@
  */
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <cmath>
 #include <cstring>
+#include <exception>
 #include <fcntl.h>
 #include <limits>
 #include <map>
+#include <pthread.h>
+#include <signal.h>
 #include <stdexcept>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <thread>
 #include <unistd.h>
 #include <unordered_map>
 #include <zlib.h>
@@ -930,13 +935,29 @@ const uint64_t ParquetWriter::MAX_ROW_GROUP_ROWS;
 
 ParquetWriter::~ParquetWriter()
 {
+	if (m_writer.joinable())
+		m_writer.join();
 	if (m_fd >= 0)
 		::close(m_fd);
 }
 
-void ParquetWriter::open(const string &filename, const vector<string> &value_names, bool int64_coords, const string &created_by, const string &name,
-                         const vector<vector<pair<string, string>>> &value_metadata)
+void ParquetWriter::Rows::clear()
 {
+	starts.clear();
+	ends.clear();
+	for (vector<uint64_t> &v : values)
+		v.clear();
+	groups.clear();
+}
+
+void ParquetWriter::open(const string &filename, const vector<string> &value_names, bool int64_coords, const string &created_by, const string &name,
+                         const vector<vector<pair<string, string>>> &value_metadata, unsigned num_threads)
+{
+	// a batch of an earlier file that is still being written uses m_meta, m_offset and m_fd
+	if (m_writer.joinable())
+		m_writer.join();
+	m_writer_error = nullptr;
+
 	const char *coords[] = { "chrom", "start", "end" };
 
 	for (size_t i = 0; i < value_names.size(); ++i) {
@@ -972,10 +993,13 @@ void ParquetWriter::open(const string &filename, const vector<string> &value_nam
 	}
 
 	m_int64_coords = int64_coords;
+	m_num_threads = max(num_threads, 1u);
 	m_chrom.clear();
-	m_starts.clear();
-	m_ends.clear();
-	m_values.assign(value_names.size(), vector<uint64_t>());
+	m_begin = 0;
+	for (Rows *rows : { &m_rows, &m_writing }) {
+		rows->clear();
+		rows->values.resize(value_names.size());
+	}
 	create(filename, name);
 }
 
@@ -1047,27 +1071,75 @@ void ParquetWriter::add_row(const string &chrom, int64_t start, int64_t end, con
 	if (!m_int64_coords && (start < INT32_MIN || end > INT32_MAX))
 		TGLError<ParquetWriter>(FORMAT_ERROR, "Interval (%s, %lld, %lld) does not fit 32-bit Parquet coordinates", chrom.c_str(), (long long)start, (long long)end);
 
-	if (chrom != m_chrom || m_starts.size() >= MAX_ROW_GROUP_ROWS) {
-		if (!m_starts.empty())
+	if (chrom != m_chrom || m_rows.starts.size() - m_begin >= MAX_ROW_GROUP_ROWS) {
+		if (m_rows.starts.size() > m_begin)
 			flush_row_group();
 		m_chrom = chrom;
 	}
 
-	m_starts.push_back(start);
-	m_ends.push_back(end);
-	for (size_t i = 0; i < m_values.size(); ++i) {
+	m_rows.starts.push_back(start);
+	m_rows.ends.push_back(end);
+	for (size_t i = 0; i < m_rows.values.size(); ++i) {
 		uint64_t bits;
 		memcpy(&bits, &values[i], sizeof(bits));
-		m_values[i].push_back(bits);
+		m_rows.values[i].push_back(bits);
+	}
+}
+
+void ParquetWriter::add_rows(const string &chrom, size_t n, const int64_t *starts, const int64_t *ends, const double *values)
+{
+	size_t num_values = m_rows.values.size();
+
+	for (size_t done = 0; done < n; ) {
+		rdb::check_interrupt();
+
+		// a row group ends where add_row() would end it
+		if (chrom != m_chrom || m_rows.starts.size() - m_begin >= MAX_ROW_GROUP_ROWS) {
+			if (m_rows.starts.size() > m_begin)
+				flush_row_group();
+			m_chrom = chrom;
+		}
+
+		size_t k = min<size_t>(n - done, MAX_ROW_GROUP_ROWS - (m_rows.starts.size() - m_begin));
+		const int64_t *start = starts + done;
+		const int64_t *end = ends + done;
+		const double *vals = values + done * num_values;
+
+		if (!m_int64_coords) {
+			for (size_t i = 0; i < k; ++i) {
+				if (start[i] < INT32_MIN || end[i] > INT32_MAX)
+					TGLError<ParquetWriter>(FORMAT_ERROR, "Interval (%s, %lld, %lld) does not fit 32-bit Parquet coordinates", chrom.c_str(), (long long)start[i], (long long)end[i]);
+			}
+		}
+
+		m_rows.starts.insert(m_rows.starts.end(), start, start + k);
+		m_rows.ends.insert(m_rows.ends.end(), end, end + k);
+		// the values go to their columns a block of rows at a time, which stays in the cache
+		// while each column takes its share
+		for (size_t b = 0; b < k; b += 1024) {
+			size_t e = min<size_t>(k, b + 1024);
+			for (size_t c = 0; c < num_values; ++c) {
+				vector<uint64_t> &col = m_rows.values[c];
+				for (size_t i = b; i < e; ++i) {
+					uint64_t bits;
+					memcpy(&bits, &vals[i * num_values + c], sizeof(bits));
+					col.push_back(bits);
+				}
+			}
+		}
+		done += k;
 	}
 }
 
 void ParquetWriter::close()
 {
+	wait_writer();
 	// A file without rows still gets one, empty, row group, as pyarrow writes an empty table:
 	// pyarrow's ParquetFile.read() and iter_batches() fail on a file with no row groups.
-	if (!m_starts.empty() || m_meta.row_groups.empty())
+	if (m_rows.starts.size() > m_begin || (m_meta.row_groups.empty() && m_rows.groups.empty()))
 		flush_row_group();
+	write_pending();
+	wait_writer();
 
 	string footer;
 	m_meta.encode(footer);
@@ -1082,52 +1154,197 @@ void ParquetWriter::close()
 		TGLError<ParquetWriter>(FILE_ERROR, "Failed to close file %s: %s", m_filename.c_str(), strerror(errno));
 }
 
+// Ends the row group being buffered; the complete row groups are written once they hold at least
+// 2 * m_num_threads column chunks (with one thread: at once)
 void ParquetWriter::flush_row_group()
 {
-	RowGroup rg;
-	rg.num_rows = m_starts.size();
-	rg.file_offset = m_offset;
-	rg.columns.resize(m_meta.schema.size() - 1);
-
-	// chrom: a one-entry dictionary
-	ColumnChunk &chrom = rg.columns[0];
-	chrom.file_offset = m_offset;
-	chrom.meta_data.type = Type::BYTE_ARRAY;
-	chrom.meta_data.path_in_schema = { "chrom" };
-	chrom.meta_data.num_values = rg.num_rows;
-	write_dictionary_chunk(chrom.meta_data, plain((uint32_t)m_chrom.size()) + m_chrom, 1, vector<uint32_t>(m_starts.size(), 0));
-	chrom.meta_data.has_statistics = rg.num_rows > 0;
-	chrom.meta_data.statistics.min_value = chrom.meta_data.statistics.max_value = m_chrom;
-
-	write_coord_column(rg.columns[1], "start", m_starts);
-	write_coord_column(rg.columns[2], "end", m_ends);
-	for (size_t i = 0; i < m_values.size(); ++i)
-		write_fixed_column(rg.columns[i + 3], Type::DOUBLE, m_meta.schema[i + 4].name, m_values[i]);
-
-	for (const ColumnChunk &cc : rg.columns) {
-		rg.total_byte_size += cc.meta_data.total_uncompressed_size;
-		rg.total_compressed_size += cc.meta_data.total_compressed_size;
-	}
-	m_meta.num_rows += rg.num_rows;
-	m_meta.row_groups.push_back(rg);
-
-	m_starts.clear();
-	m_ends.clear();
-	for (vector<uint64_t> &v : m_values)
-		v.clear();
+	m_rows.groups.push_back(PendingRowGroup{ m_chrom, m_begin, m_rows.starts.size() });
+	m_begin = m_rows.starts.size();
+	if (m_rows.groups.size() * (m_meta.schema.size() - 1) >= 2 * (size_t)m_num_threads)
+		write_pending();
 }
 
-void ParquetWriter::write_coord_column(ColumnChunk &cc, const string &name, const vector<int64_t> &coords)
+// A thread that runs f with every signal blocked, so that signals go to the calling thread
+template <class F> static thread start_thread(F f)
 {
-	if (m_int64_coords)
-		write_fixed_column(cc, Type::INT64, name, coords);
-	else
-		write_fixed_column(cc, Type::INT32, name, vector<int32_t>(coords.begin(), coords.end()));
+	sigset_t all, old;
+	sigfillset(&all);
+	pthread_sigmask(SIG_SETMASK, &all, &old);
+	try {
+		thread th(std::move(f));
+		pthread_sigmask(SIG_SETMASK, &old, NULL);
+		return th;
+	} catch (...) {
+		pthread_sigmask(SIG_SETMASK, &old, NULL);
+		throw;
+	}
+}
 
-	if (coords.empty())  // no min and max to write
+// Runs work(i) for i = 0..n-1 on up to num_threads threads, the calling thread included, each
+// taking the next i when it is done with one. An exception thrown by work stops the threads from
+// taking more and is raised here once every thread is joined. Threads that cannot be started
+// leave their share to the others.
+template <class F> static void parallel_for(size_t n, unsigned num_threads, F work)
+{
+	num_threads = (unsigned)min<size_t>(num_threads, n);
+	if (num_threads <= 1) {
+		for (size_t i = 0; i < n; ++i)
+			work(i);
+		return;
+	}
+
+	atomic<size_t> next(0);
+	atomic<bool> failed(false);
+	vector<exception_ptr> errors(num_threads);
+	auto run = [&](unsigned t) {
+		try {
+			for (size_t i; !failed && (i = next++) < n; )
+				work(i);
+		} catch (...) {
+			errors[t] = current_exception();
+			failed = true;
+		}
+	};
+
+	vector<thread> threads;
+	try {
+		threads.reserve(num_threads - 1);
+		for (unsigned t = 1; t < num_threads; ++t)
+			threads.push_back(start_thread([&run, t] { run(t); }));
+	} catch (...) {
+	}
+	run(0);
+	for (thread &th : threads)
+		th.join();
+	for (exception_ptr &e : errors) {
+		if (e)
+			rethrow_exception(e);
+	}
+}
+
+// Writes the complete row groups (the row group being buffered is empty when this is called): with
+// one thread, here; with more, on m_writer, once it is done with the previous ones
+void ParquetWriter::write_pending()
+{
+	if (m_rows.groups.empty())
 		return;
 
-	auto minmax = minmax_element(coords.begin(), coords.end());
+	if (m_num_threads <= 1) {
+		write_rows(m_rows);
+		m_rows.clear();
+		m_begin = 0;
+		return;
+	}
+
+	wait_writer();
+	swap(m_rows, m_writing);  // m_rows takes the buffers m_writer cleared
+	m_begin = 0;
+	try {
+		m_writer = start_thread([this] {
+			try {
+				write_rows(m_writing);
+			} catch (...) {
+				m_writer_error = current_exception();
+			}
+			m_writing.clear();
+		});
+	} catch (...) {  // no thread: written here
+		write_rows(m_writing);
+		m_writing.clear();
+	}
+}
+
+// Raises the error of m_writer, once it is done
+void ParquetWriter::wait_writer()
+{
+	if (m_writer.joinable())
+		m_writer.join();
+	if (m_writer_error) {
+		exception_ptr e = m_writer_error;
+		m_writer_error = nullptr;
+		rethrow_exception(e);
+	}
+}
+
+// Encodes the column chunks of the row groups of rows on up to m_num_threads threads, each into a
+// buffer of its own, then writes them in file order with their offsets moved to where they land
+void ParquetWriter::write_rows(const Rows &rows)
+{
+	size_t num_cols = m_meta.schema.size() - 1;
+	size_t num_chunks = rows.groups.size() * num_cols;
+	vector<RowGroup> rgs(rows.groups.size());
+	vector<string> bufs(num_chunks);
+
+	for (RowGroup &rg : rgs)
+		rg.columns.resize(num_cols);
+
+	// start and end first: their chunks are the slowest to compress
+	vector<size_t> order;
+	order.reserve(num_chunks);
+	for (int pass = 0; pass < 2; ++pass) {
+		for (size_t i = 0; i < num_chunks; ++i) {
+			size_t col = i % num_cols;
+			if ((col == 1 || col == 2) == !pass)
+				order.push_back(i);
+		}
+	}
+	parallel_for(num_chunks, m_num_threads, [&](size_t k) {
+		size_t i = order[k];
+		write_column(rows, rows.groups[i / num_cols], i % num_cols, rgs[i / num_cols].columns[i % num_cols], bufs[i]);
+	});
+
+	for (size_t g = 0; g < rgs.size(); ++g) {
+		RowGroup &rg = rgs[g];
+		rg.num_rows = rows.groups[g].end - rows.groups[g].begin;
+		rg.file_offset = m_offset;
+		for (size_t col = 0; col < num_cols; ++col) {
+			ColumnChunk &cc = rg.columns[col];
+			cc.file_offset += m_offset;
+			cc.meta_data.data_page_offset += m_offset;
+			if (cc.meta_data.dictionary_page_offset >= 0)
+				cc.meta_data.dictionary_page_offset += m_offset;
+			string &buf = bufs[g * num_cols + col];
+			write(buf);
+			string().swap(buf);
+			rg.total_byte_size += cc.meta_data.total_uncompressed_size;
+			rg.total_compressed_size += cc.meta_data.total_compressed_size;
+		}
+		m_meta.num_rows += rg.num_rows;
+		m_meta.row_groups.push_back(rg);
+	}
+}
+
+// Column col (0: chrom, 1: start, 2: end, then the values) of the row group
+void ParquetWriter::write_column(const Rows &rows, const PendingRowGroup &rg, size_t col, ColumnChunk &cc, string &out) const
+{
+	size_t n = rg.end - rg.begin;
+
+	if (col == 0) {  // chrom: a one-entry dictionary
+		cc.meta_data.type = Type::BYTE_ARRAY;
+		cc.meta_data.path_in_schema = { "chrom" };
+		cc.meta_data.num_values = n;
+		write_dictionary_chunk(cc.meta_data, plain((uint32_t)rg.chrom.size()) + rg.chrom, 1, vector<uint32_t>(n, 0), out);
+		cc.meta_data.has_statistics = n > 0;
+		cc.meta_data.statistics.min_value = cc.meta_data.statistics.max_value = rg.chrom;
+	} else if (col <= 2)
+		write_coord_column(cc, col == 1 ? "start" : "end", (col == 1 ? rows.starts : rows.ends).data() + rg.begin, n, out);
+	else
+		write_fixed_column(cc, Type::DOUBLE, m_meta.schema[col + 1].name, rows.values[col - 3].data() + rg.begin, n, out);
+}
+
+void ParquetWriter::write_coord_column(ColumnChunk &cc, const string &name, const int64_t *coords, size_t n, string &out) const
+{
+	if (m_int64_coords)
+		write_fixed_column(cc, Type::INT64, name, coords, n, out);
+	else {
+		vector<int32_t> coords32(coords, coords + n);
+		write_fixed_column(cc, Type::INT32, name, coords32.data(), n, out);
+	}
+
+	if (!n)  // no min and max to write
+		return;
+
+	auto minmax = minmax_element(coords, coords + n);
 	Statistics &stats = cc.meta_data.statistics;
 	stats.min_value = m_int64_coords ? plain(*minmax.first) : plain((int32_t)*minmax.first);
 	stats.max_value = m_int64_coords ? plain(*minmax.second) : plain((int32_t)*minmax.second);
@@ -1137,20 +1354,20 @@ void ParquetWriter::write_coord_column(ColumnChunk &cc, const string &name, cons
 // Dictionary-encoded unless the chunk has more than MAX_DICTIONARY_SIZE distinct values. The
 // dictionary is keyed on the bit pattern, so NaN (NaN != NaN) still takes one entry.
 template <typename T>
-void ParquetWriter::write_fixed_column(ColumnChunk &cc, int type, const string &name, const vector<T> &vals)
+void ParquetWriter::write_fixed_column(ColumnChunk &cc, int type, const string &name, const T *vals, size_t n, string &out)
 {
 	ColumnMetaData &md = cc.meta_data;
-	cc.file_offset = m_offset;
+	cc.file_offset = out.size();
 	md.type = type;
 	md.path_in_schema = { name };
-	md.num_values = vals.size();
+	md.num_values = n;
 
 	unordered_map<T, uint32_t> ids;
-	vector<uint32_t> indices(vals.size());
+	vector<uint32_t> indices(n);
 	string dict;
 	size_t i;
 
-	for (i = 0; i < vals.size(); ++i) {
+	for (i = 0; i < n; ++i) {
 		auto res = ids.emplace(vals[i], (uint32_t)ids.size());
 		if (res.second) {
 			if (ids.size() > MAX_DICTIONARY_SIZE)
@@ -1160,33 +1377,33 @@ void ParquetWriter::write_fixed_column(ColumnChunk &cc, int type, const string &
 		indices[i] = res.first->second;
 	}
 
-	if (i == vals.size()) {
-		write_dictionary_chunk(md, dict, ids.size(), indices);
+	if (i == n) {
+		write_dictionary_chunk(md, dict, ids.size(), indices, out);
 		return;
 	}
 
 	PageHeader header;
-	header.data_page_header.num_values = vals.size();
+	header.data_page_header.num_values = n;
 	header.data_page_header.encoding = Encoding::PLAIN;
-	md.data_page_offset = m_offset;
+	md.data_page_offset = out.size();
 	md.codec = CompressionCodec::GZIP;
-	md.total_uncompressed_size = write_page(header, string((const char *)vals.data(), vals.size() * sizeof(T)));
+	md.total_uncompressed_size = write_page(header, string((const char *)vals, n * sizeof(T)), out);
 	md.encodings = { Encoding::PLAIN, Encoding::RLE };
-	md.total_compressed_size = m_offset - cc.file_offset;
+	md.total_compressed_size = out.size() - cc.file_offset;
 }
 
 // A PLAIN dictionary page followed by one RLE_DICTIONARY data page
-void ParquetWriter::write_dictionary_chunk(ColumnMetaData &md, const string &dict, uint32_t dict_size, const vector<uint32_t> &indices)
+void ParquetWriter::write_dictionary_chunk(ColumnMetaData &md, const string &dict, uint32_t dict_size, const vector<uint32_t> &indices, string &out)
 {
-	uint64_t start = m_offset;
+	uint64_t start = out.size();
 	PageHeader header;
 
 	header.type = PageType::DICTIONARY_PAGE;
 	header.dictionary_page_header.num_values = dict_size;
 	header.dictionary_page_header.encoding = Encoding::PLAIN;
-	md.dictionary_page_offset = m_offset;
+	md.dictionary_page_offset = out.size();
 	md.codec = CompressionCodec::GZIP;
-	md.total_uncompressed_size = write_page(header, dict);
+	md.total_uncompressed_size = write_page(header, dict, out);
 
 	int bit_width = 1;
 	while (((uint64_t)1 << bit_width) < dict_size)
@@ -1197,11 +1414,11 @@ void ParquetWriter::write_dictionary_chunk(ColumnMetaData &md, const string &dic
 	header = PageHeader();
 	header.data_page_header.num_values = indices.size();
 	header.data_page_header.encoding = Encoding::RLE_DICTIONARY;
-	md.data_page_offset = m_offset;
-	md.total_uncompressed_size += write_page(header, data);
+	md.data_page_offset = out.size();
+	md.total_uncompressed_size += write_page(header, data, out);
 
 	md.encodings = { Encoding::PLAIN, Encoding::RLE, Encoding::RLE_DICTIONARY };
-	md.total_compressed_size = m_offset - start;
+	md.total_compressed_size = out.size() - start;
 }
 
 // One gzip stream: the GZIP codec of Parquet (RFC 1952, not zlib or raw deflate)
@@ -1224,11 +1441,11 @@ static string gzip_compress(const string &in)
 	return out;
 }
 
-// Writes the page GZIP-compressed and returns its uncompressed size, header included. A data
-// page (v1) starts with the definition levels of its OPTIONAL column, all 1 as misha writes no
-// nulls: the 4-byte length, then one RLE run (bit width 1) of num_values ones; no run when
+// Appends the page, GZIP-compressed, to out and returns its uncompressed size, header included. A
+// data page (v1) starts with the definition levels of its OPTIONAL column, all 1 as misha writes
+// no nulls: the 4-byte length, then one RLE run (bit width 1) of num_values ones; no run when
 // there are no values, as a run cannot be empty.
-uint64_t ParquetWriter::write_page(PageHeader &header, const string &payload)
+uint64_t ParquetWriter::write_page(PageHeader &header, const string &payload, string &out)
 {
 	string page;
 	if (header.type == PageType::DATA_PAGE) {
@@ -1246,8 +1463,8 @@ uint64_t ParquetWriter::write_page(PageHeader &header, const string &payload)
 	header.compressed_page_size = compressed.size();
 	string bytes;
 	header.encode(bytes);
-	write(bytes);
-	write(compressed);
+	out += bytes;
+	out += compressed;
 	return bytes.size() + page.size();
 }
 

@@ -187,6 +187,69 @@ gtrack.info <- function(track = NULL, validate = FALSE) {
     })
 }
 
+#' Reads the files of tracks into the page cache
+#'
+#' Reads the files of tracks ahead of their use, so that later reads are
+#' served from memory.
+#'
+#' A track file that is not in the operating system's page cache is read from
+#' the disk or the file server when a function first needs it, a few pages at
+#' a time. On a network file system this costs milliseconds per access, and a
+#' scan along whole chromosomes, or of windows at scattered positions, then
+#' waits on the file server for most of its time. This function reads the
+#' files in large reads by several threads at once. The page cache belongs to
+#' the machine: what is read here serves every process on it (multitasking
+#' workers, other sessions) until the system needs the memory, and nothing on
+#' other machines. The function holds no data itself.
+#'
+#' With \code{intervals}, a Dense track is read in the bins the intervals
+#' overlap (rounded out to blocks of 4 MB of its file), Sparse and Array tracks
+#' in the chromosomes the intervals touch, and a 2D track in the chromosome
+#' pairs of 2D intervals, or in every pair of the chromosomes of 1D intervals.
+#'
+#' @param tracks track names: Dense, Sparse, Array and 2D tracks, per-chromosome
+#' or indexed
+#' @param intervals \code{NULL} (every file of the tracks), or intervals or the
+#' name of an intervals set that limit the reading
+#' @param threads the number of files or parts of files read at once; on a
+#' network file system more threads read faster, up to tens
+#' @return The number of bytes read.
+#' @seealso \code{\link{gtrack.info}}, \code{\link{gdb.subset}}
+#' @keywords ~track
+#' @examples
+#' \dontshow{
+#' options(gmax.processes = 2)
+#' }
+#'
+#' gdb.init_examples()
+#' gtrack.prefetch(c("dense_track", "sparse_track"))
+#' gtrack.prefetch("dense_track", gintervals(1, 0, 10000))
+#'
+#' @export gtrack.prefetch
+gtrack.prefetch <- function(tracks = NULL, intervals = NULL, threads = 32) {
+    if (is.null(tracks)) {
+        stop("Usage: gtrack.prefetch(tracks, intervals = NULL, threads = 32)", call. = FALSE)
+    }
+    .gcheckroot()
+
+    if (!is.character(tracks) || anyNA(tracks)) {
+        stop("tracks must be a character vector of track names", call. = FALSE)
+    }
+    if (!is.numeric(threads) || length(threads) != 1 || is.na(threads) || threads < 1 || threads != floor(threads)) {
+        stop("threads must be a positive integer", call. = FALSE)
+    }
+    tracks <- unique(tracks)
+    missing <- setdiff(tracks, get("GTRACKS", envir = .misha))
+    if (length(missing)) {
+        stop(sprintf("Track %s does not exist", missing[1]), call. = FALSE)
+    }
+    if (!is.null(intervals)) {
+        intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
+    }
+    dirs <- vapply(tracks, .track_dir, character(1), USE.NAMES = FALSE)
+    .gcall("gtrack_prefetch", dirs, intervals, as.integer(threads), .misha_env())
+}
+
 #' Returns a list of track names
 #'
 #' Returns a list of track names in Genomic Database.
