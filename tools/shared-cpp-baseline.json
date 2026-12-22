@@ -1,13 +1,18 @@
 {
   "BamReader.cpp": {
     "identical": true,
-    "misha": "9f3b46ace1ecacb2",
-    "pymisha": "9f3b46ace1ecacb2"
+    "misha": "d6c784d812728cc1",
+    "pymisha": "d6c784d812728cc1"
   },
   "BamReader.h": {
     "identical": true,
     "misha": "2423cb5b1801a345",
     "pymisha": "2423cb5b1801a345"
+  },
+  "Bgzf.h": {
+    "identical": true,
+    "misha": "193ac4381c682376",
+    "pymisha": "193ac4381c682376"
   },
   "BigWig.cpp": {
     "identical": true,
@@ -383,6 +388,16 @@
     "identical": true,
     "misha": "1bb9ad56e81f5af9",
     "pymisha": "1bb9ad56e81f5af9"
+  },
+  "TextChunkReader.cpp": {
+    "identical": false,
+    "misha": "c13b67bd8a9b9cf7",
+    "pymisha": "a88cdf800d983276"
+  },
+  "TextChunkReader.h": {
+    "identical": true,
+    "misha": "7965ab6b9955072a",
+    "pymisha": "7965ab6b9955072a"
   },
   "TrackIndex.cpp": {
     "identical": false,
