@@ -1217,3 +1217,60 @@ test_that("a chromosome of an indexed intervals set whose write stops leaves no 
     skip_if(any(grepl("NOT STOPPED", out)), "the serialization did not reach the C stack limit")
     expect_equal(unname(file.size(user_files)), rep(nchar("user line\n"), length(user_files)))
 })
+
+test_that("a rescan that cannot take the lock to write leaves the cache as it was", {
+    skip_on_os("windows")
+    local_db_state()
+    db <- review_db(withr::local_tempdir())
+    lock <- file.path(db, ".db.cache.lock")
+    gtrack.create_sparse("before", "", gintervals("chr1", 0, 10), 1)
+    expect_false(.gdb.cache_is_dirty(db))
+    cache <- read_cache(db)
+    real_lock <- misha:::.gdb.cache_lock
+    local_mocked_bindings(.gdb.cache_lock = function(groot, wait = 5, stale = 30) real_lock(groot, wait = 0.2, stale = stale))
+
+    # another session holds the lock all along: this rescan writes nothing, and the cache is not left
+    # dirty for the sessions after it
+    writeLines("n0 2 alive", lock)
+    withr::defer(unlink(lock))
+    suppressMessages(gdb.reload())
+    expect_false(.gdb.cache_is_dirty(db))
+    expect_equal(read_cache(db), cache)
+    expect_equal(readLines(lock), "n0 2 alive")
+    expect_true("before" %in% gtrack.ls())
+
+    # a flag there was before the scan stays
+    .gdb.cache_mark_dirty(db)
+    suppressMessages(gdb.reload())
+    expect_true(.gdb.cache_is_dirty(db))
+})
+
+test_that("the age of a .db.cache lock is read by the clock of its file system", {
+    skip_on_os("windows")
+    local_db_state()
+    db <- review_db(withr::local_tempdir())
+    lock <- file.path(db, ".db.cache.lock")
+    lock_files <- function() list.files(db, pattern = "^\\.db\\.cache\\.lock", all.files = TRUE)
+    real_time <- Sys.time
+    shift <- 0
+    mock_base("Sys.time", function() real_time() + shift)
+
+    # this host an hour behind the file server: a lock that a killed session left a minute ago, by
+    # the server's clock, is stale
+    shift <- -3600
+    writeLines("n0 1 dead", lock)
+    Sys.setFileTime(lock, real_time() - 60)
+    token <- .gdb.cache_lock(db, wait = 0.5)
+    expect_false(is.null(token))
+    expect_equal(readLines(lock), token)
+    expect_true(.gdb.cache_unlock(db, token))
+
+    # this host an hour ahead: a lock taken now is held
+    shift <- 3600
+    writeLines("n0 2 alive", lock)
+    expect_null(.gdb.cache_lock(db, wait = 0.5))
+    expect_equal(readLines(lock), "n0 2 alive")
+    unlink(lock)
+    # (the file that read the file system's clock is gone)
+    expect_equal(lock_files(), character(0))
+})
