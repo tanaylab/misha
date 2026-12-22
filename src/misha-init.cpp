@@ -92,7 +92,7 @@ extern "C" {
     extern SEXP gtrackcor_spearman_exact_multitask(SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrackdist(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrackdist_multitask(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
-    extern SEXP gtrack_import_contacts(SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP gtrack_import_contacts(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrackimport_mappedseq(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrackimportwig(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gimport_check_chroms(SEXP, SEXP, SEXP, SEXP);
@@ -254,7 +254,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"gtrackcor_spearman_exact_multitask", (DL_FUNC)&gtrackcor_spearman_exact_multitask, 5},
     {"gtrackdist", (DL_FUNC)&gtrackdist, 7},
     {"gtrackdist_multitask", (DL_FUNC)&gtrackdist_multitask, 7},
-    {"gtrack_import_contacts", (DL_FUNC)&gtrack_import_contacts, 5},
+    {"gtrack_import_contacts", (DL_FUNC)&gtrack_import_contacts, 7},
     {"gtrackimport_mappedseq", (DL_FUNC)&gtrackimport_mappedseq, 11},
     {"gtrackimportwig", (DL_FUNC)&gtrackimportwig, 7},
     {"gimport_check_chroms", (DL_FUNC)&gimport_check_chroms, 4},

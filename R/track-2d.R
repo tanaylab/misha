@@ -247,6 +247,10 @@ gtrack.2d.import <- function(track = NULL, description = NULL, file = NULL) {
 }
 
 
+# The size in bytes of the parts that gtrack.2d.import_contacts cuts a plain or bgzipped .pairs file into, each read
+# by one process
+.GPAIRS_PART_SIZE <- 32 * 2^20
+
 #' Creates a track from a file of inter-genomic contacts
 #'
 #' Creates a track from a file of inter-genomic contacts.
@@ -269,9 +273,10 @@ gtrack.2d.import <- function(track = NULL, description = NULL, file = NULL) {
 #'
 #' If 'gmultitasking' is on (the default), the input files are read by
 #' several processes in parallel, each process reading a contiguous subset of
-#' the files, and the chromosome pairs are then written in parallel, one pair
-#' per process at a time. A single input file is read by one process, so split
-#' a large input into several files to read it in parallel. The number of
+#' the files and of the parts of the '.pairs' files, and the chromosome pairs
+#' are then written in parallel, one pair per process at a time. A single
+#' "intervals-value" file is read by one process, so split a large input into
+#' several files to read it in parallel. The number of
 #' processes is bounded by 'gmax.processes'. The resulting track is identical
 #' to the one created with 'gmultitasking' off.
 #' A pair is started only when its estimated memory, added to that of the
@@ -284,8 +289,9 @@ gtrack.2d.import <- function(track = NULL, description = NULL, file = NULL) {
 #' once. Lower 'gmax.mem.usage' to use less memory. Reading the input is not
 #' covered by the estimate.
 #'
-#' If 'fends' is 'NULL' contacts file is expected to be in "intervals-value"
-#' tab-separated format. The file starts with a header defining the column
+#' If 'fends' is 'NULL' each contacts file is either a '.pairs' file (see
+#' below) or in "intervals-value" tab-separated format. An "intervals-value"
+#' file starts with a header defining the column
 #' names. The first 6 columns must have the following names: 'chrom1',
 #' 'start1', 'end1', 'chrom2', 'start2', 'end2'. The last column is designated
 #' for the value and it may have an arbitrary name. The header is followed by a
@@ -296,6 +302,26 @@ gtrack.2d.import <- function(track = NULL, description = NULL, file = NULL) {
 #'
 #' One can see an example of "intervals-value" format by running 'gextract'
 #' function on a 2D track with a 'file' parameter set to the name of the file.
+#'
+#' A file whose first line starts with "## pairs format" is read as a '.pairs'
+#' file of the 4DN pairs format (as pairtools and the 4DN portal write them),
+#' plain, gzipped or bgzipped. Its header lines start with '#', and its
+#' "#columns" line names the columns, among them 'chrom1', 'pos1', 'chrom2'
+#' and 'pos2' ('chr1' and 'chr2' in the specification's own naming); without
+#' a "#columns" line they are columns 2 - 5, the positions the specification
+#' reserves for them. Each line is one contact of value 1 at (pos1 - 1,
+#' pos2 - 1): 'pos' is 1-based (the 5' end of the read in the files of
+#' pairtools), so the strand columns are not read, and the track is the one
+#' that importing the same lines as 1 bp intervals [pos - 1, pos) of value 1
+#' in "intervals-value" format gives. A line with "!" as a chromosome (an
+#' unmapped read, as pairtools writes it) is skipped. 'min.mapq' skips the
+#' lines whose 'mapq1' or 'mapq2' is below it. A chromosome whose size in a
+#' "#chromsize" line differs from the database's is reported with a warning.
+#' A plain or bgzipped '.pairs' file is read in parts of about 32 MB, so that
+#' one file is read by several processes; a gzipped file that is not bgzipped
+#' is read by one process. A bgzipped file must end with the BGZF end-of-file
+#' block, and every block is checked against its CRC32, so that a truncated
+#' file is an error.
 #'
 #' If 'fends' is not 'NULL' contacts file is expected to be in "fends-value"
 #' tab-separated format. It should start with a header containing at least 3
@@ -336,14 +362,24 @@ gtrack.2d.import <- function(track = NULL, description = NULL, file = NULL) {
 #' @param contacts vector of contacts files
 #' @param fends name of fragment ends file
 #' @param allow.duplicates if 'TRUE' duplicated contacts are allowed
+#' @param min.mapq minimal mapping quality of an imported read pair of a
+#' '.pairs' file: a line is skipped unless both its 'mapq1' and 'mapq2' are at
+#' least 'min.mapq'. 0 imports every line. Above 0, every file must be a
+#' '.pairs' file whose "#columns" line names 'mapq1' and 'mapq2', and 'fends'
+#' must be 'NULL'.
 #' @return None.
 #' @seealso \code{\link{gtrack.2d.import}}, \code{\link{gtrack.rm}},
 #' \code{\link{gtrack.info}}, \code{\link{gdir.create}}
+#' @examples
+#' \dontrun{
+#' gtrack.2d.import_contacts("hic", "Hi-C contacts", "sample.pairs.gz", min.mapq = 30)
+#' }
+#'
 #' @keywords ~contacts ~fragment ~track
 #' @export gtrack.2d.import_contacts
-gtrack.2d.import_contacts <- function(track = NULL, description = NULL, contacts = NULL, fends = NULL, allow.duplicates = TRUE) {
+gtrack.2d.import_contacts <- function(track = NULL, description = NULL, contacts = NULL, fends = NULL, allow.duplicates = TRUE, min.mapq = 0) {
     if (is.null(substitute(track)) || is.null(description) || is.null(contacts)) {
-        stop("Usage: gtrack.2d.import_contacts(track, description, contacts, fends = NULL, allow.duplicates = TRUE)", call. = FALSE)
+        stop("Usage: gtrack.2d.import_contacts(track, description, contacts, fends = NULL, allow.duplicates = TRUE, min.mapq = 0)", call. = FALSE)
     }
     .gcheckroot()
 
@@ -351,7 +387,7 @@ gtrack.2d.import_contacts <- function(track = NULL, description = NULL, contacts
     .gconfirmtrackcreate(trackstr)
 
     .gtrack.create_atomic(trackstr, function() {
-        .gcall("gtrack_import_contacts", trackstr, contacts, fends, allow.duplicates, .misha_env())
+        .gcall("gtrack_import_contacts", trackstr, contacts, fends, allow.duplicates, min.mapq, .GPAIRS_PART_SIZE, .misha_env())
     })
 
     final_dir <- .track_dir(trackstr)
@@ -361,11 +397,12 @@ gtrack.2d.import_contacts <- function(track = NULL, description = NULL, contacts
             .gdb.add_track(trackstr)
             # Emit NULL unquoted (a quoted "NULL" would re-run as a filename).
             fends_str <- if (is.null(fends)) "NULL" else sprintf("\"%s\"", fends)
+            mapq_str <- if (min.mapq != 0) sprintf(", min.mapq=%s", min.mapq) else ""
             .gtrack.attr.set(
                 trackstr, "created.by",
                 sprintf(
-                    "gtrack.2d.import_contacts(\"%s\", description, c(\"%s\"), %s, %s)",
-                    trackstr, paste(contacts, collapse = "\", \""), fends_str, allow.duplicates
+                    "gtrack.2d.import_contacts(\"%s\", description, c(\"%s\"), %s, %s%s)",
+                    trackstr, paste(contacts, collapse = "\", \""), fends_str, allow.duplicates, mapq_str
                 ),
                 TRUE
             )

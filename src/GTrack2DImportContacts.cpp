@@ -1,10 +1,14 @@
+#include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <algorithm>
 #include <unistd.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <fstream>
+#include <map>
 #include <numeric>
+#include <sstream>
 #include <unordered_map>
 
 #include "ConfigurationDefaults.h"
@@ -17,6 +21,7 @@
 #include "GenomeTrackRects.h"
 #include "GenomeTrackSparse.h"
 #include "GTrack2DImport.h"
+#include "TextChunkReader.h"
 
 using namespace std;
 using namespace rdb;
@@ -34,6 +39,20 @@ public:
 	~Contact_chrom_files() {
 		for (iterator ifile = begin(); ifile != end(); ++ifile)
 			delete ifile->second;
+	}
+
+	// The intermediate file of a chromosome pair, opened the first time it is asked for
+	BufferedFile &get(const string &dirname, int chromid1, int chromid2, int kid) {
+		iterator ifile = find(Chrom_pair(chromid1, chromid2));
+
+		if (ifile == end()) {
+			string filename = pair_file_name(dirname, chromid1, chromid2, kid);
+
+			ifile = insert(make_pair(Chrom_pair(chromid1, chromid2), new BufferedFile())).first;
+			if (ifile->second->open(filename.c_str(), "wb"))
+				verror("Writing an intermediate file %s: %s\n", filename.c_str(), strerror(errno));
+		}
+		return *ifile->second;
 	}
 
 	// Closes the files and checks: a kid ends without unwinding, and the last buffered writes can still fail.
@@ -242,16 +261,417 @@ static vector<int64_t> get_files_sizes(SEXP _files)
 	return sizes;
 }
 
-// Returns the number of chromosome names of the input that the database has
-static uint64_t process_contacts_as_intervals(IntervUtils &iu, SEXP _files, const string &dirname, UnknownChroms &unknown)
+//------------------------------- .pairs files (4DN pairs format) ------------------------------------
+//
+// The .pairs format of the 4DN consortium (pairs_format_specification.md of 4dn-dcic/pairix): a header of
+// lines that start with '#', the first of them "## pairs format v1.0", then a line per read pair, tab-separated.
+// The columns are named by the "#columns:" header line; the first seven are readID, chr1, pos1, chr2, pos2,
+// strand1, strand2 (pairtools calls them chrom1 and chrom2). pos1 and pos2 are 1-based and give the 5' end of
+// each read, so the strands are not needed to place a contact. Each line is a contact of value 1 at
+// (pos1 - 1, pos2 - 1): the midpoints of the 1 bp intervals [pos - 1, pos) of the "intervals-value" format.
+// A plain or bgzipped file is cut into parts that stage 1 kids read in parallel (see TextChunkReader.h).
+
+enum { PAIRS_CHROM1, PAIRS_POS1, PAIRS_CHROM2, PAIRS_POS2, PAIRS_MAPQ1, PAIRS_MAPQ2, NUM_PAIRS_COLS };
+static const char *PAIRS_COL_NAMES[NUM_PAIRS_COLS] = { "chrom1", "pos1", "chrom2", "pos2", "mapq1", "mapq2" };
+
+// What the parent learns from the header of a .pairs file for the kids that read it
+struct PairsFile {
+	TextChunkReader::Compression compression;
+	int                          col[NUM_PAIRS_COLS];  // the index of each column, -1 if the file has none
+	int                          num_cols;             // the columns a line must have
+	int64_t                      data_offset;          // the header lies before this offset in the file
+	map<int, uint64_t>           header_sizes;         // chromid -> size in a #chromsize line that differs from the database's
+};
+
+// A part of an input file that a kid reads: a whole "intervals-value" file, or a part of a .pairs file
+struct InputPart {
+	int     ifile;
+	int64_t begin;
+	int64_t end;
+	bool    pairs;
+};
+
+static bool starts_with(const char *s, size_t len, const char *prefix)
+{
+	size_t n = strlen(prefix);
+	return len >= n && !memcmp(s, prefix, n);
+}
+
+// The value of a decimal number of 1 - 18 digits, -1 if s is not one
+static int64_t parse_count(const char *s, size_t len)
+{
+	if (!len || len > 18)
+		return -1;
+
+	int64_t v = 0;
+
+	for (size_t i = 0; i < len; ++i) {
+		if (s[i] < '0' || s[i] > '9')
+			return -1;
+		v = v * 10 + (s[i] - '0');
+	}
+	return v;
+}
+
+// The whitespace-separated words of s
+static vector<string> split_words(const string &s)
+{
+	istringstream in(s);
+	vector<string> words;
+
+	for (string word; in >> word; )
+		words.push_back(word);
+	return words;
+}
+
+// True if fname is a .pairs file: a regular file whose first line starts with "## pairs format"
+static bool is_pairs_file(const string &fname)
+{
+	struct stat st;
+
+	if (stat(fname.c_str(), &st) || !S_ISREG(st.st_mode) || !st.st_size)
+		return false;
+
+	TextChunkReader reader;
+	const char *line;
+	size_t len;
+
+	reader.open(fname, TextChunkReader::compression(fname), 0, st.st_size);
+	return reader.next(line, len) && starts_with(line, len, "## pairs format");
+}
+
+// Reads the header of a .pairs file. min_mapq > 0 needs the mapq1 and mapq2 columns. mismatches receives a line
+// for each chromosome whose size in a #chromsize line differs from the database's.
+static void read_pairs_header(const GenomeChromKey &chromkey, const string &fname, int64_t min_mapq, PairsFile &pf, vector<string> &mismatches)
+{
+	TextChunkReader reader;
+	const char *line;
+	size_t len;
+	vector<string> colnames;
+	bool has_columns = false;
+	long lineno = 0;
+
+	pf.compression = TextChunkReader::compression(fname);
+	reader.open(fname, pf.compression, 0, BufferedFile::file_size(fname.c_str()));
+
+	while (reader.next(line, len)) {
+		++lineno;
+		if (!len)
+			continue;
+		if (line[0] != '#')
+			break;
+
+		string hline(line, len);
+
+		if (starts_with(line, len, "#columns:")) {
+			if (has_columns)
+				verror("File %s, line %ld: a second #columns line", fname.c_str(), lineno);
+			has_columns = true;
+			colnames = split_words(hline.substr(strlen("#columns:")));
+		} else if (starts_with(line, len, "#chromsize:")) {
+			vector<string> words = split_words(hline.substr(strlen("#chromsize:")));
+			int64_t size = words.size() == 2 ? parse_count(words[1].c_str(), words[1].size()) : -1;
+			int chromid = size >= 0 ? chromkey.find_chromid(words[0]) : -1;
+
+			if (chromid >= 0 && (uint64_t)size != chromkey.get_chrom_size(chromid) && !pf.header_sizes.count(chromid)) {
+				pf.header_sizes[chromid] = size;
+				mismatches.push_back(words[0] + " (" + words[1] + " bp in the file, " +
+				                     to_string(chromkey.get_chrom_size(chromid)) + " in the database)");
+			}
+		}
+	}
+	pf.data_offset = reader.read_offset();
+
+	for (int c = 0; c < NUM_PAIRS_COLS; ++c)
+		pf.col[c] = -1;
+
+	if (has_columns) {
+		for (size_t i = 0; i < colnames.size(); ++i) {
+			const string &name = colnames[i];
+			int c = -1;
+
+			if (name == "chrom1" || name == "chr1")
+				c = PAIRS_CHROM1;
+			else if (name == "chrom2" || name == "chr2")
+				c = PAIRS_CHROM2;
+			else {
+				for (int ic = 0; ic < NUM_PAIRS_COLS; ++ic) {
+					if (name == PAIRS_COL_NAMES[ic])
+						c = ic;
+				}
+			}
+
+			if (c >= 0) {
+				if (pf.col[c] >= 0)
+					verror("File %s: column %s appears more than once in its #columns line", fname.c_str(), name.c_str());
+				pf.col[c] = i;
+			}
+		}
+
+		for (int c = PAIRS_CHROM1; c <= PAIRS_POS2; ++c) {
+			if (pf.col[c] < 0)
+				verror("File %s: its #columns line has no %s column%s", fname.c_str(), PAIRS_COL_NAMES[c],
+				       c == PAIRS_CHROM1 ? " (or chr1)" : c == PAIRS_CHROM2 ? " (or chr2)" : "");
+		}
+	} else {
+		// the columns that the specification reserves
+		pf.col[PAIRS_CHROM1] = 1;
+		pf.col[PAIRS_POS1] = 2;
+		pf.col[PAIRS_CHROM2] = 3;
+		pf.col[PAIRS_POS2] = 4;
+	}
+
+	if (min_mapq > 0 && (pf.col[PAIRS_MAPQ1] < 0 || pf.col[PAIRS_MAPQ2] < 0))
+		verror("File %s has no mapq1 and mapq2 columns, which min.mapq filters by", fname.c_str());
+
+	pf.num_cols = 0;
+	for (int c = 0; c < NUM_PAIRS_COLS; ++c) {
+		if (c < PAIRS_MAPQ1 || min_mapq > 0)
+			pf.num_cols = max(pf.num_cols, pf.col[c] + 1);
+	}
+}
+
+// Cuts a .pairs file into parts of about part_size bytes, after its header. A gzipped file that is not bgzipped
+// is one part.
+static void split_pairs_file(int ifile, const PairsFile &pf, int64_t size, int64_t part_size, vector<InputPart> &parts)
+{
+	int64_t data_size = size - pf.data_offset;
+
+	if (pf.compression == TextChunkReader::GZIP || data_size <= part_size) {
+		parts.push_back(InputPart{ ifile, 0, size, true });
+		return;
+	}
+
+	int64_t num_parts = (data_size + part_size - 1) / part_size;
+	int64_t begin = 0;
+
+	for (int64_t i = 1; i <= num_parts; ++i) {
+		// data_size * i / num_parts, without the overflow of the product
+		int64_t end = i == num_parts ? size :
+			pf.data_offset + data_size / num_parts * i + data_size % num_parts * i / num_parts;
+
+		parts.push_back(InputPart{ ifile, begin, end, true });
+		begin = end;
+	}
+}
+
+[[noreturn]] static void pairs_line_error(const string &fname, long lineno, const char *line, size_t len, const char *what)
+{
+	if (lineno > 0)
+		verror("File %s, line %ld: %s", fname.c_str(), lineno, what);
+	verror("File %s, line \"%.*s%s\": %s", fname.c_str(), (int)min(len, (size_t)200), line, len > 200 ? "..." : "", what);
+}
+
+// Reads the contacts of a part of a .pairs file into the kid's intermediate files: a contact of value 1 per line,
+// unless a chromosome is "!" (an unmapped read in pairtools' files), the database does not have a chromosome
+// (noted in kid_chroms), or a MAPQ is below min_mapq.
+static void read_pairs_part(const GenomeChromKey &chromkey, const string &dirname, const string &fname, const PairsFile &pf,
+                            const InputPart &part, int64_t min_mapq, Contact_chrom_files &contact_chrom_files,
+                            KidChroms &kid_chroms, Progress_reporter &progress, int kid)
+{
+	struct ChromCache {
+		string name;
+		int    chromid{-2};
+	};
+
+	TextChunkReader reader;
+	const char *line;
+	size_t len;
+	const char *field[NUM_PAIRS_COLS];
+	size_t field_len[NUM_PAIRS_COLS];
+	vector<int> col2field(pf.num_cols, -1);
+	unordered_map<string, int> chromids;
+	ChromCache cache[2];
+	bool in_header = part.begin == 0;   // the part that starts the file starts with the header
+	bool lineno_known = part.begin == 0;
+	long lineno = 0;
+	int64_t reported = 0;               // the bytes of the part reported to progress
+	char msg[200];
+
+	for (int c = 0; c < NUM_PAIRS_COLS; ++c) {
+		if (pf.col[c] >= 0 && pf.col[c] < pf.num_cols)
+			col2field[pf.col[c]] = c;
+	}
+
+	auto chromid = [&](ChromCache &cc, const char *name, size_t n) {
+		if (cc.chromid == -2 || cc.name.size() != n || memcmp(cc.name.data(), name, n)) {
+			cc.name.assign(name, n);
+
+			auto ichromid = chromids.find(cc.name);
+
+			if (ichromid == chromids.end()) {
+				int id = chromkey.find_chromid(cc.name);
+
+				kid_chroms.note(id, cc.name);
+				ichromid = chromids.emplace(cc.name, id).first;
+			}
+			cc.chromid = ichromid->second;
+		}
+		return cc.chromid;
+	};
+
+	reader.open(fname, pf.compression, part.begin, part.end);
+
+	while (reader.next(line, len)) {
+		++lineno;
+		if (!(lineno & 4095)) {
+			check_interrupt();
+			// a gzipped file that is not bgzipped tells no offset until it is read
+			if (pf.compression != TextChunkReader::GZIP) {
+				int64_t done = min(reader.read_offset(), part.end) - part.begin;
+
+				if (done > reported) {
+					progress.report(done - reported);
+					reported = done;
+				}
+			}
+		}
+
+		long where = lineno_known ? lineno : 0;
+
+		if (!len)
+			continue;
+
+		if (line[0] == '#') {
+			if (in_header)
+				continue;
+			pairs_line_error(fname, where, line, len, "a header line after the data lines");
+		}
+		in_header = false;
+
+		const char *p = line;
+		const char *end = line + len;
+		int icol = 0;
+
+		while (icol < pf.num_cols) {
+			const char *tab = (const char *)memchr(p, '\t', end - p);
+			const char *field_end = tab ? tab : end;
+
+			if (col2field[icol] >= 0) {
+				field[col2field[icol]] = p;
+				field_len[col2field[icol]] = field_end - p;
+			}
+			++icol;
+			if (!tab)
+				break;
+			p = tab + 1;
+		}
+
+		if (icol < pf.num_cols) {
+			snprintf(msg, sizeof(msg), "%d columns, fewer than the %d the import reads", icol, pf.num_cols);
+			pairs_line_error(fname, where, line, len, msg);
+		}
+
+		// pairtools writes the side of an unmapped read as chromosome "!"
+		if ((field_len[PAIRS_CHROM1] == 1 && *field[PAIRS_CHROM1] == '!') || (field_len[PAIRS_CHROM2] == 1 && *field[PAIRS_CHROM2] == '!'))
+			continue;
+
+		int chromid1 = chromid(cache[0], field[PAIRS_CHROM1], field_len[PAIRS_CHROM1]);
+		int chromid2 = chromid(cache[1], field[PAIRS_CHROM2], field_len[PAIRS_CHROM2]);
+
+		if (chromid1 < 0 || chromid2 < 0)
+			continue;
+
+		if (min_mapq > 0) {
+			int64_t mapq1 = parse_count(field[PAIRS_MAPQ1], field_len[PAIRS_MAPQ1]);
+			int64_t mapq2 = parse_count(field[PAIRS_MAPQ2], field_len[PAIRS_MAPQ2]);
+
+			if (mapq1 < 0)
+				pairs_line_error(fname, where, line, len, "invalid mapq1");
+			if (mapq2 < 0)
+				pairs_line_error(fname, where, line, len, "invalid mapq2");
+			if (mapq1 < min_mapq || mapq2 < min_mapq)
+				continue;
+		}
+
+		int64_t coord[2];
+		const int chromids_of_side[2] = { chromid1, chromid2 };
+
+		for (int side = 0; side < 2; ++side) {
+			int c = side ? PAIRS_POS2 : PAIRS_POS1;
+			int64_t pos = parse_count(field[c], field_len[c]);
+			uint64_t chrom_size = chromkey.get_chrom_size(chromids_of_side[side]);
+
+			if (pos < 0) {
+				snprintf(msg, sizeof(msg), "invalid %s", PAIRS_COL_NAMES[c]);
+				pairs_line_error(fname, where, line, len, msg);
+			}
+
+			if (pos < 1 || (uint64_t)pos > chrom_size) {
+				auto iheader_size = pf.header_sizes.find(chromids_of_side[side]);
+				string header_size = iheader_size == pf.header_sizes.end() ? string() :
+					", " + to_string(iheader_size->second) + " in the file's #chromsize line";
+
+				snprintf(msg, sizeof(msg), "%s %lld is outside %s (1 - %llu in the database%s)", PAIRS_COL_NAMES[c],
+				         (long long)pos, chromkey.id2chrom(chromids_of_side[side]).c_str(),
+				         (unsigned long long)chrom_size, header_size.c_str());
+				pairs_line_error(fname, where, line, len, msg);
+			}
+			coord[side] = pos - 1;
+		}
+
+		int64_t coord1 = coord[0];
+		int64_t coord2 = coord[1];
+
+		if (chromid1 > chromid2 || (chromid1 == chromid2 && coord1 > coord2)) {
+			swap(chromid1, chromid2);
+			swap(coord1, coord2);
+		}
+
+		write_contact(contact_chrom_files.get(dirname, chromid1, chromid2, kid), coord1, coord2, 1.);
+	}
+	progress.report(part.end - part.begin - reported);
+}
+
+// STAGE 1, "intervals-value" format and .pairs files. unknown receives the chromosome names of the files that the
+// database does not have, and mismatches the chromosomes whose sizes in the #chromsize lines of a .pairs file differ
+// from the database's: the file and the chromosomes. min_mapq > 0 requires every file to be a .pairs file with
+// mapq1 and mapq2 columns. Returns the number of chromosome names of the input that the database has.
+static uint64_t process_contacts_as_intervals(IntervUtils &iu, SEXP _files, const string &dirname, int64_t min_mapq, int64_t part_size,
+                                              UnknownChroms &unknown, vector<pair<string, string>> &mismatches)
 {
 	REprintf("Reading input file(s)...\n");
 
 	vector<int64_t> sizes = get_files_sizes(_files);
+	vector<string> fnames;
+	vector<PairsFile> pairs_files(sizes.size());
+	vector<InputPart> parts;
+	vector<int64_t> part_sizes;
+
+	for (int ifile = 0; ifile < Rf_length(_files); ++ifile)
+		fnames.push_back(CHAR(STRING_ELT(_files, ifile)));
+
+	// A contacts file in "intervals-value" format is one part, a .pairs file is cut into parts of about part_size
+	// bytes (see split_pairs_file)
+	for (int ifile = 0; ifile < (int)fnames.size(); ++ifile) {
+		const string &fname = fnames[ifile];
+
+		if (!is_pairs_file(fname)) {
+			if (min_mapq > 0)
+				verror("File %s is not a .pairs file: min.mapq filters the contacts of .pairs files only", fname.c_str());
+			parts.push_back(InputPart{ ifile, 0, sizes[ifile], false });
+			continue;
+		}
+
+		vector<string> file_mismatches;
+
+		read_pairs_header(iu.get_chromkey(), fname, min_mapq, pairs_files[ifile], file_mismatches);
+		if (!file_mismatches.empty()) {
+			string chroms;
+
+			for (size_t i = 0; i < file_mismatches.size(); ++i)
+				chroms += (i ? ", " : "") + file_mismatches[i];
+			mismatches.emplace_back(fname, chroms);
+		}
+		split_pairs_file(ifile, pairs_files[ifile], sizes[ifile], part_size, parts);
+	}
+
+	for (const InputPart &part : parts)
+		part_sizes.push_back(part.end - part.begin);
 
 	// STEP 1: Read the input files and split them into binary files each holding the intervals of specific chromosomes pair.
-	// Each kid reads a contiguous block of the files.
-	vector<int> bounds = split_files(sizes, import_num_kids(iu, sizes.size()));
+	// Each kid reads a contiguous block of the parts of the files, in order.
+	vector<int> bounds = split_files(part_sizes, import_num_kids(iu, part_sizes.size()));
 
 	run_kids(iu, bounds.size() - 1, [&](int kid) {
 		Progress_reporter progress;
@@ -260,8 +680,17 @@ static uint64_t process_contacts_as_intervals(IntervUtils &iu, SEXP _files, cons
 		int64_t start1, start2, end1, end2;
 		float val;
 
-		progress.init(accumulate(sizes.begin() + bounds[kid], sizes.begin() + bounds[kid + 1], (int64_t)0), 10000000);
-		for (int ifile = bounds[kid]; ifile < bounds[kid + 1]; ++ifile) {
+		progress.init(accumulate(part_sizes.begin() + bounds[kid], part_sizes.begin() + bounds[kid + 1], (int64_t)0), 10000000);
+		for (int ipart = bounds[kid]; ipart < bounds[kid + 1]; ++ipart) {
+			const InputPart &part = parts[ipart];
+
+			if (part.pairs) {
+				read_pairs_part(iu.get_chromkey(), dirname, fnames[part.ifile], pairs_files[part.ifile], part, min_mapq,
+				                contact_chrom_files, kid_chroms, progress, kid);
+				continue;
+			}
+
+			int ifile = part.ifile;
 			vector<string> fields;
 			long lineno = 0;
 			BufferedFile infile;
@@ -348,18 +777,7 @@ static uint64_t process_contacts_as_intervals(IntervUtils &iu, SEXP _files, cons
 
 
 				// Write down the interval + value in binary format
-				Chrom_pair chrom_pair(chromid1, chromid2);
-				Contact_chrom_files::iterator icontact_chrom_file = contact_chrom_files.find(chrom_pair);
-
-				if (icontact_chrom_file == contact_chrom_files.end()) {
-					string filename = pair_file_name(dirname, chromid1, chromid2, kid);
-
-					icontact_chrom_file = contact_chrom_files.insert(make_pair(chrom_pair, new BufferedFile())).first;
-					if (icontact_chrom_file->second->open(filename.c_str(), "wb"))
-						verror("Writing an intermediate file %s: %s\n", filename.c_str(), strerror(errno));
-				}
-
-				write_contact(*icontact_chrom_file->second, coord1, coord2, val);
+				write_contact(contact_chrom_files.get(dirname, chromid1, chromid2, kid), coord1, coord2, val);
 			}
 		}
 		progress.report_last();
@@ -390,6 +808,11 @@ static uint64_t process_contacts_as_fends(IntervUtils &iu, SEXP _contacts, SEXP 
 	vector<int64_t> sizes = get_files_sizes(_contacts);
 
 	Progress_reporter progress;
+	for (int ifile = 0; ifile < Rf_length(_contacts); ++ifile) {
+		if (is_pairs_file(CHAR(STRING_ELT(_contacts, ifile))))
+			verror("File %s is a .pairs file, which is read with fends = NULL", CHAR(STRING_ELT(_contacts, ifile)));
+	}
+
 	BufferedFile fends_file;
 	fends_cols_total = read_header(fends_file, fends_fname, "fragment ends", FENDS_COLS, NUM_FENDS_COLS, fends_col_idx);
 
@@ -523,18 +946,7 @@ static uint64_t process_contacts_as_fends(IntervUtils &iu, SEXP _contacts, SEXP 
 					swap(coord1, coord2);
 				}
 
-				Chrom_pair chrom_pair(chromid1, chromid2);
-				Contact_chrom_files::iterator icontact_chrom_file = contact_chrom_files.find(chrom_pair);
-
-				if (icontact_chrom_file == contact_chrom_files.end()) {
-					string filename = pair_file_name(dirname, chromid1, chromid2, kid);
-
-					icontact_chrom_file = contact_chrom_files.insert(make_pair(chrom_pair, new BufferedFile())).first;
-					if (icontact_chrom_file->second->open(filename.c_str(), "wb"))
-						verror("Writing an intermediate file %s: %s\n", filename.c_str(), strerror(errno));
-				}
-
-				write_contact(*icontact_chrom_file->second, coord1, coord2, value);
+				write_contact(contact_chrom_files.get(dirname, chromid1, chromid2, kid), coord1, coord2, value);
 				progress.report(contacts_file.tell() - fpos);
 				check_interrupt();
 			}
@@ -700,7 +1112,10 @@ static void write_pair(IntervUtils &iu, const string &dirname, const PairFiles &
 
 extern "C" {
 
-SEXP gtrack_import_contacts(SEXP _track, SEXP _contacts, SEXP _fends, SEXP _allow_duplicates, SEXP _envir)
+// _min_mapq: the lines of a .pairs file whose mapq1 or mapq2 is below it are skipped; above 0 every file must be a
+// .pairs file with these columns. _pairs_part_size: the size in bytes of the parts that a plain or bgzipped .pairs
+// file is cut into, each read by one kid (see split_pairs_file).
+SEXP gtrack_import_contacts(SEXP _track, SEXP _contacts, SEXP _fends, SEXP _allow_duplicates, SEXP _min_mapq, SEXP _pairs_part_size, SEXP _envir)
 {
 	try {
 		string dirname;
@@ -708,6 +1123,8 @@ SEXP gtrack_import_contacts(SEXP _track, SEXP _contacts, SEXP _fends, SEXP _allo
 		vector<PairFiles> pairs;
 		UnknownChroms unknown;
 		uint64_t num_matched = 0;
+		// a (file, chromosomes) pair for each .pairs file whose #chromsize lines give other sizes than the database's
+		vector<pair<string, string>> mismatches;
 
 		// Each stage has its own RdbInitializer: the multitasking state (shared memory, kid bookkeeping)
 		// is set up once per RdbInitializer, so the kids of each stage need a fresh one. A new RdbInitializer
@@ -726,6 +1143,28 @@ SEXP gtrack_import_contacts(SEXP _track, SEXP _contacts, SEXP _fends, SEXP _allo
 
 			if (!is_true_or_false(_allow_duplicates))
 				verror("Allow duplicates argument is not a boolean");
+
+			if (Rf_length(_min_mapq) != 1 || (!Rf_isReal(_min_mapq) && !Rf_isInteger(_min_mapq)))
+				verror("min.mapq argument is not an integer");
+
+			double min_mapq_value = Rf_isReal(_min_mapq) ? REAL(_min_mapq)[0] :
+				INTEGER(_min_mapq)[0] == NA_INTEGER ? NA_REAL : INTEGER(_min_mapq)[0];
+
+			if (!R_FINITE(min_mapq_value) || min_mapq_value != floor(min_mapq_value))
+				verror("min.mapq argument is not an integer");
+			if (min_mapq_value < 0)
+				verror("min.mapq cannot be negative");
+			if (min_mapq_value > 0 && !Rf_isNull(_fends))
+				verror("min.mapq filters the contacts of .pairs files, which are read with fends = NULL");
+
+			// a MAPQ of a .pairs file has at most 18 digits (parse_count)
+			int64_t min_mapq = (int64_t)min(min_mapq_value, 1e18);
+
+			if (Rf_length(_pairs_part_size) != 1 || (!Rf_isReal(_pairs_part_size) && !Rf_isInteger(_pairs_part_size)))
+				verror("Pairs part size argument is not a number");
+
+			double part_size_value = Rf_isReal(_pairs_part_size) ? REAL(_pairs_part_size)[0] : INTEGER(_pairs_part_size)[0];
+			int64_t part_size = part_size_value >= 1 ? (int64_t)min(part_size_value, 1e18) : 1;
 
 			IntervUtils iu(_envir);
 			const char *track = CHAR(STRING_ELT(_track, 0));
@@ -748,7 +1187,7 @@ SEXP gtrack_import_contacts(SEXP _track, SEXP _contacts, SEXP _fends, SEXP _allo
 
 			if (Rf_isNull(_fends)) {
 				srcname = import_src_name(fnames);
-				num_matched = process_contacts_as_intervals(iu, _contacts, dirname, unknown);
+				num_matched = process_contacts_as_intervals(iu, _contacts, dirname, min_mapq, part_size, unknown, mismatches);
 			} else {
 				srcname = CHAR(STRING_ELT(_fends, 0));
 				num_matched = process_contacts_as_fends(iu, _contacts, _fends, dirname, unknown);
@@ -761,9 +1200,12 @@ SEXP gtrack_import_contacts(SEXP _track, SEXP _contacts, SEXP _fends, SEXP _allo
 					verror("No contact of %s could be placed: none was read, or their fragment ends are missing from %s or lie on chromosomes "
 						   "that the genome database does not have. A 2D track needs at least one contact.",
 						   import_src_name(fnames).c_str(), srcname.c_str());
-				if (num_matched)
-					verror("No contact of %s has both of its chromosomes in the genome database, so nothing is left to import: a 2D track needs at least one contact",
-						   srcname.c_str());
+				if (num_matched) {
+					string mapq = min_mapq ? " and a MAPQ of at least " + to_string(min_mapq) + " on both reads" : string();
+
+					verror("No contact of %s has both of its chromosomes in the genome database%s, so nothing is left to import: a 2D track needs at least one contact",
+						   srcname.c_str(), mapq.c_str());
+				}
 				verror("No contacts were read from %s: a 2D track needs at least one", srcname.c_str());
 			}
 			check_interrupt();
@@ -827,6 +1269,13 @@ SEXP gtrack_import_contacts(SEXP _track, SEXP _contacts, SEXP _fends, SEXP _allo
 
 			// the chromosomes that got data, not all the names that matched
 			report_skipped_chroms(srcname.c_str(), unknown, pairs_num_chroms(pairs), _envir);
+
+			for (const auto &mismatch : mismatches) {
+				string msg = "The #chromsize lines of " + mismatch.first + " give other sizes than the genome database for " +
+					mismatch.second + ": the file may have been aligned to another assembly";
+
+				add_pending_diagnostic(_envir, "warning", msg.c_str());
+			}
 		}
 	} catch (TGLException &e) {
 		rerror("%s", e.msg());
