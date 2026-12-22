@@ -9,6 +9,10 @@
 * Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.
 * `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.
 * The `gseq.edit.*` builders and `gtrack.writer()` refuse fractional coordinates.
+* **Behavior fix:** `gintervals.annotate()` saves its result to `intervals.set.out` also when no neighbor is found.
+* `gtrack.array.extract(intervals.set.out = )` no longer fails on an empty result.
+* `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
+* `ggenome.implant()` and `ggenome.transplant()` refuse a `trackdb_path` that is the output directory or one above it; with `overwrite = TRUE` that directory was deleted.
 
 # misha 5.24.0
 

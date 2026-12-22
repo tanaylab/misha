@@ -164,6 +164,30 @@ test_that("ggenome.implant creates trackdb when requested", {
     expect_true(file.exists(file.path(trackdb_dir, "chrom_sizes.txt")))
 })
 
+test_that("ggenome.implant refuses a trackdb_path that holds the output file", {
+    local_db_state()
+
+    work <- withr::local_tempdir()
+    ref_fasta <- file.path(work, "ref.fa")
+    cat(">chrA\nACGTACGT\n", file = ref_fasta)
+    writeLines("data", file.path(work, "precious"))
+    dir.create(file.path(work, "sub"))
+    intervals <- data.frame(chrom = "chrA", start = 0, end = 4)
+
+    # the output's directory, or one above it, would be removed with the output and all else there
+    for (out in c(file.path(work, "out.fa"), file.path(work, "sub", "out.fa"))) {
+        expect_error(
+            ggenome.implant(intervals, "TTTT", out,
+                genome_fasta = ref_fasta, create_trackdb = TRUE, trackdb_path = work, overwrite = TRUE
+            ),
+            "holds the output file"
+        )
+        expect_false(file.exists(out))
+    }
+    expect_equal(readLines(file.path(work, "precious")), "data")
+    expect_true(file.exists(ref_fasta))
+})
+
 test_that("ggenome.implant errors on donor/interval length mismatch", {
     local_db_state()
 

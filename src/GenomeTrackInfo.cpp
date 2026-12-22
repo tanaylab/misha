@@ -13,6 +13,7 @@
 #include "GenomeTrack.h"
 #include "GenomeTrackFixedBin.h"
 #include "TrackIndex.h"
+#include "TrackIndex2D.h"
 
 using namespace std;
 using namespace rdb;
@@ -46,10 +47,11 @@ SEXP gtrackinfo(SEXP _track, SEXP _validate, SEXP _envir)
 		struct stat idx_stat;
 		bool is_indexed = (stat(idx_path.c_str(), &idx_stat) == 0);
 
-		// If validation requested and track is indexed, validate the index file
+		// If validation requested and track is indexed, validate the index file: a 2D track's
+		// track.idx is a 2D index, with a header of its own
 		if (validate && is_indexed) {
-			TrackIndex track_index;
-			if (!track_index.load(idx_path)) {
+			const bool loaded = GenomeTrack::is_2d(type) ? TrackIndex2D().load(idx_path) : TrackIndex().load(idx_path);
+			if (!loaded) {
 				// Index exists but failed to load - this indicates corruption
 				verror("Track index file exists but could not be loaded: %s", idx_path.c_str());
 			}
