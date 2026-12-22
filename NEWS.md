@@ -3,6 +3,7 @@
 ### Features
 
 * New `gpileup()` sums the cis contacts of POINTS tracks on a grid around each anchor, as in PyMisha, without building a rectangle per anchor and cell. Replicate tracks can be pooled, anchors summed, and chromosomes run in parallel.
+* New `gtrack.prefetch()` reads the files of tracks into the page cache ahead of use, so that scans of tracks on a network file system are faster.
 
 ### Fixes
 

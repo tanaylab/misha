@@ -108,6 +108,7 @@ extern "C" {
     extern SEXP parquet_columns(SEXP, SEXP, SEXP);
     extern SEXP parquet_field_metadata(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrackinfo(SEXP, SEXP, SEXP);
+    extern SEXP gtrack_prefetch(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrack_intervals_load(SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gchrom_files(SEXP, SEXP, SEXP);
     extern SEXP gbigintervs_load_chrom(SEXP, SEXP, SEXP);
@@ -270,6 +271,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"parquet_columns", (DL_FUNC)&parquet_columns, 3},
     {"parquet_field_metadata", (DL_FUNC)&parquet_field_metadata, 4},
     {"gtrackinfo", (DL_FUNC)&gtrackinfo, 3},
+    {"gtrack_prefetch", (DL_FUNC)&gtrack_prefetch, 4},
     {"gtrack_intervals_load", (DL_FUNC)&gtrack_intervals_load, 5},
     {"gchrom_files", (DL_FUNC)&gchrom_files, 3},
     {"gbigintervs_load_chrom", (DL_FUNC)&gbigintervs_load_chrom, 3},
