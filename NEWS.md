@@ -9,8 +9,8 @@
 * Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.
 * `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.
 * The `gseq.edit.*` builders and `gtrack.writer()` refuse fractional coordinates.
-* A rescan of a database (`gsetroot()`, `gdb.reload()`) that cannot take the `.db.cache` lock to write the cache no longer leaves the cache marked dirty: when many sessions opened a database at once, those that waited for the lock in vain kept every later session rescanning.
-* The age of a `.db.cache` lock is read by the clock of the file system that holds it, not by this host's: with a file server an hour ahead, a lock left by a killed session was kept for an hour (each rescan waited 5 s for it), and with this host ahead a live lock was broken.
+* Opening a database from many sessions at once no longer leaves its `.db.cache` marked dirty, which made every later session rescan.
+* A `.db.cache` lock left by a killed session is recognised as stale also when the file server's clock differs from the host's.
 
 # misha 5.24.0
 
