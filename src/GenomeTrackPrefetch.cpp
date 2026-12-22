@@ -279,7 +279,17 @@ SEXP gtrack_prefetch(SEXP _dirs, SEXP _intervals, SEXP _threads, SEXP _envir)
 				}
 				for (uint64_t left = task.length, off = task.offset; left && !stop; ) {
 					ssize_t n = pread(fd, buf.data(), min(left, (uint64_t)buf.size()), off);
-					if (n <= 0)
+					if (n < 0) {
+						if (errno == EINTR)
+							continue;
+						int err = errno;
+						std::lock_guard<std::mutex> lock(error_mutex);
+						if (error.empty())
+							error = "Failed to read " + *task.path + ": " + strerror(err);
+						stop = true;
+						break;
+					}
+					if (!n)
 						break;
 					left -= n;
 					off += n;
