@@ -17,6 +17,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <system_error>
 #include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
@@ -302,8 +303,16 @@ SEXP gtrack_prefetch(SEXP _dirs, SEXP _intervals, SEXP _threads, SEXP _envir)
 			}
 		} joiner{ threads, stop };
 
-		for (unsigned i = 0; i < min((size_t)num_threads, tasks.size()); ++i)
-			threads.emplace_back(worker);
+		// as many as the system starts (a limit of processes or threads on a shared machine)
+		for (unsigned i = 0; i < min((size_t)num_threads, tasks.size()); ++i) {
+			try {
+				threads.emplace_back(worker);
+			} catch (const std::system_error &) {
+				if (threads.empty())
+					verror("Failed to start a thread to read the track files");
+				break;
+			}
+		}
 
 		Progress_reporter progress;
 		progress.init(total, PREFETCH_CHUNK);
