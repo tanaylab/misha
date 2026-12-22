@@ -1,7 +1,10 @@
 #ifndef GENOMECHROMKEY_H_
 #define GENOMECHROMKEY_H_
 
+#include <atomic>
 #include <cstdint>
+#include <memory>
+#include <mutex>
 #include <stdint.h>
 #include <unordered_map>
 #include <vector>
@@ -24,6 +27,9 @@ public:
 	int           chrom2id(const char *chrom) const;
 	// the id of a chromosome or of an alias of one, -1 if chrom is neither
 	int           find_chromid(const string &chrom) const;
+	// the id of a chromosome or of an alias added by add_chrom_alias, -1 otherwise: the aliases of
+	// the aliases file (set_aliases_file) left out, as track files are not named by them
+	int           find_chromid_basic(const string &chrom) const;
 	const string &id2chrom(int id) const;
 	uint64_t      get_chrom_size(int id) const;
 	uint64_t        get_num_chroms() const { return m_id2chrom.size(); }
@@ -34,6 +40,13 @@ public:
 	int add_chrom(const string &chrom, uint64_t size);
 	void add_chrom_alias(const string &alias, int id);
     void get_aliases(int id, vector<string> &aliases) const;
+
+	// Names a file of more aliases, <groot>/chrom_aliases.tsv, which .compute_chrom_aliases reads
+	// too (see read_aliases_file). Its aliases come after the chromosome names
+	// and the aliases of add_chrom_alias, which win over them. The file is read when a name is
+	// first looked up that is neither a chromosome nor an alias of add_chrom_alias, so a database
+	// whose names are given as it names them never reads it.
+	void set_aliases_file(const string &path);
 
 private:
 	struct Chrom {
@@ -47,10 +60,27 @@ private:
 	typedef std::unordered_map<string, int> Name2id;
 	typedef std::vector<Chrom> Id2chrom;
 
+	// The aliases file and its aliases, read once (shared by the copies of a key)
+	struct AliasesFile {
+		string            path;
+		std::once_flag    read;
+		Name2id           alias2id;
+		string            warning;       // what reading the file found wrong in it, if anything
+		std::atomic<bool> warned{false};
+
+		explicit AliasesFile(const string &_path) : path(_path) {}
+	};
+
 	Name2id    m_name2id;
 	Name2id    m_alias2id;
 	Id2chrom   m_id2chrom;
 	int        m_id;
+	std::shared_ptr<AliasesFile> m_aliases_file;
+
+	// the aliases of the aliases file, which is read on the first call
+	const Name2id &file_aliases() const;
+	void read_aliases_file(AliasesFile &file) const;
+	void report_aliases_file_warning(AliasesFile &file) const;
 };
 
 
@@ -67,35 +97,34 @@ inline int GenomeChromKey::add_chrom(const string &name, uint64_t size)
 
 inline int GenomeChromKey::chrom2id(const string &name) const
 {
-	Name2id::const_iterator iname2id = m_name2id.find(name);
-	if (iname2id != m_name2id.end())
-		return iname2id->second;
-	Name2id::const_iterator ialias2id = m_alias2id.find(name);
-	if (ialias2id != m_alias2id.end())
-		return ialias2id->second;
-	TGLError<GenomeChromKey>(CHROM_NOEXISTS, "Chromosome \"%s\" does not exist", name.c_str());
-	return 0;
+	int id = find_chromid(name);
+	if (id < 0)
+		TGLError<GenomeChromKey>(CHROM_NOEXISTS, "Chromosome \"%s\" does not exist", name.c_str());
+	return id;
 }
 
 inline int GenomeChromKey::chrom2id(const char *name) const
 {
-	Name2id::const_iterator iname2id = m_name2id.find(name);
-	if (iname2id != m_name2id.end())
-		return iname2id->second;
-	Name2id::const_iterator ialias2id = m_alias2id.find(name);
-	if (ialias2id != m_alias2id.end())
-		return ialias2id->second;
-	TGLError<GenomeChromKey>(CHROM_NOEXISTS, "Chromosome \"%s\" does not exist", name);
-	return 0;
+	return chrom2id(string(name));
 }
 
-inline int GenomeChromKey::find_chromid(const string &name) const
+inline int GenomeChromKey::find_chromid_basic(const string &name) const
 {
 	Name2id::const_iterator iname2id = m_name2id.find(name);
 	if (iname2id != m_name2id.end())
 		return iname2id->second;
 	Name2id::const_iterator ialias2id = m_alias2id.find(name);
 	return ialias2id == m_alias2id.end() ? -1 : ialias2id->second;
+}
+
+inline int GenomeChromKey::find_chromid(const string &name) const
+{
+	int id = find_chromid_basic(name);
+	if (id >= 0 || !m_aliases_file)
+		return id;
+	const Name2id &aliases = file_aliases();
+	Name2id::const_iterator ialias = aliases.find(name);
+	return ialias == aliases.end() ? -1 : ialias->second;
 }
 
 inline const string &GenomeChromKey::id2chrom(int id) const

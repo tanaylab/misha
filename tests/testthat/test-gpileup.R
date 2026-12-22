@@ -31,7 +31,7 @@ import_contacts <- function() {
     for (k in 1:2) {
         n <- 4000
         x <- sample(0:499999, n, replace = TRUE)
-        y <- pmin(pmax(x + sample(-9000:9000, n, replace = TRUE), 0), 499999)
+        y <- pmin(pmax(x + sample(-9000:9000, n, replace = TRUE), 0L), 499999L)
         x[1:20] <- sample(0:2999, 20)
         y[1:20] <- sample(0:2999, 20)
         y[21:40] <- x[21:40]
@@ -39,7 +39,7 @@ import_contacts <- function() {
         v[41:50] <- NaN
         f <- tempfile(fileext = ".tsv")
         write.table(data.frame(
-            chrom1 = "chr1", start1 = x, end1 = x + 1, chrom2 = "chr1", start2 = y, end2 = y + 1, value = v
+            chrom1 = "chr1", start1 = x, end1 = x + 1L, chrom2 = "chr1", start2 = y, end2 = y + 1L, value = v
         ), f, sep = "\t", quote = FALSE, row.names = FALSE, na = "NaN")
         gtrack.2d.import(paste0("pile", k), "", f)
         unlink(f)

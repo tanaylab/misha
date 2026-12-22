@@ -295,14 +295,22 @@
     )
 
     # Persist chrom_aliases.tsv in the long format the rest of the build/
-    # install pipeline uses. After the FASTA rename above, the groot chroms
-    # equal rename_map[refseqAccession]; inject that as a synthetic
-    # ".canonical" column so .merge_chrom_aliases_tsv treats every other
-    # column as an alias of the groot name.
+    # install pipeline uses. After the FASTA rename above, the groot chrom of a
+    # row is rename_map of the accession the FASTA named it by (RefSeq in a GCF
+    # assembly, GenBank in a GCA one); inject that as a synthetic ".canonical"
+    # column so .merge_chrom_aliases_tsv treats every other column as an alias
+    # of the groot name. Rows whose sequence is not in the database are left out.
     if (!is.null(seqrep) && !is.null(rename_map)) {
-        alias_df <- .ncbi_seqrep_to_alias_df(seqrep)
-        alias_df[[".canonical"]] <- unname(rename_map[seqrep$refseqAccession])
-        .merge_chrom_aliases_tsv(path, alias_df, ".canonical")
+        groot_chroms <- .gdb.chrom_names_at(path, from_disk = TRUE)
+        by_refseq <- unname(rename_map[seqrep$refseqAccession])
+        by_genbank <- unname(rename_map[seqrep$genbankAccession])
+        canonical <- ifelse(by_refseq %in% groot_chroms, by_refseq, by_genbank)
+        in_groot <- canonical %in% groot_chroms
+        if (any(in_groot)) {
+            alias_df <- .ncbi_seqrep_to_alias_df(seqrep)[in_groot, , drop = FALSE]
+            alias_df[[".canonical"]] <- canonical[in_groot]
+            .merge_chrom_aliases_tsv(path, alias_df, ".canonical")
+        }
     }
 
     list(
