@@ -68,6 +68,8 @@ Functions to manipulate and create tracks
   : Returns information about a track
 - [`gtrack.path()`](https://tanaylab.github.io/misha/reference/gtrack.path.md)
   : Returns the path on disk of a track
+- [`gtrack.prefetch()`](https://tanaylab.github.io/misha/reference/gtrack.prefetch.md)
+  : Reads the files of tracks into the page cache
 - [`gtrack.liftover()`](https://tanaylab.github.io/misha/reference/gtrack.liftover.md)
   : Imports a track from another assembly
 - [`gtrack.lookup()`](https://tanaylab.github.io/misha/reference/gtrack.lookup.md)
