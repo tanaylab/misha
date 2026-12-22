@@ -11,6 +11,10 @@
 * The `gseq.edit.*` builders and `gtrack.writer()` refuse fractional coordinates.
 * Opening a database from many sessions at once no longer leaves its `.db.cache` marked dirty, which made every later session rescan.
 * A `.db.cache` lock left by a killed session is recognised as stale also when the file server's clock differs from the host's.
+* **Behavior fix:** `gintervals.annotate()` saves its result to `intervals.set.out` also when no neighbor is found.
+* `gtrack.array.extract(intervals.set.out = )` no longer fails on an empty result.
+* `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
+* `ggenome.implant()` and `ggenome.transplant()` refuse a `trackdb_path` that is the output directory or one above it; with `overwrite = TRUE` that directory was deleted.
 
 # misha 5.24.0
 

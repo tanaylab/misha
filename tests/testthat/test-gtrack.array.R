@@ -32,6 +32,20 @@ test_that("gtrack.array.extract with intervals after sampling", {
     expect_regression(r, "gtrack_array_extract_sampled_intervals")
 })
 
+test_that("gtrack.array.extract saves an empty set when no interval holds values", {
+    set_name <- paste0("test.tmpset_", sample(1:1e9, 1))
+    gintervals.rm(set_name, force = TRUE)
+    withr::defer(gintervals.rm(set_name, force = TRUE))
+    intervs <- gintervals(1, 60, 90)
+    expect_null(gtrack.array.extract("test.array", c("col1", "col3"), intervs))
+
+    gtrack.array.extract("test.array", c("col1", "col3"), intervs, intervals.set.out = set_name)
+    expect_true(gintervals.exists(set_name))
+    r <- gintervals.load(set_name)
+    expect_equal(nrow(r), 0)
+    expect_equal(colnames(r), c("chrom", "start", "end", "col1", "col3"))
+})
+
 test_that("Testing gtrack.array column name functions", {
     expect_error(gtrack.array.get_colnames("test.fixedbin"))
     expect_regression(gtrack.array.get_colnames("test.array"), "gtrack_array_colnames_array")
