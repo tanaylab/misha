@@ -47,6 +47,7 @@ reference:
       - gtrack.import_figwig
       - gtrack.info
       - gtrack.path
+      - gtrack.prefetch
       - gtrack.liftover
       - gtrack.lookup
       - gtrack.ls
