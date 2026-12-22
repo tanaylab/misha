@@ -260,6 +260,24 @@ test_that("gintervals.annotate works with intervals.set.out", {
     expect_equal(res_file, res_mem)
 })
 
+test_that("gintervals.annotate saves to intervals.set.out when no neighbor is found", {
+    set_name <- paste0("test.tmpset_", sample(1:1e9, 1))
+    gintervals.rm(set_name, force = TRUE)
+    withr::defer(gintervals.rm(set_name, force = TRUE))
+
+    q <- gintervals.2d(1, 5000, 5100, 1, 9000, 9100)
+    a <- gintervals.2d(1, 7000, 7100, 1, 9500, 9600)
+    a$label <- "B"
+    # a negative maxdist1 leaves gintervals.neighbors without any row
+    expect_null(gintervals.neighbors(q, a, mindist1 = -1000, maxdist1 = -500))
+    res <- gintervals.annotate(q, a, mindist1 = -1000, maxdist1 = -500)
+    expect_true(is.na(res$label))
+
+    gintervals.annotate(q, a, mindist1 = -1000, maxdist1 = -500, intervals.set.out = set_name)
+    expect_true(gintervals.exists(set_name))
+    expect_equal(gintervals.load(set_name), res, ignore_attr = TRUE)
+})
+
 test_that("gintervals.annotate returns both distances of a 2D neighbor", {
     q <- gintervals.2d(1, 5000, 5100, 1, 9000, 9100)
     a <- gintervals.2d(1, 7000, 7100, 1, 9500, 9600)
