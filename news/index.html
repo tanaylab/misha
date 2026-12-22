@@ -70,6 +70,10 @@
 <li>
 <code><a href="../reference/ggenome.implant.html">ggenome.implant()</a></code> and <code><a href="../reference/ggenome.transplant.html">ggenome.transplant()</a></code> refuse a <code>trackdb_path</code> that is the output directory or one above it; with <code>overwrite = TRUE</code> that directory was deleted.</li>
 </ul></div>
+<div class="section level4">
+<h4 id="performance-development-version">Performance<a class="anchor" aria-label="anchor" href="#performance-development-version"></a></h4>
+<ul><li>Scattered intervals of dense tracks and of the sequence (<code><a href="../reference/gextract.html">gextract()</a></code>, <code><a href="../reference/gextract.windows.html">gextract.windows()</a></code>, <code><a href="../reference/gseq.extract.html">gseq.extract()</a></code>, <code><a href="../reference/gseq.onehot.html">gseq.onehot()</a></code>) read several times faster when their files are not in the page cache, as on a network file system.</li>
+</ul></div>
 </div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="5.24.0" id="misha-5240">misha 5.24.0<a class="anchor" aria-label="anchor" href="#misha-5240"></a></h2>

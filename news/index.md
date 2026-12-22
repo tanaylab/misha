@@ -59,6 +59,16 @@
   refuse a `trackdb_path` that is the output directory or one above it;
   with `overwrite = TRUE` that directory was deleted.
 
+#### Performance
+
+- Scattered intervals of dense tracks and of the sequence
+  ([`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md),
+  [`gextract.windows()`](https://tanaylab.github.io/misha/reference/gextract.windows.md),
+  [`gseq.extract()`](https://tanaylab.github.io/misha/reference/gseq.extract.md),
+  [`gseq.onehot()`](https://tanaylab.github.io/misha/reference/gseq.onehot.md))
+  read several times faster when their files are not in the page cache,
+  as on a network file system.
+
 ## misha 5.24.0
 
 #### Features
