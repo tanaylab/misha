@@ -189,17 +189,20 @@ SEXP garrayextract(SEXP _track, SEXP _slice, SEXP _colnames, SEXP _file, SEXP _i
 
 		progress.report_last();
 
-		if (out_intervals.empty())
-			return R_NilValue;
-
-		if (intervset_out.empty())
+		if (intervset_out.empty()) {
+			if (out_intervals.empty())
+				return R_NilValue;
 			return build_rintervals_arrayextract(&out_intervals, res_vals, &interv_ids, numcols, _colnames, iu);
+		}
 
-		SEXP rintervals = build_rintervals_arrayextract(&out_intervals, res_vals, NULL, numcols, _colnames, iu);
-		GIntervalsBigSet1D::save_chrom(intervset_out.c_str(), &out_intervals, rintervals, iu, chromstats);
-		runprotect(rintervals); // one contig's worth of protect slots; the loop runs per contig
-		out_intervals.clear();
-		res_vals.clear();
+		// The set is finished also when no interval holds values: it is saved empty, as gextract saves it
+		if (!out_intervals.empty()) {
+			SEXP rintervals = build_rintervals_arrayextract(&out_intervals, res_vals, NULL, numcols, _colnames, iu);
+			GIntervalsBigSet1D::save_chrom(intervset_out.c_str(), &out_intervals, rintervals, iu, chromstats);
+			runprotect(rintervals); // one contig's worth of protect slots; the loop runs per contig
+			out_intervals.clear();
+			res_vals.clear();
+		}
 		SEXP zeroline = build_rintervals_arrayextract(&out_intervals, res_vals, NULL, numcols, _colnames, iu);
 		GIntervalsBigSet1D::end_save(intervset_out.c_str(), zeroline, iu, chromstats);
 	} catch (TGLException &e) {
