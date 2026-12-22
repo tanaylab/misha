@@ -20,6 +20,10 @@
 - The `gseq.edit.*` builders and
   [`gtrack.writer()`](https://tanaylab.github.io/misha/reference/gtrack.writer.md)
   refuse fractional coordinates.
+- Opening a database from many sessions at once no longer leaves its
+  `.db.cache` marked dirty, which made every later session rescan.
+- A `.db.cache` lock left by a killed session is recognised as stale
+  also when the file server’s clock differs from the host’s.
 - **Behavior fix:**
   [`gintervals.annotate()`](https://tanaylab.github.io/misha/reference/gintervals.annotate.md)
   saves its result to `intervals.set.out` also when no neighbor is

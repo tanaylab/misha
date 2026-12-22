@@ -51,6 +51,8 @@
 <li>
 <code>gdb.install_gc_track(overwrite = TRUE)</code> keeps the existing track if building its replacement fails.</li>
 <li>The <code>gseq.edit.*</code> builders and <code><a href="../reference/gtrack.writer.html">gtrack.writer()</a></code> refuse fractional coordinates.</li>
+<li>Opening a database from many sessions at once no longer leaves its <code>.db.cache</code> marked dirty, which made every later session rescan.</li>
+<li>A <code>.db.cache</code> lock left by a killed session is recognised as stale also when the file server’s clock differs from the host’s.</li>
 <li>
 <strong>Behavior fix:</strong> <code><a href="../reference/gintervals.annotate.html">gintervals.annotate()</a></code> saves its result to <code>intervals.set.out</code> also when no neighbor is found.</li>
 <li>
