@@ -33,12 +33,13 @@ the current misha database is exported via \code{gdb.export_fasta}.}
 the output FASTA using \code{gdb.create}.}
 
 \item{trackdb_path}{Path for the new trackdb. Defaults to
-\code{<dirname(output)>/trackdb}.}
+\code{<dirname(output)>/trackdb}. It cannot be the directory of
+\code{output} or a directory above it.}
 
 \item{line_width}{Integer. Number of bases per FASTA line. Default: 80.}
 
-\item{overwrite}{Logical. If \code{TRUE}, overwrite existing output file.
-Default: \code{FALSE}.}
+\item{overwrite}{Logical. If \code{TRUE}, overwrite existing output file
+and replace an existing \code{trackdb_path}. Default: \code{FALSE}.}
 }
 \value{
 Invisibly returns the output FASTA path.

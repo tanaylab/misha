@@ -12,6 +12,7 @@
 * **Behavior fix:** `gintervals.annotate()` saves its result to `intervals.set.out` also when `gintervals.neighbors()` finds no row (for example a 2D call with a negative `maxdist1`); it returned the result unsaved.
 * `gtrack.array.extract(intervals.set.out = )` saves an empty set when no interval holds values, as `gextract()` does; it failed with "cannot open the connection".
 * `gtrack.info(validate = TRUE)` reads the index of an indexed 2D track as a 2D index; it failed on every such track with "expected MISHATDX magic".
+* `ggenome.implant()` and `ggenome.transplant()` refuse a `trackdb_path` that is the directory of `output` or one above it. With `overwrite = TRUE` they removed that directory, with the new FASTA and every other file in it, and then failed.
 
 # misha 5.24.0
 
