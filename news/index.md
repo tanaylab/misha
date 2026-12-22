@@ -10,6 +10,9 @@
   as in PyMisha, without building a rectangle per anchor and cell.
   Replicate tracks can be pooled, anchors summed, and chromosomes run in
   parallel.
+- [`gtrack.2d.import_contacts()`](https://tanaylab.github.io/misha/reference/gtrack.2d.import_contacts.md)
+  reads 4DN `.pairs` files (plain, gzipped or bgzipped) and gains
+  `min.mapq`.
 - New
   [`gtrack.prefetch()`](https://tanaylab.github.io/misha/reference/gtrack.prefetch.md)
   reads the files of tracks into the page cache ahead of use, so that
