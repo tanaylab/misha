@@ -13,8 +13,8 @@ gdb.install_redb(
 )
 }
 \arguments{
-\item{groot}{Path to an existing misha database; it becomes the current
-database.}
+\item{groot}{Path to an existing misha database, or a FASTA file; it becomes
+the current database.}
 
 \item{re_seq}{Recognition sequence of the enzyme, such as \code{"GATC"} (DpnII, MboI),
 \code{"AAGCTT"} (HindIII) or \code{"CATG"} (NlaIII): 4 or more of the bases A, C, G and
@@ -92,8 +92,17 @@ The Sparse tracks \code{redb.GATC_flen}, \code{redb.GATC_gc},
 \code{redb.GATC_map}, \code{redb.feGATC_flen}, \code{redb.feGATC_gc} and
 \code{redb.feGATC_map} hold the values of the files of these names.
 
+A fragment without a mappability value has \code{nan} in the \code{_map}
+files and NaN in the \code{_map} tracks.
+
 All files and tracks are put in place together at the end: if the function
 fails or is interrupted, the database is as it was before.
+
+A FASTA file as \code{groot} (see \code{\link{gdb.init}}) has no tracks
+directory and is not written to: \code{redb_dir} is required, only the text
+files are written, and a warning says that there are no tracks. When the
+sequence of a chromosome is shorter than \code{chrom_sizes.txt} says, a
+warning says so and the fragments are those of the sequence.
 }
 
 \examples{

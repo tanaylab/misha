@@ -77,14 +77,15 @@ private:
 
 // The files of one chromosome in two tracks: one with a value per fragment and one with the value at
 // the first and the last base of each fragment. Created with the first fragment; without any,
-// create() makes the empty files that a per-chromosome database needs.
+// create() makes the empty files that a per-chromosome database needs. Nothing is written when there
+// are no track directories (a FASTA genome).
 class FragTracks {
 public:
 	FragTracks(const string &frag_dir, const string &fend_dir, const string &filename, int chromid) :
-		m_frag_path(frag_dir + "/" + filename), m_fend_path(fend_dir + "/" + filename), m_chromid(chromid) {}
+		m_frag_path(frag_dir + "/" + filename), m_fend_path(fend_dir + "/" + filename), m_chromid(chromid), m_on(!frag_dir.empty()) {}
 
 	void create() {
-		if (m_created)
+		if (m_created || !m_on)
 			return;
 		m_frags.init_write(m_frag_path.c_str(), m_chromid);
 		m_fends.init_write(m_fend_path.c_str(), m_chromid);
@@ -92,6 +93,8 @@ public:
 	}
 
 	void write(int64_t start, int64_t end, float val) {
+		if (!m_on)
+			return;
 		create();
 		m_frags.write_next_interval(GInterval(m_chromid, start, end, 0), val);
 		m_fends.write_next_interval(GInterval(m_chromid, start, start + 1, 0), val);
@@ -103,6 +106,7 @@ public:
 private:
 	string            m_frag_path, m_fend_path;
 	int               m_chromid;
+	bool              m_on;
 	bool              m_created = false;
 	GenomeTrackSparse m_frags, m_fends;
 };
@@ -133,7 +137,7 @@ extern "C" {
 
 // Appends the fragments of the chromosomes _chroms to the text files <_prefix>.frags, .fends,
 // .frags_cont, _flen and _gc and fe<re_seq>_flen and _gc in _dir, and writes the files of these
-// chromosomes of the four tracks in _track_dirs (flen, gc, fe flen, fe gc).
+// chromosomes of the four tracks in _track_dirs (flen, gc, fe flen, fe gc), none if it is empty.
 // _fid: the id of the first site. Fragments of _max_frag bases or more are left out.
 // Returns list(next id, number of fragments, chromosomes, starts, ends), the last three (the
 // chromosome as an index into _chroms from 1) NULL unless _return_frags.
@@ -150,7 +154,7 @@ SEXP gredb_write_frags(SEXP _re_seq, SEXP _chroms, SEXP _dir, SEXP _track_dirs, 
 		int64_t fid = (int64_t)REAL(_fid)[0];
 		int64_t num_frags = 0;
 		string track_dirs[4];
-		for (int i = 0; i < 4; ++i)
+		for (int i = 0; i < min(4, Rf_length(_track_dirs)); ++i)
 			track_dirs[i] = CHAR(STRING_ELT(_track_dirs, i));
 
 		IntervUtils iu(_envir);
@@ -185,6 +189,13 @@ SEXP gredb_write_frags(SEXP _re_seq, SEXP _chroms, SEXP _dir, SEXP _track_dirs, 
 			if (size < (int64_t)re_seq.size())
 				continue;
 			seqfetch.read_interval(GInterval(chromid, 0, size, 0), chromkey, seq);
+			if ((int64_t)seq.size() < size) {
+				char msg[1000];
+				snprintf(msg, sizeof(msg),
+				         "The sequence of %s has %lld bases, while chrom_sizes.txt says %lld: the fragments are those of the sequence",
+				         chrom.c_str(), (long long)seq.size(), (long long)size);
+				add_pending_diagnostic(_envir, "warning", msg);
+			}
 			for (char &c : seq) {
 				if (c >= 'a' && c <= 'z')
 					c -= 'a' - 'A';
@@ -257,7 +268,7 @@ SEXP gredb_write_frags(SEXP _re_seq, SEXP _chroms, SEXP _dir, SEXP _track_dirs, 
 
 // Appends to <re_seq>_map and fe<re_seq>_map in _dir the values _vals of the fragments that
 // gredb_write_frags returned for _chroms, and writes the files of these chromosomes of the two
-// tracks in _track_dirs (map, fe map).
+// tracks in _track_dirs (map, fe map), none if it is empty.
 SEXP gredb_write_map(SEXP _re_seq, SEXP _chroms, SEXP _dir, SEXP _track_dirs, SEXP _frag_chroms, SEXP _starts,
                      SEXP _ends, SEXP _vals, SEXP _envir)
 {
@@ -266,7 +277,11 @@ SEXP gredb_write_map(SEXP _re_seq, SEXP _chroms, SEXP _dir, SEXP _track_dirs, SE
 
 		const string re_seq = CHAR(STRING_ELT(_re_seq, 0));
 		const string dir = CHAR(STRING_ELT(_dir, 0));
-		const string frag_dir = CHAR(STRING_ELT(_track_dirs, 0)), fend_dir = CHAR(STRING_ELT(_track_dirs, 1));
+		string frag_dir, fend_dir;
+		if (Rf_length(_track_dirs)) {
+			frag_dir = CHAR(STRING_ELT(_track_dirs, 0));
+			fend_dir = CHAR(STRING_ELT(_track_dirs, 1));
+		}
 		const int64_t num_frags = Rf_xlength(_starts);
 		if (!Rf_isReal(_vals) || Rf_xlength(_vals) != num_frags)
 			verror("Expected %ld mappability values, one per fragment", (long)num_frags);

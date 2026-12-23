@@ -154,11 +154,20 @@
 #' \code{redb.GATC_map}, \code{redb.feGATC_flen}, \code{redb.feGATC_gc} and
 #' \code{redb.feGATC_map} hold the values of the files of these names.
 #'
+#' A fragment without a mappability value has \code{nan} in the \code{_map}
+#' files and NaN in the \code{_map} tracks.
+#'
 #' All files and tracks are put in place together at the end: if the function
 #' fails or is interrupted, the database is as it was before.
 #'
-#' @param groot Path to an existing misha database; it becomes the current
-#'   database.
+#' A FASTA file as \code{groot} (see \code{\link{gdb.init}}) has no tracks
+#' directory and is not written to: \code{redb_dir} is required, only the text
+#' files are written, and a warning says that there are no tracks. When the
+#' sequence of a chromosome is shorter than \code{chrom_sizes.txt} says, a
+#' warning says so and the fragments are those of the sequence.
+#'
+#' @param groot Path to an existing misha database, or a FASTA file; it becomes
+#'   the current database.
 #' @param re_seq Recognition sequence of the enzyme, such as \code{"GATC"} (DpnII, MboI),
 #'   \code{"AAGCTT"} (HindIII) or \code{"CATG"} (NlaIII): 4 or more of the bases A, C, G and
 #'   T, in any case, that are their own reverse complement. IUPAC codes and
@@ -196,8 +205,12 @@ gdb.install_redb <- function(groot, re_seq, mapab_track = NULL, redb_dir = NULL,
     if (!is.null(redb_dir) && (!is.character(redb_dir) || length(redb_dir) != 1L || is.na(redb_dir) || !nzchar(redb_dir))) {
         stop("`redb_dir` must be a single directory, or NULL.", call. = FALSE)
     }
-    if (file.exists(groot)) {
-        .gcheck_writable("create tracks", fasta = .gdb.fasta_of(groot))
+    fasta <- if (file.exists(groot)) .gdb.fasta_of(groot)
+    if (!is.null(fasta) && is.null(redb_dir)) {
+        stop(sprintf(
+            "The genome is the FASTA %s, which has no directory to write to: give the directory for the text files in `redb_dir` (no tracks are made).",
+            fasta
+        ), call. = FALSE)
     }
     gdb.init(groot)
     groot <- get("GROOT", envir = .misha)
@@ -211,9 +224,10 @@ gdb.install_redb <- function(groot, re_seq, mapab_track = NULL, redb_dir = NULL,
     with_map <- !is.null(mapab_track)
     out <- .redb_outputs(re_seq, with_map)
     files <- unname(out$files)
-    tracks <- unname(out$tracks)
-    track_dirs <- .track_dir(tracks, groot)
-    track_parent <- dirname(track_dirs[1])
+    # a FASTA genome has no tracks directory
+    tracks <- if (is.null(fasta)) unname(out$tracks) else character(0)
+    track_dirs <- if (length(tracks)) .track_dir(tracks, groot) else character(0)
+    track_parent <- unique(dirname(track_dirs))
 
     old_files <- files[file.exists(file.path(redb_dir, files))]
     old_tracks <- tracks[file.exists(track_dirs)]
@@ -249,7 +263,7 @@ gdb.install_redb <- function(groot, re_seq, mapab_track = NULL, redb_dir = NULL,
 
     # Staged in hidden directories beside the final places
     stage_dir <- file.path(redb_dir, .gdb.staging_name(re_seq))
-    stage_tracks <- file.path(track_parent, vapply(basename(track_dirs), .gdb.staging_name, "", USE.NAMES = FALSE))
+    stage_tracks <- file.path(dirname(track_dirs), vapply(basename(track_dirs), .gdb.staging_name, "", USE.NAMES = FALSE))
     remove_staged <- function() unlink(c(stage_dir, stage_tracks), recursive = TRUE)
     add_undo(remove_staged)
     .gwith_umask({
@@ -266,12 +280,11 @@ gdb.install_redb <- function(groot, re_seq, mapab_track = NULL, redb_dir = NULL,
     chrom_names <- as.character(chroms$chrom)
     # consecutive chromosomes that are read together
     batch <- cumsum(as.numeric(chroms$end)) %/% .redb_batch_bases()
-    frag_tracks <- stage_tracks[seq_len(4)]
-    map_tracks <- stage_tracks[-seq_len(4)]
+    is_map <- grepl("_map$", tracks)
     fid <- 0
     total <- 0
     for (batch_chroms in split(chrom_names, batch)) {
-        res <- .gcall("gredb_write_frags", re_seq, batch_chroms, stage_dir, frag_tracks, fid, .redb_max_frag(), with_map, .misha_env())
+        res <- .gcall("gredb_write_frags", re_seq, batch_chroms, stage_dir, stage_tracks[!is_map], fid, .redb_max_frag(), with_map, .misha_env())
         fid <- res[[1]]
         total <- total + res[[2]]
         if (with_map) {
@@ -280,7 +293,7 @@ gdb.install_redb <- function(groot, re_seq, mapab_track = NULL, redb_dir = NULL,
                 frags <- data.frame(chrom = factor(batch_chroms[res[[3]]], levels = chrom_names), start = res[[4]], end = res[[5]])
                 vals <- as.numeric(gextract(as.character(mapab_track), frags, iterator = frags, colnames = "map")$map)
             }
-            .gcall("gredb_write_map", re_seq, batch_chroms, stage_dir, map_tracks, res[[3]], res[[4]], res[[5]], vals, .misha_env())
+            .gcall("gredb_write_map", re_seq, batch_chroms, stage_dir, stage_tracks[is_map], res[[3]], res[[4]], res[[5]], vals, .misha_env())
         }
     }
     if (total == 0) {
@@ -317,5 +330,11 @@ gdb.install_redb <- function(groot, re_seq, mapab_track = NULL, redb_dir = NULL,
     })
     remove_staged()
     unlink(aside, recursive = TRUE)
+    if (!is.null(fasta)) {
+        warning(sprintf(
+            "The genome is the FASTA %s, which has no tracks directory: the files are in %s and no redb tracks were created",
+            fasta, redb_dir
+        ), call. = FALSE)
+    }
     invisible(total)
 }

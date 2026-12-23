@@ -281,11 +281,6 @@ test_that("the default directory is refused when seq is a link to another databa
     file.symlink(elsewhere, file.path(root, "seq"))
     expect_equal(gdb.install_redb(root, "GATC"), 2)
     expect_true(file.exists(file.path(elsewhere, "redb", "GATC.frags")))
-
-    fasta <- file.path(withr::local_tempdir(), "g.fa")
-    writeLines(c(">chr1", "ACGATCACGATCA"), fasta)
-    writeLines("chr1\t13\t6\t13\t14", paste0(fasta, ".fai"))
-    expect_error(gdb.install_redb(fasta, "GATC"), "no tracks directory")
 })
 
 test_that("a relative redb_dir is taken from the working directory", {
@@ -322,4 +317,31 @@ test_that("a database with a seq/redb directory can be rescanned, converted and 
     gdb.init(root, rescan = TRUE)
     expect_equal(gextract("redb.feGATC_map", gintervals.all()), before)
     expect_length(list.files(file.path(root, "seq", "redb")), 9)
+})
+
+test_that("a FASTA genome gives the text files only", {
+    dir <- withr::local_tempdir()
+    fasta <- file.path(dir, "g.fa")
+    writeLines(c(">chr1", "ACGATCACGATCA"), fasta)
+    writeLines("chr1\t13\t6\t13\t14", paste0(fasta, ".fai"))
+    expect_error(gdb.install_redb(fasta, "GATC"), "redb_dir")
+    out <- file.path(dir, "out")
+    expect_warning(n <- gdb.install_redb(fasta, "GATC", mapab_track = 5, redb_dir = out), "no redb tracks were created")
+    expect_equal(n, 2)
+    expect_equal(sort(list.files(out, all.files = TRUE, no.. = TRUE)), sort(redb_files("GATC")))
+    expect_equal(readLines(file.path(out, "GATC_map")), c("chrom\tstart\tend\tredb.GATC_map", "chr1\t2\t4\t5", "chr1\t4\t10\t5"))
+    expect_length(gtrack.ls("redb"), 0)
+    expect_error(gdb.install_redb(fasta, "GATC", redb_dir = out), "overwrite = TRUE")
+})
+
+test_that("a sequence shorter than chrom_sizes.txt says is used as it is, with a warning", {
+    dir <- withr::local_tempdir()
+    fasta <- file.path(dir, "chr1.fa")
+    writeLines(c(">chr1", "ACGATCACGATCA"), fasta)
+    root <- file.path(dir, "db")
+    suppressMessages(gdb.create(root, fasta, format = "per-chromosome"))
+    writeLines("chr1\t20", file.path(root, "chrom_sizes.txt"))
+    expect_warning(n <- gdb.install_redb(root, "GATC"), "chr1 has 13 bases, while chrom_sizes.txt says 20")
+    expect_equal(n, 2)
+    expect_equal(gextract("redb.GATC_flen", gintervals.all())$end, c(4, 10))
 })
