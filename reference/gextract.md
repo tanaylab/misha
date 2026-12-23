@@ -14,7 +14,8 @@ gextract(
   band = NULL,
   file = NULL,
   intervals.set.out = NULL,
-  intervals_join = c("id", "intervals", "none")
+  intervals_join = c("id", "intervals", "none"),
+  keep_order = FALSE
 )
 ```
 
@@ -67,6 +68,13 @@ gextract(
   supported when the result is returned in memory; combining it with
   `file` or `intervals.set.out` raises an error.
 
+- keep_order:
+
+  if `TRUE`, the rows are returned in the order of the input
+  'intervals': the rows of each input interval together, in the order
+  they have without 'keep_order', and the input intervals in their
+  order. Not supported with `file` or `intervals.set.out`.
+
 ## Value
 
 If 'file' and 'intervals.set.out' are 'NULL' a set of intervals with an
@@ -82,10 +90,10 @@ can be used as an input for any other function that accepts intervals.
 If the intervals inside 'intervals' argument overlap gextract returns
 the overlapped coordinate more than once.
 
-The order inside the result might not be the same as the order of
-intervals. An additional column 'intervalID' is added to the return
-value. Use this column to refer to the index of the original interval
-from the supplied 'intervals'.
+Unless 'keep_order' is 'TRUE', the order inside the result might not be
+the same as the order of intervals. An additional column 'intervalID' is
+added to the return value. Use this column to refer to the index of the
+original interval from the supplied 'intervals'.
 
 If 'file' parameter is not 'NULL' the result is outputted to a
 tab-delimited text file (without 'intervalID' column) rather than
@@ -191,4 +199,13 @@ gextract(
     gintervals.2d("chr1", 0, 4000, "chr2", 2000, 5000)
 )
 #> NULL
+
+## rows in the order of the input intervals
+intervs <- data.frame(chrom = c("chr2", "chr1"), start = 0, end = 400)
+gextract("dense_track", intervs, iterator = 200, keep_order = TRUE)
+#>   chrom start end dense_track intervalID
+#> 1  chr2     0 200   0.0150000          1
+#> 2  chr2   200 400   0.1250000          1
+#> 3  chr1     0 200   0.1694444          2
+#> 4  chr1   200 400   0.1700000          2
 ```

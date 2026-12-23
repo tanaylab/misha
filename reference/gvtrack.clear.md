@@ -36,8 +36,9 @@ gdb.init_examples()
 gvtrack.create("vtrack1", "dense_track", "max")
 gvtrack.create("vtrack2", "dense_track", "avg")
 gvtrack.ls()
-#>  [1] "annot_cov"   "motif"       "sig"         "motif_count" "g_frac"     
-#>  [6] "c_frac"      "cg_frac"     "masked_frac" "vtrack1"     "vtrack2"    
+#>  [1] "annot_cov"   "rects_area"  "motif"       "sig"         "motif_count"
+#>  [6] "g_frac"      "c_frac"      "cg_frac"     "masked_frac" "vtrack1"    
+#> [11] "vtrack2"    
 gvtrack.clear()
 gvtrack.ls()
 #> NULL

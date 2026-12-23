@@ -24,6 +24,15 @@
   [`gtrack.prefetch()`](https://tanaylab.github.io/misha/reference/gtrack.prefetch.md)
   reads the files of tracks into the page cache ahead of use, so that
   scans of tracks on a network file system are faster.
+- [`gextract.matrix()`](https://tanaylab.github.io/misha/reference/gextract.matrix.md)
+  takes 2D intervals of one size with `iterator = c(w, h)` and `band`,
+  and returns one matrix of cells per interval.
+- [`gextract.matrix()`](https://tanaylab.github.io/misha/reference/gextract.matrix.md)
+  gains `pad`: with `pad = TRUE` an interval may run past the ends of
+  its chromosome, and its bins outside are NaN.
+- [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md)
+  gains `keep_order`, which returns the rows in the order of the input
+  intervals.
 
 #### Fixes
 
