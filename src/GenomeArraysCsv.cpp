@@ -160,7 +160,7 @@ int GenomeArraysCsv::read_fields(const Position &pos)
 	}
 
 	if (m_fields.size() != (uint64_t)total_numcols) 
-		TGLError<GenomeArraysCsv>(FORMAT_ERROR, "File %s, line %ld: expecting %ld columns, read %ld",
+		TGLError<GenomeArraysCsv>(FORMAT_ERROR, "File %s, line %ld: expecting %d columns, read %zu",
 								  m_bfile.file_name().c_str(), pos.lineno + delta_lines, total_numcols, m_fields.size());
 
 	return delta_lines;

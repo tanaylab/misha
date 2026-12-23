@@ -120,7 +120,7 @@ private:
 	void load_blocks(int track);
 	// the decoded bytes of a chunk or block into m_decoded
 	void decode(uint64_t offset, uint32_t size, uint32_t raw, uint32_t crc, bool stored, const char *what);
-	[[noreturn]] void corrupt(const char *fmt, ...) const;
+	[[noreturn, gnu::format(printf, 2, 3)]] void corrupt(const char *fmt, ...) const;
 };
 
 #endif /* FIGWIG_H_ */
