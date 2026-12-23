@@ -7,7 +7,8 @@
 gtrack.2d.get_insu_doms(insu_track, thresh, iterator = 500)
 }
 \arguments{
-\item{insu_track}{name of a 1D track of insulation values}
+\item{insu_track}{name of a 1D track of insulation values, such as
+\code{\link{gtrack.2d.gen_insu_track}} creates}
 
 \item{thresh}{insulation threshold: bins above it (or with no value) are kept}
 
@@ -33,6 +34,7 @@ domains <- gtrack.2d.get_insu_doms("insulation_track", thresh = -2)
 
 }
 \seealso{
+\code{\link{gtrack.2d.gen_insu_track}},
 \code{\link{gtrack.2d.get_insu_borders}}, \code{\link{gscreen}}
 }
 \keyword{~domains}
