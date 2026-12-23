@@ -233,9 +233,10 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
             if (!is.null(intervals)) {
                 if (.ggetOption("gmultitasking")) {
                     strategy <- .gmultitasking_strategy(tracks, intervals, iterator, file, intervals.set.out, band)
-                    # Each worker of the track strategy makes all the rows, and hands them over serialized
+                    # Each worker of the track strategy makes all the rows, and hands them over serialized. The tile
+                    # strategy checks the rows as they are made: it takes over also when their number is not known.
                     if (identical(strategy, "tracks") && .process_memory_limit() > 0) {
-                        rows <- if (is.data.frame(iterator)) nrow(iterator) else if (is.data.frame(intervals)) nrow(intervals) else 0
+                        rows <- .gextract_most_rows(intervals, .iterator)
                         workers <- min(length(tracks), .ggetOption("gmax.processes"))
                         if (rows > .gmax_rows(100 * workers + 24 * length(tracks))) {
                             strategy <- "tiles"

@@ -214,6 +214,76 @@ test_that("gextract of many tracks over an intervals iterator divides the scope 
     expect_identical(under, withr::with_options(list(gmultitasking.strategy = "tiles"), many()))
 })
 
+test_that("the rows that decide the strategy of gextract are those of the result, not of the intervals", {
+    skip_if(parallel::detectCores() < 2L, "Multitasking test needs at least 2 cores")
+    create_isolated_test_db()
+    withr::local_options(gmax.processes = 2L, gmax.processes2core = 2L, gmin.scope4process = 0L, gmultitasking = TRUE)
+    scope <- gintervals(c(1, 2), 0, 5e5)
+    n <- 5e4
+    bins <- giterator.intervals(intervals = scope, iterator = 20)
+    expect_equal(nrow(bins), n)
+    gintervals.save("test.many_bins", bins)
+    withr::defer(gintervals.rm("test.many_bins", force = TRUE))
+    exprs <- as.list(paste0("test.fixedbin + ", 1:8))
+    extract <- function(...) do.call(gextract, c(exprs, list(...)))
+
+    calls <- list(
+        named_set = function() extract(intervals = scope, iterator = "test.many_bins"),
+        bin_size = function() extract(intervals = scope, iterator = 20),
+        # (every bin intersects both of the overlapping intervals)
+        overlapping = function() extract(intervals = gintervals(1, c(0, 100), 5e5), iterator = bins)
+    )
+    for (name in names(calls)) {
+        tracks <- function() withr::with_options(list(gmultitasking.strategy = "tracks"), calls[[name]]())
+        whole <- tracks()
+        expect_gt(nrow(whole), n - 10)
+        local({
+            local_mocked_bindings(.gextract_track_parallel = function(...) stop("track-parallel"))
+            expect_error(tracks(), "track-parallel", info = name)
+            expect_identical(with_memory_limit(tracks()), whole, info = name)
+        })
+        # a result that no strategy has the memory for is an error
+        exprs <- as.list(paste0("test.fixedbin + ", 1:40))
+        expect_error(with_memory_limit(tracks()), over_memory("gextract", "rows"), info = name)
+        exprs <- exprs[1:8]
+    }
+
+    # the workers are used where their copies fit
+    small <- function() withr::with_options(list(gmultitasking.strategy = "tracks"), extract(intervals = gintervals(1, 0, 1e5), iterator = 20))
+    local_mocked_bindings(.gextract_track_parallel = function(...) stop("track-parallel"))
+    expect_error(with_memory_limit(small()), "track-parallel")
+})
+
+test_that("gextract's most rows are never fewer than its rows", {
+    create_isolated_test_db()
+    scope <- gintervals(c(1, 1, 2), c(3, 1005, 7), c(1000, 1006, 2011))
+    iterators <- gintervals(c(1, 1, 2, 2), c(0, 500, 0, 1500), c(400, 2000, 100, 3000))
+    for (iterator in list(7, 50, 1e4, iterators)) {
+        expect_gte(.gextract_most_rows(scope, iterator), nrow(gextract("test.fixedbin", scope, iterator = iterator)))
+    }
+    expect_equal(.gextract_most_rows(scope, 7), nrow(gextract("test.fixedbin", scope, iterator = 7)))
+    expect_identical(.gextract_most_rows(gintervals(1, c(0, 5), c(10, 20)), iterators), Inf)
+    expect_identical(.gextract_most_rows(scope, "test.sparse"), Inf)
+    expect_identical(.gextract_most_rows(scope, NULL), Inf)
+})
+
+test_that("gintervals.annotate counts the rows of all the neighbors", {
+    create_isolated_test_db()
+    intervs <- gintervals(1, seq(0, 9900, 100), seq(50, 9950, 100))
+    ann <- gintervals(1, seq(0, 19990, 10), seq(5, 19995, 10))
+    ann$v <- seq_len(nrow(ann))
+    annotate <- function(k) gintervals.annotate(intervs, ann, maxneighbors = k)
+    expect_identical(with_memory_limit(annotate(20)), annotate(20))
+    counted <- list()
+    real <- .gverify_memory
+    local_mocked_bindings(.gverify_memory = function(func, num_records, ...) {
+        counted[[length(counted) + 1]] <<- c(func, num_records)
+        real(func, num_records, ...)
+    })
+    annotate(20)
+    expect_true(list(c("gintervals.annotate", "2000")) %in% counted)
+})
+
 test_that("2D tracks give the same values when the memory limit bounds the part of them that is held", {
     create_isolated_test_db()
     withr::local_options(gmultitasking = FALSE)

@@ -226,6 +226,9 @@ gintervals.annotate <- function(intervals,
         return(.gintervals.save_set_or_return(result, intervals.set.out))
     }
 
+    # (its rows are up to maxneighbors for each of the intervals; they are put in order twice)
+    .gverify_memory("gintervals.annotate", nrow(neighbors_result), 2 * (8 * ncol(neighbors_result) + 20), "rows")
+
     # The neighbors result is the query columns, then the annotation columns, then
     # the distance (dist1 and dist2 for 2D). Split it by position: shared column names get
     # suffixes there, and a name-based lookup would pick the query's column instead of the
