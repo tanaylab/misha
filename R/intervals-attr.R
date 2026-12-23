@@ -20,14 +20,10 @@
 #' Read binary .iattr file into a named character vector
 #' @noRd
 .gintervals.attr_read <- function(path) {
-    if (!file.exists(path)) {
-        return(character(0))
+    raw <- .Call("C_gread_file", path, PACKAGE = "misha")
+    if (is.character(raw)) {
+        stop(sprintf("Failed to read %s: %s", path, raw), call. = FALSE)
     }
-    size <- file.info(path)$size
-    if (is.na(size) || size == 0) {
-        return(character(0))
-    }
-    raw <- readBin(path, "raw", size)
     if (length(raw) == 0) {
         return(character(0))
     }
@@ -76,17 +72,8 @@
         return(invisible())
     }
 
-    .gwith_umask({
-        con <- file(path, "wb")
-        for (nm in names(attrs)) {
-            writeBin(charToRaw(nm), con)
-            writeBin(as.raw(0L), con)
-            writeBin(charToRaw(as.character(attrs[nm])), con)
-            writeBin(as.raw(0L), con)
-        }
-        .gclose_written(con, path)
-    })
-    invisible()
+    # name and value, each ended by a zero byte
+    .greplace_file(path, writeBin(as.vector(rbind(names(attrs), as.character(attrs))), raw(), useBytes = TRUE))
 }
 
 #' Check that an interval set belongs to the working database (not read-only)
