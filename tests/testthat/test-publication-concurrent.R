@@ -84,7 +84,7 @@ write_same <- function(value, overwrite = FALSE) {
 # The hidden files of the tracks directory, the lock file and what is on its way out apart
 leftovers <- function(db) {
     files <- basename(list.files(file.path(db, "tracks"), all.files = TRUE, recursive = TRUE, include.dirs = TRUE, no.. = TRUE))
-    files[startsWith(files, ".") & !files %in% c(".attributes", ".pymisha-publish.lock") & !startsWith(files, ".trash.")]
+    files[startsWith(files, ".") & !files %in% c(".attributes", ".attributes.lock", ".iattr.lock", ".pymisha-publish.lock") & !startsWith(files, ".trash.")]
 }
 
 save_same <- "gintervals.save('same', gintervals('chr1', 0, 100))"
@@ -417,7 +417,7 @@ test_that("a tracks directory whose lock cannot be opened fails with a clear err
     expect_equal(misha:::.gdb.publish_lock_path(file.path(dir, "t.track")), file.path(normalizePath(dir), ".pymisha-publish.lock"))
     expect_error(
         misha:::.gdb.with_publish_lock(file.path(dir, "t.track"), TRUE),
-        "Cannot publish into .*ro: Failed to open the publication lock"
+        "Cannot publish into .*ro: Failed to open the lock file"
     )
 })
 
