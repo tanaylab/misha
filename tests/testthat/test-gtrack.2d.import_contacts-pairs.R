@@ -516,8 +516,18 @@ test_that("fends with .pairs files: chromosome names, columns and fends files in
     other <- file.path(db$dir, "other.fends")
     for (first_id in c(0, 1.5e9)) {
         writeLines(c("chr\tfend\tcoord", sprintf("%s\t%.0f\t%.0f", ends$chr, first_id + ends$fend, ends$coord)), other)
-        expect_identical(pairs_md5(pairs, fends = other), ref)
+        res <- pairs_import(pairs, fends = other)
+        expect_identical(res$md5, ref)
+        expect_true(any(grepl("other.fends do not exist in the genome database and were skipped: chrUn_7", res$messages)))
+        expect_length(res$warnings, 0)
     }
+
+    # a main chromosome that the database does not have
+    ends$chr[ends$chr == "chr2"] <- "chr9"
+    writeLines(c("chr\tfend\tcoord", sprintf("%s\t%.0f\t%.0f", ends$chr, ends$fend, ends$coord)), other)
+    res <- pairs_import(pairs, fends = other)
+    expect_length(res$warnings, 1)
+    expect_match(res$warnings, "other.fends do not exist .* primary chromosome\\(s\\): chr9")
 })
 
 test_that("with fends a read of a .pairs file goes to the end it points to, of the nearest fragment", {

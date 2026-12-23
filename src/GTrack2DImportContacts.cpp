@@ -1330,6 +1330,9 @@ SEXP gtrack_import_contacts(SEXP _track, SEXP _contacts, SEXP _fends, SEXP _allo
 		vector<pair<string, string>> mismatches;
 		// .pairs files whose reads are assigned to the fragment ends of _fends: what became of their read pairs
 		bool fends_of_pairs = false;
+		// the chromosomes of _fends that the database does not have, and the number of those it has
+		UnknownChroms fends_unknown;
+		uint64_t num_fends_matched = 0;
 		PairsCounts counts = {};
 		string counts_msg;
 
@@ -1409,8 +1412,8 @@ SEXP gtrack_import_contacts(SEXP _track, SEXP _contacts, SEXP _fends, SEXP _allo
 				if (fends_of_pairs) {
 					const char *fends_fname = CHAR(STRING_ELT(_fends, 0));
 					FendIndex fends;
-					UnknownChroms fends_unknown;
-					uint64_t num_fends_matched = read_fends(iu.get_chromkey(), fends_fname, fends, fends_unknown);
+
+					num_fends_matched = read_fends(iu.get_chromkey(), fends_fname, fends, fends_unknown);
 
 					verify_chroms_matched(iu.get_chromkey(), fends_fname, fends_unknown, num_fends_matched, _envir);
 					fragments.init(fends, fends_fname, iu.get_chromkey());
@@ -1458,6 +1461,8 @@ SEXP gtrack_import_contacts(SEXP _track, SEXP _contacts, SEXP _fends, SEXP _allo
 		// the chromosomes that got data, not all the names that matched
 		RdbInitializer rdb_init;
 		report_skipped_chroms(srcname.c_str(), unknown, pairs_num_chroms(pairs), _envir);
+		if (fends_of_pairs)
+			report_skipped_chroms(CHAR(STRING_ELT(_fends, 0)), fends_unknown, num_fends_matched, _envir);
 
 		if (fends_of_pairs)
 			add_pending_diagnostic(_envir, "message", (counts_msg + ".").c_str());
