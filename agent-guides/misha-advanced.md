@@ -474,6 +474,16 @@ gtrack.2d.export_cool(c("hic.es.rep1", "hic.es.rep2"), "hic_es.mcool",  # tracks
 
 A pixel is the sum of the point values in it (a `weighted.sum`), whole genome, cis and trans, upper triangle only: each contact of a `gtrack.2d.import_contacts` track counts once. Counts are int32 when every value is a whole number, float64 otherwise. A `.mcool` name gets HiGlass's `resolutions/<binsize>` layout; every bin size must be a multiple of the smallest. Balancing weights are not computed: run `cooler balance` on the result.
 
+**Import a contact matrix from cooler.** One rectangle per non-zero pixel, cis and trans, both triangles; a 2D rectangles track, not points (needs hdf5r):
+
+```r
+gtrack.2d.import_cool("hic.es_10k", "ES Hi-C, 10 kb", "hic_es.mcool", binsize = 1e4)                  # counts
+gtrack.2d.import_cool("hic.es_10k_bal", "ES Hi-C, 10 kb, balanced", "hic_es.mcool", binsize = 1e4,
+                      balance = TRUE)               # count x weight x weight, as cooler gives it
+```
+
+`avg` over a pixel is its count. `weighted.sum` weights by area: divide it by `binsize^2` for the sum of the counts. Chromosomes the database does not have are an error unless `skip_unknown_chroms = TRUE`. `gpileup` and `gtrack.2d.export_cool` need points: when the read pairs are available, import the `.pairs` file with `gtrack.2d.import_contacts` instead. Convert a `.hic` file first: `hictk convert x.hic x.mcool`.
+
 **Persist provenance at import.** Pass `attrs = list(source = ..., date = ...)` to `gtrack.import` (or `gtrack.attr.set` post-import) so the track survives someone trying to reproduce your analysis a year later.
 
 **Copy a track between databases.** `gtrack.copy(src, dest = NULL, db = NULL, overwrite = FALSE)` copies a track from the *active* trackdb to `db` (another trackdb on disk), preserving indexed-format files, attributes, and metadata. `dest = NULL` keeps the same name in the destination; pass a vector of `src` names with `dest` as a namespace prefix to copy many at once. Useful for staging tracks from a personal trackdb to a shared one, or for promoting a derived track from a project-local trackdb (attached via `gdataset.load`) into the main `<GROOT>`. Distinct from `gsetroot` (which only switches which DB is *active*) and `gdataset.load` (which *attaches* a secondary DB read-only).
