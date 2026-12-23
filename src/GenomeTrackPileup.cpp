@@ -5,16 +5,14 @@
 #include <cstdint>
 #include <climits>
 #include <map>
-#include <fcntl.h>
 #include <sys/stat.h>
-#include <unistd.h>
 #include <vector>
 
 #include "GenomeTrack.h"
 #include "GenomeTrackRects.h"
+#include "PairPrefetch.h"
 #include "rdbinterval.h"
 #include "rdbutils.h"
-#include "TrackIndex2D.h"
 
 using namespace std;
 using namespace rdb;
@@ -39,25 +37,6 @@ int64_t covered(const Windows &windows, int64_t span, int64_t length)
 		end = max(end, hi);
 	}
 	return total;
-}
-
-// Reads bytes [offset, offset + length) of a file once, sequentially, into the page cache. The
-// quad tree walk reads the pair in buffer-sized pieces in tree order, about 1.5 times its size;
-// on NFS that is several times slower than this read followed by the walk from the cache.
-void prefetch(const string &path, uint64_t offset, uint64_t length)
-{
-	int fd = open(path.c_str(), O_RDONLY);
-	if (fd < 0)
-		return;     // only a hint: the walk reads the file anyway
-	vector<char> buf(16 << 20);
-	for (uint64_t done = 0; done < length;) {
-		ssize_t n = pread(fd, buf.data(), min<uint64_t>(buf.size(), length - done), offset + done);
-		if (n <= 0)
-			break;
-		done += n;
-		check_interrupt();
-	}
-	close(fd);
 }
 
 void pileup(GenomeTrackRectsPoints &track, const Windows &windows, int64_t step, int64_t side, bool upper,
@@ -164,16 +143,9 @@ SEXP C_gpileup(SEXP _groups, SEXP _chroms, SEXP _centers, SEXP _binsize, SEXP _r
 						continue;
 					// Windows covering half the chromosome read most of the pair: read it once first
 					const int64_t size = iu.get_chromkey().get_chrom_size(id);
-					if (2 * covered(w.second, side * step, size) >= size) {
-						if (indexed) {
-							auto idx = TrackIndex2D::get_track_index_2d(trackpath);
-							const Track2DPairEntry *e = idx ? idx->get_entry(id, id) : NULL;
-							if (e)
-								prefetch(trackpath + "/track.dat", e->offset, e->length);
-						} else if (!stat(filename.c_str(), &st))
-							prefetch(filename, 0, st.st_size);
-					}
-						pileup(track, w.second, step, side, upper, cells, nrows, out + g * nrows * cells);
+					if (2 * covered(w.second, side * step, size) >= size)
+						prefetch_pair(trackpath, filename, indexed, id, id, 1);
+					pileup(track, w.second, step, side, upper, cells, nrows, out + g * nrows * cells);
 				}
 			}
 		}
