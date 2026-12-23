@@ -444,3 +444,24 @@ test_that("auto-config values are reasonable", {
     total_usage <- max(1, as.integer(num_cores * 0.7)) * actual_size
     expect_true(total_usage <= budget * 1.01) # Allow 1% tolerance for rounding
 })
+
+test_that("gmax.data.size is divided by the processes of a session given most of the node's cores", {
+    # 3 of 4 cores: 3 processes by default, where 70% of the node's cores is 2
+    local_mocked_bindings(.process_cpu_count = function(...) 3L)
+    with_mocked_bindings(
+        detectCores = function(...) 4,
+        .package = "parallel",
+        {
+            expect_equal(misha:::calculate_optimal_gmax_data_size(8e9), 8e9 * 0.7 / 3)
+        }
+    )
+    # 4 of 128 cores: the estimate stays 70% of the node's cores
+    local_mocked_bindings(.process_cpu_count = function(...) 4L)
+    with_mocked_bindings(
+        detectCores = function(...) 128,
+        .package = "parallel",
+        {
+            expect_equal(misha:::calculate_optimal_gmax_data_size(256e9), 256e9 * 0.7 / 89)
+        }
+    )
+})
