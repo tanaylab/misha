@@ -15,9 +15,9 @@
 #' @noRd
 .misha_defaults <- list(
     # Memory and buffer sizes
-    gmax.data.size = NULL, # Auto-calculated at load time based on system RAM
+    gmax.data.size = NULL, # Auto-calculated at load time based on system RAM or the memory limit of the job
     gbig.intervals.size = 1000000, # Threshold for converting to disk-based "big" format
-    gmax.mem.usage = NULL, # Auto-calculated: 80% of system RAM (min 10 GB)
+    gmax.mem.usage = NULL, # Auto-calculated: 80% of system RAM (min 10 GB), or of the memory limit of the job
     gbuf.size = 1000, # Evaluation buffer size for vectorized R expression evaluation
     gmultitask.max.records.factor = 64, # Inflate multitask max_records estimates to avoid under-allocation
 
@@ -29,10 +29,10 @@
 
     # Track chunk sizes (for 2D tracks)
     gtrack.chunk.size = 100000, # Chunk size in base pairs
-    gtrack.num.chunks = 0, # Number of chunks (0 = auto)
+    gtrack.num.chunks = 1000, # Max chunks of an open track kept in memory (0 = unlimited)
 
     # Parallelization
-    gmax.processes = NULL, # Auto-calculated: min(32, 70% of cores)
+    gmax.processes = NULL, # Auto-calculated: 70% of the node's cores, or all those of a smaller allocation (max 32)
     gmax.processes2core = 2, # Max processes per core
     gmin.scope4process = 10000, # Min genomic scope per parallel process
     gmultitasking = TRUE, # Enable/disable multitasking

@@ -176,7 +176,7 @@ test_that("parallel conversion reports per-track failures without aborting batch
 })
 
 test_that("threads default resolves to a sensible value", {
-    # NULL -> min(detectCores, 8), or 1 on non-Unix.
+    # NULL -> min(CPUs this process may use, 8), or 1 on non-Unix.
     n <- misha:::.gdb.convert_to_indexed.resolve_threads(NULL)
     expect_type(n, "integer")
     expect_gte(n, 1L)

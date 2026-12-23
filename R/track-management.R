@@ -227,6 +227,7 @@ gtrack.info <- function(track = NULL, validate = FALSE) {
 #'
 #' @export gtrack.prefetch
 gtrack.prefetch <- function(tracks = NULL, intervals = NULL, threads = 32) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(tracks)) {
         stop("Usage: gtrack.prefetch(tracks, intervals = NULL, threads = 32)", call. = FALSE)
     }
@@ -242,9 +243,6 @@ gtrack.prefetch <- function(tracks = NULL, intervals = NULL, threads = 32) {
     missing <- setdiff(tracks, get("GTRACKS", envir = .misha))
     if (length(missing)) {
         stop(.with_unlisted_hint(sprintf("Track %s does not exist", missing[1]), missing[1]), call. = FALSE)
-    }
-    if (!is.null(intervals)) {
-        intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     }
     dirs <- vapply(tracks, .track_dir, character(1), USE.NAMES = FALSE)
     .gcall("gtrack_prefetch", dirs, intervals, as.integer(threads), .misha_env())

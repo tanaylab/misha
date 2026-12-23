@@ -24,6 +24,7 @@
 #include <unistd.h>
 #include <vector>
 
+#include "CpuCount.h"
 #include "rdbinterval.h"
 #include "rdbutils.h"
 #include "GenomeTrack.h"
@@ -259,16 +260,14 @@ static IntervalsJoinMode parse_intervals_join(SEXP _intervals_join) {
 }
 
 // Pick a reasonable thread count for parallel column gathering. Capped by
-// hardware concurrency and by gmax.processes (so users keep one knob to tune
+// the CPUs of the process and by gmax.processes (so users keep one knob to tune
 // total in-process parallelism). Returns >= 1.
 static unsigned pick_gather_threads(IntervUtils &iu, R_xlen_t nrows, int n_in)
 {
 	// No benefit from threads for tiny outputs.
 	if (nrows < 200000 || n_in <= 1)
 		return 1;
-	unsigned hw = std::thread::hardware_concurrency();
-	if (hw == 0)
-		hw = 1;
+	unsigned hw = process_cpu_count();
 	unsigned cap = (unsigned)iu.get_max_processes();
 	if (cap == 0)
 		cap = hw;
@@ -2051,14 +2050,14 @@ SEXP gextract_multitask(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iter
 		clear_pending_diagnostics(_envir);
 		single_shard = true;
 	} catch (TGLException &e) {
-		string msg(e.msg());
 		// Only the parent may re-run the call serially. In a child process this is
 		// reached when the shared-memory result arena overflows (allocate_res()), and
 		// returning from here would hand control back to R inside the fork: the child
 		// would run the caller's R code and then exit through R's own shutdown, whose
 		// R_CleanTempDir() deletes the session tempdir the parent is still using.
-		// rerror() instead publishes the message to the parent, which retries.
-		if (msg.find("Result size exceeded the maximal allowed") != string::npos && !RdbInitializer::is_kid()) {
+		// rerror() instead publishes the message to the parent, which retries. Not for a
+		// result over half the job's memory limit: one process may be killed for it.
+		if (RdbInitializer::reruns_in_one_process(e.msg())) {
 			return C_gextract(_intervals, _exprs, _colnames, _iterator_policy, _band, _file, _intervals_set_out, _intervals_join, _envir);
 		}
 		rerror("%s", e.msg());

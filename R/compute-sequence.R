@@ -229,6 +229,7 @@
 #'
 #' @export gseq.extract
 gseq.extract <- function(intervals = NULL, pad = FALSE, mask = NULL) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(intervals)) {
         stop("Usage: gseq.extract(intervals, pad = FALSE, mask = NULL)", call. = FALSE)
     }
@@ -239,8 +240,6 @@ gseq.extract <- function(intervals = NULL, pad = FALSE, mask = NULL) {
     if (!is.null(mask)) {
         .gseq_check_mask(mask)
     }
-
-    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
 
     res <- if (pad) .gseq_extract_padded(intervals) else .gcall("gseqread", intervals, .misha_env())
     if (!is.null(mask) && length(res)) {

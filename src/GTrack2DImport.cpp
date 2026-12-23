@@ -13,6 +13,7 @@
 #include <sstream>
 #include <unordered_map>
 
+#include "CpuCount.h"
 #include "ConfigurationDefaults.h"
 #include "rdbinterval.h"
 #include "rdbprogress.h"
@@ -55,7 +56,7 @@ int import_num_kids(const IntervUtils &iu, uint64_t num_tasks)
 	if (!iu.get_multitasking())
 		return 1;
 
-	uint64_t num_cores = max(1, (int)sysconf(_SC_NPROCESSORS_ONLN));
+	uint64_t num_cores = process_cpu_count();
 	uint64_t max_kids = min(min(iu.get_max_processes2core() * num_cores, iu.get_max_processes()), (uint64_t)MAX_KIDS);
 
 	return (int)max(min(max_kids, num_tasks), (uint64_t)1);

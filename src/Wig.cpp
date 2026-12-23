@@ -1,3 +1,4 @@
+#include <cinttypes>
 #include <errno.h>
 
 #include "port.h"
@@ -192,11 +193,11 @@ void Wig::init(const GenomeChromKey &chromkey, const string &filename, bool igno
 			}
 		} else if (rec.type == VAL_REC) {
 			if (chrom_rec_type != FIXED_STEP_REC)
-				TGLError<Wig>(INVALID_FORMAT, "Invalid format of WIG file %s, line %ld: value is not preceeded by fixedStep header",
+				TGLError<Wig>(INVALID_FORMAT, "Invalid format of WIG file %s, line %" PRId64 ": value is not preceeded by fixedStep header",
 						m_bfile.file_name().c_str(), lineno - 1);
 		} else if (rec.type == COORD_VAL_REC) {
 			if (chrom_rec_type != VAR_STEP_REC)
-				TGLError<Wig>(INVALID_FORMAT, "Invalid format of WIG file %s, line %ld: value is not preceeded by variableStep header",
+				TGLError<Wig>(INVALID_FORMAT, "Invalid format of WIG file %s, line %" PRId64 ": value is not preceeded by variableStep header",
 						m_bfile.file_name().c_str(), lineno - 1);
 		}
 	}
@@ -267,7 +268,7 @@ bool Wig::get_data(int chromid, GIntervals &intervals)
 			span = rec.fixed_step.span;
 
 			if (span > step)
-				TGLError<Wig>(INVALID_FORMAT, "Invalid format of WIG file %s, line %ld: span exceeds step", m_bfile.file_name().c_str(), lineno - 1);
+				TGLError<Wig>(INVALID_FORMAT, "Invalid format of WIG file %s, line %" PRId64 ": span exceeds step", m_bfile.file_name().c_str(), lineno - 1);
 		} else if (rec.type == VAR_STEP_REC) {
 			if (rec.var_step.chromid != chromid)
 				break;
@@ -277,7 +278,7 @@ bool Wig::get_data(int chromid, GIntervals &intervals)
 			span = rec.var_step.span;
 		} else if (rec.type == VAL_REC) {
 			if (start < 0)
-				TGLError<Wig>(INVALID_FORMAT, "Invalid format of WIG file %s, line %ld: value is not preceeded by fixedStep header",
+				TGLError<Wig>(INVALID_FORMAT, "Invalid format of WIG file %s, line %" PRId64 ": value is not preceeded by fixedStep header",
 						m_bfile.file_name().c_str(), lineno - 1);
 
 			int64_t chromsize = m_chromkey->get_chrom_size(chromid);
@@ -287,7 +288,7 @@ bool Wig::get_data(int chromid, GIntervals &intervals)
 			start = add_capped(start, step);
 		} else if (rec.type == COORD_VAL_REC) {
 			if (span < 0)
-				TGLError<Wig>(INVALID_FORMAT, "Invalid format of WIG file %s, line %ld: value is not preceeded by variableStep header",
+				TGLError<Wig>(INVALID_FORMAT, "Invalid format of WIG file %s, line %" PRId64 ": value is not preceeded by variableStep header",
 						m_bfile.file_name().c_str(), lineno - 1);
 
 			int64_t chromsize = m_chromkey->get_chrom_size(chromid);
@@ -300,7 +301,7 @@ bool Wig::get_data(int chromid, GIntervals &intervals)
 				break;
 
 			if (rec.bedgraph.start >= rec.bedgraph.end)
-				TGLError<Wig>(BAD_COORD, "WIG file %s, line %ld: start coordinate exceeds end coordinate", m_bfile.file_name().c_str(), lineno - 1);
+				TGLError<Wig>(BAD_COORD, "WIG file %s, line %" PRId64 ": start coordinate exceeds end coordinate", m_bfile.file_name().c_str(), lineno - 1);
 
 			int64_t chromsize = m_chromkey->get_chrom_size(chromid);
 			if (rec.bedgraph.end <= chromsize || !clip(chromid, rec.bedgraph.start, rec.bedgraph.end, lineno - 1))
@@ -334,7 +335,7 @@ bool Wig::read_record(Rec &rec, int64_t &lineno)
 			if (fields.size() < 2 || fields.size() > 3 ||
 					!fields[1].starts_with(FIELDS_STRS[CHROM_FIELD]) ||
 					(fields.size() == 3 && !fields[2].starts_with(FIELDS_STRS[SPAN_FIELD])))
-				TGLError<Wig>(INVALID_FORMAT, "Invalid format of WIG file %s, line %ld", m_bfile.file_name().c_str(), lineno - 1);
+				TGLError<Wig>(INVALID_FORMAT, "Invalid format of WIG file %s, line %" PRId64, m_bfile.file_name().c_str(), lineno - 1);
 
 			rec.var_step.chromid = str2chromid(fields[1].str + FIELDS_STRS[CHROM_FIELD].length(), lineno - 1);
 			rec.var_step.span = fields.size() == 3 ? str2span(fields[2].str + FIELDS_STRS[SPAN_FIELD].length(), lineno - 1) : 1;
@@ -348,7 +349,7 @@ bool Wig::read_record(Rec &rec, int64_t &lineno)
 					!fields[2].starts_with(FIELDS_STRS[START_FIELD]) ||
 					!fields[3].starts_with(FIELDS_STRS[STEP_FIELD]) ||
 					(fields.size() == 5 && !fields[4].starts_with(FIELDS_STRS[SPAN_FIELD])))
-				TGLError<Wig>(INVALID_FORMAT, "Invalid format of WIG file %s, line %ld", m_bfile.file_name().c_str(), lineno - 1);
+				TGLError<Wig>(INVALID_FORMAT, "Invalid format of WIG file %s, line %" PRId64, m_bfile.file_name().c_str(), lineno - 1);
 
 			rec.fixed_step.chromid = str2chromid(fields[1].str + FIELDS_STRS[CHROM_FIELD].length(), lineno - 1);
 			rec.fixed_step.start = str2start(fields[2].str + FIELDS_STRS[START_FIELD].length(), lineno - 1);
@@ -400,7 +401,7 @@ bool Wig::read_record(Rec &rec, int64_t &lineno)
 			}
 		}
 
-		TGLError<Wig>(INVALID_FORMAT, "Invalid format of WIG file %s, line %ld", m_bfile.file_name().c_str(), lineno - 1);
+		TGLError<Wig>(INVALID_FORMAT, "Invalid format of WIG file %s, line %" PRId64, m_bfile.file_name().c_str(), lineno - 1);
 	}
 
 	return false;
