@@ -75,6 +75,8 @@
   [`gseq.onehot()`](https://tanaylab.github.io/misha/reference/gseq.onehot.md))
   read several times faster when their files are not in the page cache,
   as on a network file system.
+- A region of a 2D track is read without reading the rest of its
+  chromosome pair, so extracting it takes less time and memory.
 
 ## misha 5.24.0
 
