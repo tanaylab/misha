@@ -332,9 +332,9 @@ al. 2018</a>.</p>
 <span>    binsize <span class="op">=</span> <span class="fl">10</span>, defval <span class="op">=</span> <span class="fl">0</span></span>
 <span><span class="op">)</span></span></code></pre></div>
 <ul>
-<li>The import took 5 minutes. It unzips the file to R’s temporary
-directory, 10 GB for this one: if <code>/tmp</code> is small, set the
-environment variable <code>TMPDIR</code> before R starts.</li>
+<li>The file has a line for every base, 10 GB unzipped. The import took
+a minute and a few MB of memory: it reads the file as it unzips it, with
+no copy on disk.</li>
 <li>
 <code>defval = 0</code> is needed: the files leave out the bases
 whose value is 0. Without it these bins are NaN, which an average skips,

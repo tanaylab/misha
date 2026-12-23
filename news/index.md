@@ -175,6 +175,10 @@
   [`gtrack.attr.import()`](https://tanaylab.github.io/misha/reference/gtrack.attr.import.md)
   checks the whole table first: one that changes a read-only attribute,
   or names a track that cannot be written, changes no track.
+- **Behavior fix:**
+  [`gtrack.import()`](https://tanaylab.github.io/misha/reference/gtrack.import.md)
+  of a BED file no longer stops at a row with more columns than the ones
+  before it, which left the rest of the file out of the track.
 
 #### Performance
 
@@ -187,6 +191,10 @@
   as on a network file system.
 - A region of a 2D track is read without reading the rest of its
   chromosome pair, so extracting it takes less time and memory.
+- [`gtrack.import()`](https://tanaylab.github.io/misha/reference/gtrack.import.md)
+  reads, unzips and writes a file a block at a time: its memory no
+  longer grows with the file, and compressed text is not unzipped to
+  disk first.
 
 ## misha 5.24.0
 

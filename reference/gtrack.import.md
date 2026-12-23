@@ -119,6 +119,19 @@ Otherwise the 'Dense' format is chosen with a bin size equal to
 'binsize'. The values that were not defined in input file file are
 substituted by 'defval' value.
 
+The file is read, unzipped and written to the track a block at a time,
+so the memory does not grow with the file: about 10 MB for WIG and
+BedGraph, the index of the file for BigWig, and up to 100 MB for BED and
+tab-delimited files, whose records may come in any order. No copy of the
+file is made on disk, with two exceptions, which are written to R's
+temporary directory ([`tempdir`](https://rdrr.io/r/base/tempfile.html))
+and removed when the import ends: a compressed BigWig or Parquet file is
+unzipped there, and the records of a BED or tab-delimited file of more
+than 2 million (2^21) records are sorted there, which takes 32 bytes per
+record. (The records of a larger BED file are sorted in memory, at up to
+100 bytes per record, when it gives the same interval several scores
+whose sum depends on their order.)
+
 'description' is added as a track attribute.
 
 When multiple databases are connected via

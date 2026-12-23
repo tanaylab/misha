@@ -122,11 +122,15 @@
 <code><a href="../reference/gtrack.attr.set.html">gtrack.attr.set()</a></code>, <code><a href="../reference/gtrack.attr.import.html">gtrack.attr.import()</a></code>, <code><a href="../reference/gintervals.attr.set.html">gintervals.attr.set()</a></code>, <code><a href="../reference/gintervals.attr.import.html">gintervals.attr.import()</a></code> and updates of small sets by <code><a href="../reference/gintervals.update.html">gintervals.update()</a></code> from several processes at once are all kept; most were lost.</li>
 <li>
 <strong>Behavior fix:</strong> <code><a href="../reference/gtrack.attr.import.html">gtrack.attr.import()</a></code> checks the whole table first: one that changes a read-only attribute, or names a track that cannot be written, changes no track.</li>
+<li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gtrack.import.html">gtrack.import()</a></code> of a BED file no longer stops at a row with more columns than the ones before it, which left the rest of the file out of the track.</li>
 </ul></div>
 <div class="section level4">
 <h4 id="performance-development-version">Performance<a class="anchor" aria-label="anchor" href="#performance-development-version"></a></h4>
 <ul><li>Scattered intervals of dense tracks and of the sequence (<code><a href="../reference/gextract.html">gextract()</a></code>, <code><a href="../reference/gextract.windows.html">gextract.windows()</a></code>, <code><a href="../reference/gseq.extract.html">gseq.extract()</a></code>, <code><a href="../reference/gseq.onehot.html">gseq.onehot()</a></code>) read several times faster when their files are not in the page cache, as on a network file system.</li>
 <li>A region of a 2D track is read without reading the rest of its chromosome pair, so extracting it takes less time and memory.</li>
+<li>
+<code><a href="../reference/gtrack.import.html">gtrack.import()</a></code> reads, unzips and writes a file a block at a time: its memory no longer grows with the file, and compressed text is not unzipped to disk first.</li>
 </ul></div>
 </div>
     <div class="section level2">
