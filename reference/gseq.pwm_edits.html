@@ -151,10 +151,13 @@ window run at most that many bases past the end.</p></dd>
 <code>score.thresh</code>; <code>"below"</code> finds minimum edits to bring score
 below <code>score.thresh</code>. With <code>"below"</code> and <code>bidirect = TRUE</code>,
 as in the <code>pwm.edit_distance</code> virtual track, both strand readings of a
-window must end up below the threshold, so the strand needing more edits
-decides <code>n_edits</code> (a strand that cannot be brought below makes the
-window unreachable); the reported edits and <code>strand</code> are those of that
-strand's reading, and the edits are what disrupts that reading.</p></dd>
+window must end up below the threshold. A substitution changes both, so the
+substitutions are searched for over the two readings at once, and a window
+that cannot be brought below on both is left out. The window is reported as
+its forward reading: <code>strand</code> is 1, and <code>window_seq</code>, the scores
+and each edit's <code>gain</code> are those of that reading. With
+<code>max_indels &gt; 0</code> the readings are aligned separately and the strand
+that needs more edits decides and is reported.</p></dd>
 
 </dl></div>
     <div class="section level2">

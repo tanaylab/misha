@@ -106,10 +106,13 @@ gseq.pwm_edits(
   finds minimum edits to bring score below `score.thresh`. With
   `"below"` and `bidirect = TRUE`, as in the `pwm.edit_distance` virtual
   track, both strand readings of a window must end up below the
-  threshold, so the strand needing more edits decides `n_edits` (a
-  strand that cannot be brought below makes the window unreachable); the
-  reported edits and `strand` are those of that strand's reading, and
-  the edits are what disrupts that reading.
+  threshold. A substitution changes both, so the substitutions are
+  searched for over the two readings at once, and a window that cannot
+  be brought below on both is left out. The window is reported as its
+  forward reading: `strand` is 1, and `window_seq`, the scores and each
+  edit's `gain` are those of that reading. With `max_indels > 0` the
+  readings are aligned separately and the strand that needs more edits
+  decides and is reported.
 
 ## Value
 

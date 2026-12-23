@@ -64,6 +64,12 @@
 - The `gseq.edit.*` builders and
   [`gtrack.writer()`](https://tanaylab.github.io/misha/reference/gtrack.writer.md)
   refuse fractional coordinates.
+- **Behavior fix:** `pwm.edit_distance`, `pwm.edit_distance.pos`,
+  `pwm.max.edit_distance` and
+  [`gseq.pwm_edits()`](https://tanaylab.github.io/misha/reference/gseq.pwm_edits.md)
+  with `direction = "below"` and `bidirect = TRUE` count the
+  substitutions that bring both strands below the threshold together;
+  they could return too few.
 - Chromosome aliases of `chrom_aliases.tsv` are accepted wherever a
   chromosome is named, including interval data frames given to
   [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md),
