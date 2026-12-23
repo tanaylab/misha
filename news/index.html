@@ -90,6 +90,8 @@
 <code>gtrack.array.extract(intervals.set.out = )</code> no longer fails on an empty result.</li>
 <li>
 <strong>Behavior fix:</strong> the default <code>gmax.processes</code>, and the processes and threads of a call, count the CPUs the R session may use (its affinity mask and cgroup limit) instead of all the CPUs of the node.</li>
+<li>
+<strong>Behavior fix:</strong> a session that may use fewer CPUs than the node has (a batch job, a container) defaults to <code>gmax.processes</code> of all of them, at most 32, not 70%. With more than 70% of the node’s CPUs, the default <code>gmax.data.size</code> is divided by that count and is smaller.</li>
 <li>Scripts written for misha before 4.2.0 that pass <code>ALLGENOME</code>, <code>ALLGENOME[[1]]</code> or <code>ALLGENOME[[2]]</code> as the intervals of a function run again, with a deprecation warning; many functions failed with “object ‘ALLGENOME’ not found”.</li>
 <li>
 <strong>Behavior fix:</strong> <code><a href="../reference/gwilcox.html">gwilcox()</a></code> returns chromosome coordinates also for a scope that does not start at 0, its intervals end within the scope, and those of different scope intervals are not merged.</li>

@@ -102,6 +102,10 @@
 - **Behavior fix:** the default `gmax.processes`, and the processes and
   threads of a call, count the CPUs the R session may use (its affinity
   mask and cgroup limit) instead of all the CPUs of the node.
+- **Behavior fix:** a session that may use fewer CPUs than the node has
+  (a batch job, a container) defaults to `gmax.processes` of all of
+  them, at most 32, not 70%. With more than 70% of the node’s CPUs, the
+  default `gmax.data.size` is divided by that count and is smaller.
 - Scripts written for misha before 4.2.0 that pass `ALLGENOME`,
   `ALLGENOME[[1]]` or `ALLGENOME[[2]]` as the intervals of a function
   run again, with a deprecation warning; many functions failed with
