@@ -7,6 +7,8 @@
 - New
   [`gtrack.2d.gen_insu_track()`](https://tanaylab.github.io/misha/reference/gtrack.2d.gen_insu_track.md)
   creates a Dense insulation track from one or more 2D contact tracks.
+- [`gtrack.2d.gen_insu_track()`](https://tanaylab.github.io/misha/reference/gtrack.2d.gen_insu_track.md)
+  takes `ignore_below`, as the lab’s Hi-C scripts pass it.
 - New
   [`gpileup()`](https://tanaylab.github.io/misha/reference/gpileup.md)
   sums the cis contacts of POINTS tracks on a grid around each anchor,
@@ -52,9 +54,8 @@
 - Edits of sequence virtual tracks keep all their bases past the end of
   a sequence file shorter than its chromosome.
 - **Behavior fix:** the 2D intervals cut to a `band` no longer include
-  one base past its `d2` diagonal. Shifted 2D virtual tracks and
-  [`gtrack.2d.gen_insu_track()`](https://tanaylab.github.io/misha/reference/gtrack.2d.gen_insu_track.md)
-  change slightly.
+  one base past its `d2` diagonal. Shifted 2D virtual tracks change
+  slightly.
 - `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if
   building its replacement fails.
 - The `gseq.edit.*` builders and
