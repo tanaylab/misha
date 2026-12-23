@@ -10,6 +10,7 @@
 * `gextract.matrix()` takes 2D intervals of one size with `iterator = c(w, h)` and `band`, and returns one matrix of cells per interval.
 * `gextract.matrix()` gains `pad`: with `pad = TRUE` an interval may run past the ends of its chromosome, and its bins outside are NaN.
 * `gextract()` gains `keep_order`, which returns the rows in the order of the input intervals.
+* `gvtrack.create()` accepts `exists`, `size`, `first`, `last` and `sample` for 2D tracks.
 
 ### Fixes
 
