@@ -1163,7 +1163,7 @@ gtrack.convert_to_indexed <- function(track = NULL) {
 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
     if (is.na(match(trackstr, get("GTRACKS", envir = .misha)))) {
-        stop(sprintf("Track %s does not exist", trackstr), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
 
     # the session's chrom ids are not those of a dataset loaded with an order of its own
@@ -1418,7 +1418,7 @@ gtrack.2d.convert_to_indexed <- function(track = NULL, remove.old = FALSE, force
 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
     if (is.na(match(trackstr, get("GTRACKS", envir = .misha)))) {
-        stop(sprintf("Track %s does not exist", trackstr), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
 
     # the session's chrom ids are not those of a dataset loaded with an order of its own

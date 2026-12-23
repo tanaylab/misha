@@ -26,7 +26,7 @@ gtrack.convert <- function(src.track = NULL, tgt.track = NULL) {
 
     src.trackstr <- do.call(.gexpr2str, list(substitute(src.track)), envir = parent.frame())
     if (is.na(match(src.trackstr, get("GTRACKS", envir = .misha)))) {
-        stop(sprintf("Track %s does not exist", src.trackstr), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Track %s does not exist", src.trackstr), src.trackstr), call. = FALSE)
     }
 
     tgt.trackstr <- ""
