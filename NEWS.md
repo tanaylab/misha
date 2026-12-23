@@ -13,6 +13,7 @@
 * New `gtrack.prefetch()` reads the files of tracks into the page cache ahead of use, so that scans of tracks on a network file system are faster.
 * `gextract.matrix()` takes 2D intervals of one size with `iterator = c(w, h)` and `band`, and returns one matrix of cells per interval.
 * `gextract.matrix()` gains `pad`: with `pad = TRUE` an interval may run past the ends of its chromosome, and its bins outside are NaN.
+* Scans of 2D tracks use much less memory by default: option `gtrack.num.chunks` is now 1000 instead of 0 (unlimited). Set `options(gtrack.num.chunks = 0)` for the old behaviour.
 * `gextract()` gains `keep_order`, which returns the rows in the order of the input intervals.
 * `gvtrack.create()` accepts `exists`, `size`, `first`, `last` and `sample` for 2D tracks.
 * `gvtrack.create()` accepts `quantile` for rectangles and points tracks: each contact in the interval counts once.
@@ -29,11 +30,13 @@
 * `gseq.kmer.dist()` with a `mask` leaves out the masked bases of strand -1 intervals; it left out those at the mirrored positions.
 * **Behavior fix:** `gdb.build_genome()` from NCBI names the contigs of a GCA assembly by `chrom_naming` and writes valid aliases for them.
 * Opening a database from many sessions at once no longer leaves its `.db.cache` marked dirty, which made every later session rescan.
+* **Behavior fix:** `neighbor.count` virtual tracks count a source interval at distance exactly `params`, as `distance.edge` and `gintervals.neighbors()` report it.
 * A `.db.cache` lock left by a killed session is recognised as stale also when the file server's clock differs from the host's.
 * **Behavior fix:** `gintervals.annotate()` saves its result to `intervals.set.out` also when no neighbor is found.
 * **Behavior fix:** the `utr5` and `utr3` sets of `gintervals.import_genes()` are the parts of the exons outside the coding region (they were 1 bp); sets created earlier need to be imported again.
 * `gtrack.array.extract(intervals.set.out = )` no longer fails on an empty result.
 * **Behavior fix:** the default `gmax.processes`, and the processes and threads of a call, count the CPUs the R session may use (its affinity mask and cgroup limit) instead of all the CPUs of the node.
+* **Behavior fix:** in a session with a memory limit (a batch job, a container) the default `gmax.data.size` and `gmax.mem.usage` and the memory for the results of child processes follow the limit, not the RAM of the node.
 * **Behavior fix:** a session that may use fewer CPUs than the node has (a batch job, a container) defaults to `gmax.processes` of all of them, at most 32, not 70%. With more than 70% of the node's CPUs, the default `gmax.data.size` is divided by that count and is smaller.
 * Scripts written for misha before 4.2.0 that pass `ALLGENOME`, `ALLGENOME[[1]]` or `ALLGENOME[[2]]` as the intervals of a function run again, with a deprecation warning; many functions failed with "object 'ALLGENOME' not found".
 * **Behavior fix:** `gwilcox()` returns chromosome coordinates also for a scope that does not start at 0, its intervals end within the scope, and those of different scope intervals are not merged.

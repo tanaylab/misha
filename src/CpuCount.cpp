@@ -1,8 +1,8 @@
 /*
  * CpuCount.cpp
  *
- * process_cpu_count(): the CPUs this process may run on (see CpuCount.h), and its R entry point,
- * gprocess_cpu_count.
+ * process_cpu_count(): the CPUs this process may run on, process_memory_limit(): the memory limit it
+ * runs under (see CpuCount.h), and their R entry points, gprocess_cpu_count and gprocess_memory_limit.
  */
 
 #include <algorithm>
@@ -123,9 +123,12 @@ int64_t cpus_of(int64_t quota, int64_t period)
     return quota / period + (quota % period != 0);
 }
 
-// The limit set in one cgroup directory: cpu.max (v2) or cpu.cfs_quota_us and cpu.cfs_period_us
+// A function of a cgroup directory and whether it is v2's: the limit set in it, 0 for none
+typedef int64_t (*DirLimit)(const std::string &dir, bool v2);
+
+// The CPU limit set in one cgroup directory: cpu.max (v2) or cpu.cfs_quota_us and cpu.cfs_period_us
 // (v1); 0 for none
-int64_t dir_limit(const std::string &dir, bool v2)
+int64_t dir_cpu_limit(const std::string &dir, bool v2)
 {
     int64_t quota, period;
     if (v2) {
@@ -138,10 +141,21 @@ int64_t dir_limit(const std::string &dir, bool v2)
     return cpus_of(quota, period);
 }
 
+// The memory limit in bytes set in one cgroup directory: memory.max (v2) or memory.limit_in_bytes
+// (v1); 0 for none ("max"). v1 writes no limit as the largest number of pages in 64 bits, more than
+// any RAM. A limit of 0 bytes, which no process can run under, counts as 1.
+int64_t dir_memory_limit(const std::string &dir, bool v2)
+{
+    int64_t limit;
+    if (!parse_int(first_word(dir + (v2 ? "/memory.max" : "/memory.limit_in_bytes")), limit) || limit < 0)
+        return 0;
+    return std::max(limit, (int64_t)1);
+}
+
 // The lowest limit of the cgroup at path (as /proc/self/cgroup gives it) and of its ancestors, in
 // the hierarchy mounted with the given root at mount_point: 0 for none, -1 when path is not under
 // the mount's root
-int64_t hierarchy_limit(const std::string &path, const std::string &root, const std::string &mount_point, bool v2)
+int64_t hierarchy_limit(const std::string &path, const std::string &root, const std::string &mount_point, bool v2, DirLimit dir_limit)
 {
     std::string rel;
     if (root == "/")
@@ -171,9 +185,9 @@ int64_t hierarchy_limit(const std::string &path, const std::string &root, const 
     return limit;
 }
 
-} // namespace
-
-int64_t cgroup_cpu_limit(const std::string &proc_dir, const std::string &sys_root)
+// The lowest limit of the cgroup of the process and of its ancestors, of the given controller:
+// see cgroup_cpu_limit
+int64_t cgroup_limit(const std::string &proc_dir, const std::string &sys_root, const char *controller, DirLimit dir_limit)
 {
     // hierarchy-ID:controller-list:cgroup-path (cgroups(7)): v1 lines name their controllers,
     // the v2 line is "0::path"
@@ -188,7 +202,7 @@ int64_t cgroup_cpu_limit(const std::string &proc_dir, const std::string &sys_roo
         if (id == "0" && controllers.empty()) {
             v2 = true;
             v2_path = path;
-        } else if (has_token(controllers, "cpu")) {
+        } else if (has_token(controllers, controller)) {
             v1 = true;
             v1_path = path;
         }
@@ -208,10 +222,10 @@ int64_t cgroup_cpu_limit(const std::string &proc_dir, const std::string &sys_roo
         const std::string &fstype = f[sep + 1];
         int64_t l;
         if (v2 && fstype == "cgroup2") {
-            l = hierarchy_limit(v2_path, unescape(f[3]), sys_root + unescape(f[4]), true);
+            l = hierarchy_limit(v2_path, unescape(f[3]), sys_root + unescape(f[4]), true, dir_limit);
             v2 = l < 0;    // the first mount the cgroup is in
-        } else if (v1 && fstype == "cgroup" && has_token(f[sep + 3], "cpu")) {
-            l = hierarchy_limit(v1_path, unescape(f[3]), sys_root + unescape(f[4]), false);
+        } else if (v1 && fstype == "cgroup" && has_token(f[sep + 3], controller)) {
+            l = hierarchy_limit(v1_path, unescape(f[3]), sys_root + unescape(f[4]), false, dir_limit);
             v1 = l < 0;
         } else
             continue;
@@ -219,6 +233,48 @@ int64_t cgroup_cpu_limit(const std::string &proc_dir, const std::string &sys_roo
             limit = l;
     }
     return limit;
+}
+
+} // namespace
+
+int64_t cgroup_cpu_limit(const std::string &proc_dir, const std::string &sys_root)
+{
+    return cgroup_limit(proc_dir, sys_root, "cpu", dir_cpu_limit);
+}
+
+int64_t cgroup_memory_limit(const std::string &proc_dir, const std::string &sys_root)
+{
+    return cgroup_limit(proc_dir, sys_root, "memory", dir_memory_limit);
+}
+
+uint64_t physical_memory()
+{
+    const long pages = sysconf(_SC_PHYS_PAGES), page_size = sysconf(_SC_PAGE_SIZE);
+    return pages > 0 && page_size > 0 ? (uint64_t)pages * (uint64_t)page_size : 0;
+}
+
+namespace {
+
+// limit where it is lower than the RAM, else 0
+uint64_t below_ram(int64_t limit)
+{
+    const uint64_t ram = physical_memory();
+    return limit > 0 && (!ram || (uint64_t)limit < ram) ? (uint64_t)limit : 0;
+}
+
+} // namespace
+
+uint64_t process_memory_limit()
+{
+    // stands in for the cgroup's limit in the tests
+    if (const char *test_limit = getenv("MISHA_TEST_MEMORY_LIMIT"))
+        return below_ram(strtoll(test_limit, NULL, 10));
+#ifdef __linux__
+    static const uint64_t limit = below_ram(cgroup_memory_limit("/proc/self", ""));
+    return limit;
+#else
+    return 0;
+#endif
 }
 
 namespace {
@@ -265,6 +321,20 @@ SEXP gprocess_cpu_count(SEXP _proc_dir, SEXP _sys_root)
         const int n = Rf_isNull(_proc_dir) ? process_cpu_count() :
             process_cpu_count(CHAR(STRING_ELT(_proc_dir, 0)), CHAR(STRING_ELT(_sys_root, 0)));
         return Rf_ScalarInteger(n);
+    } catch (const std::exception &e) {
+        rdb::rerror("%s", e.what());
+    }
+    return R_NilValue;
+}
+
+// The memory limit in bytes this process runs under, 0 for none: process_memory_limit(). Tests give
+// _proc_dir and _sys_root, as for gprocess_cpu_count.
+SEXP gprocess_memory_limit(SEXP _proc_dir, SEXP _sys_root)
+{
+    try {
+        const uint64_t limit = Rf_isNull(_proc_dir) ? process_memory_limit() :
+            below_ram(cgroup_memory_limit(CHAR(STRING_ELT(_proc_dir, 0)), CHAR(STRING_ELT(_sys_root, 0))));
+        return Rf_ScalarReal((double)limit);
     } catch (const std::exception &e) {
         rdb::rerror("%s", e.what());
     }

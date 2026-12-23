@@ -917,14 +917,16 @@ uint64_t IntervUtils::estimate_num_bins(SEXP iterator_policy, GIntervalsFetcher1
 
 uint64_t IntervUtils::get_ram_shm_size() const
 {
-	// Half the physical RAM: once the kids are done the parent copies their results out of the
-	// arena into R objects of about the same size, so arena and copy together fit in RAM. This is
-	// also within the 70% of RAM that the default gmax.data.size budgets for all processes
-	// (R/utils-memory.R). Never more than gmax.mem.usage, the memory the user lets misha's
-	// processes use (by default 80% of RAM).
-	long pages = sysconf(_SC_PHYS_PAGES);
-	long page_size = sysconf(_SC_PAGE_SIZE);
-	uint64_t ram = pages > 0 && page_size > 0 ? (uint64_t)pages * (uint64_t)page_size : (uint64_t)8e9; // 8 GB, the fallback of get_system_memory()
+	// Half the physical RAM, or half the memory limit of the process's cgroup (a batch job's, a
+	// container's), which the arena's pages are charged to: once the kids are done the parent
+	// copies their results out of the arena into R objects of about the same size, so arena and
+	// copy together fit in it. Never more than gmax.mem.usage, the memory the user lets misha's
+	// processes use (by default 80% of the same).
+	uint64_t ram = process_memory_limit();
+	if (!ram)
+		ram = physical_memory();
+	if (!ram)
+		ram = (uint64_t)8e9; // 8 GB, the fallback of get_system_memory()
 	return max(min(ram / 2, get_max_mem_usage()), misha::config::MIN_RAM_SHM_SIZE);
 }
 
@@ -933,11 +935,16 @@ bool IntervUtils::is_data_size_unlimited() const
 	return get_max_data_size() >= misha::config::MAX_DATA_SIZE_NO_LIMIT;
 }
 
-uint64_t IntervUtils::get_kid_buf_size(unsigned num_kids, uint64_t num_bufs, uint64_t record_size) const
+uint64_t IntervUtils::get_kid_buf_size(unsigned num_kids, uint64_t num_bufs, uint64_t record_size, uint64_t fixed_size) const
 {
-	if (!is_data_size_unlimited())
-		return (uint64_t)ceil(get_max_data_size() / (double)num_kids);
-	return max(get_ram_shm_size() / (max(num_bufs, (uint64_t)1) * record_size), (uint64_t)1);
+	const uint64_t size = is_data_size_unlimited() ? numeric_limits<uint64_t>::max() : (uint64_t)ceil(get_max_data_size() / (double)num_kids);
+	uint64_t ram = get_ram_shm_size();
+	if (process_memory_limit()) {
+		const uint64_t fixed = num_kids * (fixed_size + 2 * sizeof(uint64_t));
+		ram = ram > fixed ? (ram - fixed) / 2 : 0;
+	} else if (!is_data_size_unlimited())
+		return size;
+	return min(size, max(ram / (max(num_bufs, (uint64_t)1) * record_size), (uint64_t)1));
 }
 
 // Original 2-parameter version for backward compatibility
@@ -983,8 +990,17 @@ bool IntervUtils::distribute_task(uint64_t res_const_size,    // data size in by
 		max_res_size > ((uint64_t)1 << 62))
 		max_res_size = (uint64_t)1 << 62;
 
+	// Under a cgroup's memory limit an arena larger than that allows is mapped all the same, and the
+	// kernel kills a process that writes too much of it: size it from the limit from the start,
+	// unless the kids' fixed-size blocks do not fit into it. A result that exceeds it fails in
+	// allocate_res().
+	const uint64_t ram_shm_size = get_ram_shm_size();
+	const bool res_size_from_limit = process_memory_limit() && max_res_size > ram_shm_size && const_size <= ram_shm_size;
+	if (res_size_from_limit)
+		max_res_size = ram_shm_size;
+
 	try {
-		rdb::prepare4multitasking(res_const_size, res_record_size, max_res_size, get_max_mem_usage(), m_num_planned_kids);
+		rdb::prepare4multitasking(res_const_size, res_record_size, max_res_size, get_max_mem_usage(), m_num_planned_kids, res_size_from_limit);
 	} catch (TGLException &e) {
 		// The arena is sized for the most the limit allows, which cannot always be mapped:
 		// gmax.data.size = Inf or unset means no limit, and a large finite limit can ask for more
@@ -996,7 +1012,6 @@ bool IntervUtils::distribute_task(uint64_t res_const_size,    // data size in by
 		// when the kids' fixed-size blocks fit into it: otherwise every kid would scan its share
 		// and then fail, which a finite limit too large to map (gquantiles, gcor) used to report
 		// at once.
-		uint64_t ram_shm_size = get_ram_shm_size();
 		if (max_records_limit != data_size_limit || max_res_size <= ram_shm_size || const_size > ram_shm_size ||
 			!strstr(e.msg(), "Failed to allocate shared memory"))
 			throw;
