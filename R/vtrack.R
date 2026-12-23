@@ -861,7 +861,17 @@
 #'   Source \tab func \tab params \tab Description \cr
 #'   2D track \tab area \tab NULL \tab Area covered by intersections of track rectangles with the iterator interval, rectangles whose value is NaN included. \cr
 #'   2D track \tab weighted.sum \tab NULL \tab Weighted sum of values where each weight equals the intersection area. NaN values are skipped; \code{NaN} when no value overlaps the interval. \cr
+#'   2D track \tab exists \tab NULL \tab 1 if any object of the track (a rectangle or a point) intersects the iterator interval, 0 otherwise. \cr
+#'   2D track \tab size \tab NULL \tab Number of objects that intersect the iterator interval. \cr
+#'   2D track \tab first \tab NULL \tab Value of the first of these objects, in the order the track file stores them; \code{NaN} if there is none. \cr
+#'   2D track \tab last \tab NULL \tab Value of the last of these objects, in the same order; \code{NaN} if there is none. \cr
+#'   2D track \tab sample \tab NULL \tab Value of one of these objects, drawn uniformly; \code{NaN} if there is none. The draw follows \code{set.seed}. \cr
+#'   2D track (rectangles or points) \tab quantile \tab Percentile in [0, 1] \tab Quantile of the values of these objects, NaN values skipped; \code{NaN} if there is no value. \cr
 #' }
+#'
+#' \code{exists}, \code{size}, \code{first}, \code{last} and \code{sample} of a 2D track treat each object as one, however small its part inside the iterator interval, and unlike their 1D versions count objects whose value is NaN as well. With a \code{band} an object counts if a part of it lies both in the interval and in the band. These functions read every object of the interval; on a points track \code{area} gives the same number as \code{size}, to about 7 digits, and is much faster on large intervals.
+#'
+#' \code{quantile} of a 2D track also takes each object once, not weighted by its area: it is the \code{\link[stats]{quantile}} (type 7) of the values \code{gextract} of the track gives in the interval, so 0.5 is the median of the contacts that exist, not of all the cells of the map. It keeps the values of the interval in memory, up to 'getOption("gmax.data.size")' of them; beyond that it is estimated from a random sample of that size, as for 1D tracks. An interval of a whole chromosome pair reads all the pair's objects, which \code{avg}, \code{min} and \code{max} do not; the part of the track that is read stays in memory as well, unless 'options(gtrack.num.chunks)' limits it.
 #'
 #' On a 2D track \code{avg}, \code{min}, \code{max} and \code{weighted.sum} skip NaN values, as the 1D summarizers do, and give \code{NaN} when no value overlaps the interval; \code{avg} is the mean over the area that has a value. \code{area} counts every rectangle, so where a rectangle is NaN, \code{avg} differs from \code{weighted.sum} / \code{area}.
 #'

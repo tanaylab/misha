@@ -1,3 +1,4 @@
+#include <cinttypes>
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -723,13 +724,13 @@ void GenomeSeqFetch::read_raw(const GInterval &interval, const GenomeChromKey &c
 		// Validate interval bounds
 		if (interval.start < 0 || interval.end < 0) {
 			TGLError<GenomeSeqFetch>(INVALID_INTERVAL,
-				"Invalid interval coordinates: start=%ld end=%ld",
+				"Invalid interval coordinates: start=%" PRId64 " end=%" PRId64,
 				interval.start, interval.end);
 		}
 
 		if (interval.end > (int64_t)entry->length) {
 			TGLError<GenomeSeqFetch>(INVALID_INTERVAL,
-				"Interval end %ld exceeds contig length %lu for contig %s",
+				"Interval end %" PRId64 " exceeds contig length %" PRIu64 " for contig %s",
 				interval.end, entry->length, entry->name.c_str());
 		}
 
