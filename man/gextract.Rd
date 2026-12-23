@@ -12,7 +12,8 @@ gextract(
   band = NULL,
   file = NULL,
   intervals.set.out = NULL,
-  intervals_join = c("id", "intervals", "none")
+  intervals_join = c("id", "intervals", "none"),
+  keep_order = FALSE
 )
 }
 \arguments{
@@ -48,6 +49,11 @@ suffixing names that collide with existing output columns with \code{"1"}.
 \code{"intervals"} mode is only supported when the result is returned in
 memory; combining it with \code{file} or \code{intervals.set.out} raises an
 error.}
+
+\item{keep_order}{if \code{TRUE}, the rows are returned in the order of the
+input 'intervals': the rows of each input interval together, in the order
+they have without 'keep_order', and the input intervals in their order. Not
+supported with \code{file} or \code{intervals.set.out}.}
 }
 \value{
 If 'file' and 'intervals.set.out' are 'NULL' a set of intervals with
@@ -66,10 +72,10 @@ as an input for any other function that accepts intervals. If the intervals
 inside 'intervals' argument overlap gextract returns the overlapped
 coordinate more than once.
 
-The order inside the result might not be the same as the order of intervals.
-An additional column 'intervalID' is added to the return value. Use this
-column to refer to the index of the original interval from the supplied
-'intervals'.
+Unless 'keep_order' is 'TRUE', the order inside the result might not be the
+same as the order of intervals. An additional column 'intervalID' is added to
+the return value. Use this column to refer to the index of the original
+interval from the supplied 'intervals'.
 
 If 'file' parameter is not 'NULL' the result is outputted to a tab-delimited
 text file (without 'intervalID' column) rather than returned to the user.
@@ -149,6 +155,10 @@ gextract(
     "rects_track",
     gintervals.2d("chr1", 0, 4000, "chr2", 2000, 5000)
 )
+
+## rows in the order of the input intervals
+intervs <- data.frame(chrom = c("chr2", "chr1"), start = 0, end = 400)
+gextract("dense_track", intervs, iterator = 200, keep_order = TRUE)
 
 }
 \seealso{
