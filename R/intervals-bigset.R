@@ -209,13 +209,18 @@
     }
 }
 
-.gintervals.big.save_meta <- function(path, stats, zeroline) {
-    .gwith_umask({
-        .gserialize_file(list(stats = stats, zeroline = zeroline), sprintf("%s/.meta", path))
-    })
+# replace: as in .gintervals.save_file
+.gintervals.big.save_meta <- function(path, stats, zeroline, replace = FALSE) {
+    meta <- list(stats = stats, zeroline = zeroline)
+    filename <- sprintf("%s/.meta", path)
+    if (replace) {
+        .greplace_file(filename, serialize(meta, NULL))
+    } else {
+        .gwith_umask(.gserialize_file(meta, filename))
+    }
 }
 
-.gintervals.big.save <- function(path, intervs, chrom = NULL, chrom1 = NULL, chrom2 = NULL) {
+.gintervals.big.save <- function(path, intervs, chrom = NULL, chrom1 = NULL, chrom2 = NULL, replace = FALSE) {
     if (!is.null(chrom)) {
         filename <- sprintf("%s/%s", path, chrom)
     } else {
@@ -230,6 +235,6 @@
         } else {
             intervs <- intervs[as.character(intervs$chrom1) == as.character(chrom1) & as.character(intervs$chrom2) == as.character(chrom2), ]
         }
-        .gintervals.save_file(filename, intervs)
+        .gintervals.save_file(filename, intervs, replace)
     }
 }
