@@ -3,6 +3,7 @@
 #endif
 
 #include <cstdint>
+#include "CpuCount.h"
 #include "port.h"
 
 #include <algorithm>
@@ -1300,7 +1301,7 @@ SEXP C_gseq_pwm_multitask(SEXP r_seqs, SEXP r_pssm, SEXP r_mode, SEXP r_bidirect
             throw rdb::SingleShard();
 
         // Get number of processes
-        int num_cores = std::max(1, (int)sysconf(_SC_NPROCESSORS_ONLN));
+        int num_cores = process_cpu_count();
         int max_processes = std::min(
             (int)iu.get_max_processes2core() * num_cores,
             (int)iu.get_max_processes()

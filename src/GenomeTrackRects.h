@@ -62,6 +62,15 @@ typedef GenomeTrackRects< Point_val<float> >     GenomeTrackRectsPoints;
 template <class T>
 void GenomeTrackRects<T>::read_interval(const Rectangle &interval, const DiagonalBand &band)
 {
+	if (has_object_functions()) {
+		const bool has_data = m_bfile.opened() && m_pair_has_data;
+		if (has_data)
+			load();
+		read_objects(has_data ? &m_qtree : NULL, interval, band);
+		if (has_only_object_functions())
+			return;
+	}
+
 	if (m_bfile.opened() && m_pair_has_data) {
 		typename QTree::Stat result;
 		int64_t nan_area;

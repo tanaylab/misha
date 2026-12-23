@@ -1,3 +1,4 @@
+#include <cinttypes>
 #include <math.h>
 
 #include "rdbutils.h"
@@ -10,10 +11,10 @@ bool TrackExpressionFixedRectIterator::begin(int64_t width, int64_t height, GInt
 	TrackExpression2DIterator::begin(scope, band);
 
 	if (width <= 0)
-		verror("Width of a fixed rectangle iterator (%ld) must be positive", width);
+		verror("Width of a fixed rectangle iterator (%" PRId64 ") must be positive", width);
 
 	if (height <= 0)
-		verror("Height of a fixed rectangle iterator (%ld) must be positive", height);
+		verror("Height of a fixed rectangle iterator (%" PRId64 ") must be positive", height);
 
 	m_width = width;
 	m_height = height;

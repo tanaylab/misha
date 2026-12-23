@@ -233,6 +233,7 @@ reference:
       - gdb.install_gtf_converter
       - gdb.install_gc_track
       - gdb.install_intervals
+      - gdb.install_redb
       - gdb.list_genomes
       - gdb.mark_cache_dirty
       - gdb.reload
