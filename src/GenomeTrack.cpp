@@ -567,26 +567,25 @@ void GenomeTrack::write_type(const char *filename, const char *mode)
 
 void GenomeTrack::load_attrs(const char *, const char *filename, TrackAttrs &attrs)
 {
-	BufferedFile bfile;
-	int c;
+	string data;
 	int idx = 0;
 	string name;
 	string val;
 
 	attrs.clear();
 
-	if (bfile.open(filename, "rb")) {
-		if (errno == ENOENT)   // no file = no attributes
-			return; 
-		TGLError<GenomeTrack>(FILE_ERROR, "Failed to read attributes file %s: %s", filename, strerror(errno));
-	}
+	int err = read_file(filename, data);
+	if (err == ENOENT)   // no file = no attributes
+		return;
+	if (err)
+		TGLError<GenomeTrack>(FILE_ERROR, "Failed to read attributes file %s: %s", filename, strerror(err));
 
-	while ((c = bfile.getc()) >= 0) {
-		if (c) {
+	for (string::const_iterator c = data.begin(); c != data.end(); ++c) {
+		if (*c) {
 			if (idx) 
-				val.push_back((char)c);
+				val.push_back(*c);
 			else
-				name.push_back((char)c);
+				name.push_back(*c);
 		} else {
 			if (idx) {
 				if (name.empty() || val.empty())
@@ -602,9 +601,6 @@ void GenomeTrack::load_attrs(const char *, const char *filename, TrackAttrs &att
 			idx = 1 - idx;
 		}
 	}
-
-	if (bfile.error()) 
-		TGLError<GenomeTrack>(FILE_ERROR, "Failed to read attributes file %s: %s", filename, strerror(errno));
 
 	if (idx) 
 		TGLError<GenomeTrack>(BAD_FORMAT, "Invalid format of attributes file %s", filename); 
