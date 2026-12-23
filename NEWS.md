@@ -14,10 +14,12 @@
 * `gextract.matrix()` gains `pad`: with `pad = TRUE` an interval may run past the ends of its chromosome, and its bins outside are NaN.
 * `gextract()` gains `keep_order`, which returns the rows in the order of the input intervals.
 * `gvtrack.create()` accepts `exists`, `size`, `first`, `last` and `sample` for 2D tracks.
+* `gvtrack.create()` accepts `quantile` for rectangles and points tracks: each contact in the interval counts once.
 
 ### Fixes
 
 * Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.
+* **Behavior fix:** the 2D intervals cut to a `band` no longer include one base past its `d2` diagonal. Shifted 2D virtual tracks and `gtrack.2d.gen_insu_track()` change slightly.
 * `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.
 * The `gseq.edit.*` builders and `gtrack.writer()` refuse fractional coordinates.
 * Chromosome aliases of `chrom_aliases.tsv` are accepted wherever a chromosome is named, including interval data frames given to `gextract()`, `gscreen()` and the set operations, and imported files.
