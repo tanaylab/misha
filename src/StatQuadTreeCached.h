@@ -14,6 +14,7 @@
 
 #include <list>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "DiagonalBand.h"
@@ -83,6 +84,9 @@ public:
 	// returns true if rect intersects any of the rectangles in the quad-tree
 	bool do_intersect(const Rectangle &rect);
 
+	// returns the smallest rectangle that holds rect and every object that intersects it
+	Rectangle objects_box(const Rectangle &rect);
+
 	// returns statitstics for the given rectangle: weighted sum, occupied area, minimal and maximal value of the object that intersect with rect.
 	// An object whose value is NaN adds its area to occupied area and to nan_area, and nothing else: weighted sum, minimum
 	// and maximum skip it, as they skip a NaN bin in 1D tracks. The average value is weighted sum / (occupied area - nan_area).
@@ -90,6 +94,19 @@ public:
 
 	// Works in a similar way as a bandless get_stat. The band further restricts the query area.
 	void get_stat(const Rectangle &rect, const DiagonalBand &band, Stat &stat, int64_t &nan_area);
+
+	// Calls f(piece, val) for each object of the leaves, piece being the object cut to the arena of its
+	// leaf. An object stored in several leaves gives a piece in each, and the pieces partition it
+	// (get_stat sums over the same pieces); a point lies in one leaf only. Subtrees whose arena enter(arena)
+	// refuses are not read. The leaves come in the order of Iterator.
+	template <class Enter, class F>
+	void for_each_piece(const Enter &enter, const F &f);
+
+	// Calls f(val) once for each object that intersects rect (and, if band is not NULL, has a cell in both rect and
+	// band) until f returns false. val is the value stored with the object. The quads whose common part with rect is
+	// empty (or outside the band) are not read; an object comes at the first of the other leaves that holds it.
+	template <class F>
+	void for_each_object(const Rectangle &rect, const DiagonalBand *band, const F &f);
 
 	uint64_t get_num_objs() const { return m_num_objs; }
 
@@ -221,8 +238,14 @@ private:
 	Chunk &cache_chunk(const Chunk &chunk);
 
 	bool do_intersect(const Chunk &chunk, const NodeBase *node_base, const Rectangle &rect);
+	void objects_box(const Chunk &chunk, const NodeBase *node_base, const Rectangle &rect, Rectangle &box);
 	void get_stat(const Chunk &chunk, const NodeBase *node_base, const Rectangle &rect, Stat &stat, int64_t &nan_area);
 	void get_stat(const Chunk &chunk, const NodeBase *node_base, const Rectangle &rect, const DiagonalBand &band, Stat &stat, int64_t &nan_area);
+	template <class Enter, class F>
+	void for_each_piece(const Chunk &chunk, NodeBase *node_base, const Enter &enter, const F &f);
+	template <class F>
+	bool for_each_object(const Chunk &chunk, NodeBase *node_base, const Rectangle &rect, const DiagonalBand *band,
+						 unordered_set<Size> &visited, const F &f);
 	void update_stat(const T &obj, Stat &stat, const Rectangle &intersection, int64_t &nan_area) const;
 	void update_stat(const T &obj, Stat &stat, const Rectangle &intersection, const DiagonalBand &band, int64_t &nan_area) const;
 	void update_stat(const NodeBase *node_base, Stat &stat) const;
@@ -234,10 +257,15 @@ public:
 	// Call is_end() to test whether the iterator reached the end.
 	class Iterator {
 	public:
-		Iterator(StatQuadTreeCached<T, Size> *parent) : m_parent(parent), m_cur_obj_idx(-1) {}
+		Iterator(StatQuadTreeCached<T, Size> *parent) : m_parent(parent), m_has_query(false), m_cur_obj_idx(-1) {}
 		~Iterator() { clear_stack(); }
 
 		bool begin(); // returns true if end is not reached yet
+
+		// Iterates only the objects that intersect query, reading only the quads whose arenas intersect it (and
+		// the siblings of these quads). Returns true if end is not reached yet.
+		bool begin(const Rectangle &query);
+
 		bool next();  // returns true if end is not reached yet
 		bool is_end() const { return m_call_stack.empty(); }
 
@@ -253,6 +281,8 @@ public:
 		typedef vector<QuadRetriever *> CallStack;
 
 		StatQuadTreeCached<T, Size> *m_parent;
+		bool                         m_has_query;
+		Rectangle                    m_query;
 		vector<bool>                 m_obj_used;    // STL implements it as a bit_vector
 		CallStack                    m_call_stack;
 		int                          m_cur_obj_idx;
@@ -359,6 +389,14 @@ bool StatQuadTreeCached<T, Size>::Iterator::begin()
 }
 
 template <class T, class Size>
+bool StatQuadTreeCached<T, Size>::Iterator::begin(const Rectangle &query)
+{
+	m_has_query = true;
+	m_query = query;
+	return begin();
+}
+
+template <class T, class Size>
 bool StatQuadTreeCached<T, Size>::Iterator::next()
 {
 	int64_t last_quad_ptr = 0;
@@ -371,13 +409,22 @@ bool StatQuadTreeCached<T, Size>::Iterator::next()
 
 		QuadRetriever *qr = m_call_stack.back();
 
+		// just traced down to a quad that is away from the query => go back
+		if (m_has_query && !last_quad_ptr && !qr->quad()->arena.do_intersect(m_query)) {
+			last_quad_ptr = qr->quad_ptr();
+			delete qr;
+			m_call_stack.pop_back();
+			continue;
+		}
+
 		if (qr->quad()->is_leaf) {
 			Leaf *leaf = (Leaf *)qr->quad();
 
 			if ((unsigned)m_cur_obj_idx < leaf->num_objs) {
-				Size id = m_parent->get_objs(m_call_stack.back()->quad())[m_cur_obj_idx].id;
+				const Obj &obj = m_parent->get_objs(m_call_stack.back()->quad())[m_cur_obj_idx];
+				Size id = obj.id;
 
-				if (m_obj_used[id]) {
+				if (m_obj_used[id] || (m_has_query && !obj.obj.do_intersect(m_query))) {
 					++m_cur_obj_idx;
 					continue;
 				}
@@ -788,6 +835,49 @@ bool StatQuadTreeCached<T, Size>::do_intersect(const Chunk &chunk, const NodeBas
 }
 
 template <class T, class Size>
+Rectangle StatQuadTreeCached<T, Size>::objects_box(const Rectangle &rect)
+{
+	Rectangle box(rect);
+
+	if (!empty())
+		objects_box(m_root_chunk, m_root_chunk.top_node, rect, box);
+	return box;
+}
+
+template <class T, class Size>
+void StatQuadTreeCached<T, Size>::objects_box(const Chunk &chunk, const NodeBase *node_base, const Rectangle &rect, Rectangle &box)
+{
+	const Rectangle &arena = node_base->arena;
+
+	// An object that crosses, say, the right edge of rect has a cell in the last column of rect. The leaf that holds
+	// that cell reaches the right edge, and so do its ancestors. A quad that stays off all the edges of rect leads only
+	// to objects that are inside rect or are met in other quads as well: there is no need to trace it.
+	if (!arena.do_intersect(rect) || (arena.x1 > rect.x1 && arena.y1 > rect.y1 && arena.x2 < rect.x2 && arena.y2 < rect.y2))
+		return;
+
+	if (node_base->is_leaf) {
+		Leaf *leaf = (Leaf *)node_base;
+		Obj *objs = get_objs(leaf);
+
+		for (unsigned i = 0; i < leaf->num_objs; ++i) {
+			const T &obj = objs[i].obj;
+			if (obj.do_intersect(rect)) {
+				box.x1 = min(box.x1, obj.get_x1());
+				box.y1 = min(box.y1, obj.get_y1());
+				box.x2 = max(box.x2, obj.get_x2());
+				box.y2 = max(box.y2, obj.get_y2());
+			}
+		}
+	} else {
+		Node *node = (Node *)node_base;
+		for (int iquad = 0; iquad < NUM_QUADS; ++iquad) {
+			QuadRetriever qr(this, chunk, node->kid_ptr[iquad]);
+			objects_box(qr.chunk(), qr.quad(), rect, box);
+		}
+	}
+}
+
+template <class T, class Size>
 void StatQuadTreeCached<T, Size>::get_stat(const Rectangle &rect, Stat &stat, int64_t &nan_area)
 {
 	stat.reset();
@@ -893,6 +983,89 @@ void StatQuadTreeCached<T, Size>::get_stat(const Chunk &chunk, const NodeBase *n
 			}
 		}
 	}
+}
+
+template <class T, class Size>
+template <class Enter, class F>
+void StatQuadTreeCached<T, Size>::for_each_piece(const Enter &enter, const F &f)
+{
+	if (!empty())
+		for_each_piece(m_root_chunk, m_root_chunk.top_node, enter, f);
+}
+
+template <class T, class Size>
+template <class Enter, class F>
+void StatQuadTreeCached<T, Size>::for_each_piece(const Chunk &chunk, NodeBase *node_base, const Enter &enter, const F &f)
+{
+	if (!enter(node_base->arena))
+		return;
+
+	if (node_base->is_leaf) {
+		Leaf *leaf = (Leaf *)node_base;
+		Obj *objs = get_objs(leaf);
+
+		for (unsigned i = 0; i < leaf->num_objs; ++i) {
+			const T &obj = objs[i].obj;
+			Rectangle piece = obj.intersect(leaf->arena);
+			if (piece.is_non_empty_area())
+				f(piece, obj.v);
+		}
+	} else {
+		Node *node = (Node *)node_base;
+		for (int iquad = 0; iquad < NUM_QUADS; ++iquad) {
+			QuadRetriever qr(this, chunk, node->kid_ptr[iquad]);
+			for_each_piece(qr.chunk(), qr.quad(), enter, f);
+		}
+	}
+}
+
+template <class T, class Size>
+template <class F>
+void StatQuadTreeCached<T, Size>::for_each_object(const Rectangle &rect, const DiagonalBand *band, const F &f)
+{
+	unordered_set<Size> visited;   // the visited objects that other leaves hold too
+
+	if (!empty())
+		for_each_object(m_root_chunk, m_root_chunk.top_node, rect, band, visited, f);
+}
+
+// returns false if f stopped the walk
+template <class T, class Size>
+template <class F>
+bool StatQuadTreeCached<T, Size>::for_each_object(const Chunk &chunk, NodeBase *node_base, const Rectangle &rect, const DiagonalBand *band,
+												  unordered_set<Size> &visited, const F &f)
+{
+	const Rectangle &arena = node_base->arena;
+
+	if (!arena.do_intersect(rect) || (band && !band->do_intersect(arena.intersect(rect))))
+		return true;
+
+	if (node_base->is_leaf) {
+		Leaf *leaf = (Leaf *)node_base;
+		Obj *objs = get_objs(leaf);
+
+		for (unsigned i = 0; i < leaf->num_objs; ++i) {
+			const T &obj = objs[i].obj;
+			Rectangle piece = obj.intersect(rect);
+
+			if (!piece.is_non_empty_area() || (band && !band->do_intersect(piece)))
+				continue;
+			// an object that lies inside the arena is stored in this leaf only
+			if ((obj.get_x1() < arena.x1 || obj.get_y1() < arena.y1 || obj.get_x2() > arena.x2 || obj.get_y2() > arena.y2) &&
+				!visited.insert(objs[i].id).second)
+				continue;
+			if (!f(obj.v))
+				return false;
+		}
+	} else {
+		Node *node = (Node *)node_base;
+		for (int iquad = 0; iquad < NUM_QUADS; ++iquad) {
+			QuadRetriever qr(this, chunk, node->kid_ptr[iquad]);
+			if (!for_each_object(qr.chunk(), qr.quad(), rect, band, visited, f))
+				return false;
+		}
+	}
+	return true;
 }
 
 template <class T, class Size>

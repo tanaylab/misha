@@ -680,7 +680,7 @@ When accessing multiple track values, multiple chunks might be loaded into memor
 
 Typically, 2D tracks use the **Rectangles** format. However, a more space-efficient **Points** format exists, similar in behavior to Rectangles. There's also a **Computed** format, which is beyond the scope of this documentation.
 
-Rectangles tracks: `gtrack.create`, `gtrack.2d.create`.
+Rectangles tracks: `gtrack.create`, `gtrack.2d.create`, and `gtrack.2d.import_cool` for a contact matrix in a cooler file (`.cool`, `.mcool`).
 
 Points tracks: `gtrack.2d.import_contacts`.
 
@@ -982,10 +982,11 @@ To boost the run time performance various functions in the library support multi
 The `misha` package automatically configures itself based on your system's resources when loaded. This happens transparently without any user intervention:
 
 **Automatic Process Limits:**
-The package detects the number of CPU cores and sets `gmax.processes = 70% of cores`. This ensures optimal parallelism while leaving headroom for the system. For example:
+The package counts the CPU cores that the R session may use and sets `gmax.processes` to 70% of them, at most 32. A batch job bound to some of the cores of a node, or a container with a CPU limit, counts its own share, not the whole node. This ensures optimal parallelism while leaving headroom for the system. For example:
 - On a 4-core laptop: `gmax.processes = 2` (70% of 4)
 - On a 16-core workstation: `gmax.processes = 11` (70% of 16)
-- On a 128-core server: `gmax.processes = 89` (70% of 128)
+- In a batch job that was given 8 cores of a 128-core server: `gmax.processes = 5` (70% of 8)
+- On a 128-core server: `gmax.processes = 32` (the maximum)
 
 **Automatic Limit on Records:**
 `gmax.data.size` is a maximal number of records (rows of a result, values, bases) that a call holds in memory: `gextract`, `gscreen` and the like fail above it, and `gquantiles` samples. It is a count, not a size in bytes. The package sets it from RAM and cores to the number `min(RAM in bytes * 0.7 / (70% of the cores), 1e10)`. For example:

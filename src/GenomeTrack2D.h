@@ -8,7 +8,9 @@
 #ifndef GENOMETRACK2D_H_
 #define GENOMETRACK2D_H_
 
+#include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <utility>
 
@@ -25,7 +27,9 @@ using namespace std;
 
 class GenomeTrack2D : public GenomeTrack {
 public:
-	enum Functions { WEIGHTED_SUM, OCCUPIED_AREA, AVG, MIN, MAX, NUM_FUNCS };
+	// EXISTS and the functions after it are those of the objects: they count each object that intersects the interval
+	// once, whatever part of it does, objects whose value is NaN included
+	enum Functions { WEIGHTED_SUM, OCCUPIED_AREA, AVG, MIN, MAX, EXISTS, SIZE, FIRST, LAST, SAMPLE, NUM_FUNCS };
 
 	GenomeTrack2D();
 
@@ -39,8 +43,18 @@ public:
 	virtual void read_interval(const Rectangle &rectangle, const DiagonalBand &band) = 0;
 
 	virtual bool begin_interval() = 0;
+
+	// Iterates the objects of the pair that can intersect intervals lying inside box, in the order in which
+	// begin_interval() gives them, reading only the part of the quad tree around box. Objects that do not
+	// intersect box may be given too.
+	virtual bool begin_interval(const Rectangle &box) = 0;
+
 	virtual bool next_interval() = 0;
 	virtual bool is_end_interval() = 0;
+
+	// Test-only: true makes begin_interval(box) iterate all the objects of the pair. Returns the previous setting.
+	static bool set_whole_pair(bool whole_pair) { swap(s_whole_pair, whole_pair); return whole_pair; }
+
 	const GInterval2D &cur_interval() const { return m_interval; }
 
 	void register_function(Functions func) { m_func_mask |= (1u << func); }
@@ -51,6 +65,11 @@ public:
 	float last_avg() const { return m_last_avg; }
 	float last_min() const { return m_last_min; }
 	float last_max() const { return m_last_max; }
+	bool last_exists() const { return m_last_size > 0; }
+	uint64_t last_size() const { return m_last_size; }
+	float last_first() const { return m_last_first; }
+	float last_last() const { return m_last_last; }
+	float last_sample() const { return m_last_sample; }
 
 	const std::string &file_name() const { return m_bfile.file_name(); }
 
@@ -60,6 +79,8 @@ public:
 	bool has_data_for_pair() const { return m_pair_has_data; }
 
 protected:
+	static bool  s_whole_pair;
+
 	void init_read_once(const char *filename, int chromid1, int chromid2);
 
 	uint32_t     m_func_mask{0};
@@ -73,6 +94,11 @@ protected:
 	float        m_last_min;
 	float        m_last_max;
 
+	uint64_t     m_last_size{0};   // the objects read: 1 is enough if only EXISTS and FIRST are registered
+	float        m_last_first{numeric_limits<float>::quiet_NaN()};
+	float        m_last_last{numeric_limits<float>::quiet_NaN()};
+	float        m_last_sample{numeric_limits<float>::quiet_NaN()};
+
 	GInterval2D  m_interval;
 
 	// State for indexed "smart handle"
@@ -81,7 +107,65 @@ protected:
 	bool        m_pair_has_data{false};  // true if current pair has data (replaces opened() check for 2D)
 	int64_t     m_base_offset_2d{0};     // base offset for quad tree in indexed format
 
+	bool has_object_functions() const { return (m_func_mask >> EXISTS) != 0; }
+	bool has_only_object_functions() const { return has_object_functions() && !(m_func_mask & ((1u << EXISTS) - 1)); }
+
+	// Computes the functions of the objects that intersect rect; qtree is NULL if the pair has no data
+	template <class QTree>
+	void read_objects(QTree *qtree, const Rectangle &rect, const DiagonalBand &band);
+
+	// Implements begin_interval(box) for the iterator of a quad tree.
+	//
+	// The order is that of begin(): StatQuadTree and StatQuadTreeCachedSerializer split the arena of a node into quads
+	// that partition it and store an object, under one id, in exactly the leaves whose arenas it intersects. An iterator
+	// returns an object at the first leaf it visits that holds it, and an iterator with a query visits a subsequence of
+	// the leaves. So the query must reach
+	//   1. every object O that intersects an interval S inside box. The box lies in the root arena, so the leaf that
+	//      holds a common cell of O and S holds O, and it intersects box.
+	//   2. the first leaf of each such O. It intersects O, but maybe not box. Hence the query is box widened to the
+	//      objects that intersect it. A point intersects one leaf only: for points, the query is box itself.
+	// If box is not inside the root arena (the track was written for other chromosome sizes), all the objects are iterated.
+	template <class QTree>
+	bool begin_box(QTree &qtree, typename QTree::Iterator &iqtree, const Rectangle &box) const;
+
 	GenomeTrack2D(Type type) : GenomeTrack(type), m_loaded(false), m_dat_open(false), m_pair_has_data(false), m_base_offset_2d(0) {}
 };
+
+template <class QTree>
+void GenomeTrack2D::read_objects(QTree *qtree, const Rectangle &rect, const DiagonalBand &band)
+{
+	m_last_size = 0;
+	m_last_first = m_last_last = m_last_sample = numeric_limits<float>::quiet_NaN();
+
+	if (!qtree)
+		return;
+
+	const DiagonalBand *pband = band.is_non_empty_area() ? &band : NULL;
+	const bool read_all = has_function(SIZE) || has_function(LAST) || has_function(SAMPLE);
+
+	qtree->for_each_object(rect, pband, [&](float val) {
+		if (!m_last_size++)
+			m_last_first = val;
+		m_last_last = val;
+		return read_all;
+	});
+
+	// the drawn object is reached by a second pass, so that the values need not be kept in memory
+	if (has_function(SAMPLE) && m_last_size) {
+		uint64_t skip = min((uint64_t)(s_rnd_func() * m_last_size), m_last_size - 1);
+		qtree->for_each_object(rect, pband, [&](float val) {
+			m_last_sample = val;
+			return skip-- > 0;
+		});
+	}
+}
+
+template <class QTree>
+bool GenomeTrack2D::begin_box(QTree &qtree, typename QTree::Iterator &iqtree, const Rectangle &box) const
+{
+	if (qtree.empty() || s_whole_pair || !box.is_inside(qtree.get_arena()) || qtree.get_arena().is_inside(box))
+		return iqtree.begin();
+	return iqtree.begin(m_type == POINTS ? box : qtree.objects_box(box));
+}
 
 #endif /* GENOMETRACK2D_H_ */

@@ -1,3 +1,4 @@
+#include <cinttypes>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -838,7 +839,7 @@ static uint64_t process_contacts_as_fends(IntervUtils &iu, SEXP _contacts, SEXP 
 			break;
 
 		if (fields.size() != fends_cols_total)
-			verror("Error reading fragment ends file %s, line %ld: invalid file format", fends_fname, lineno);
+			verror("Error reading fragment ends file %s, line %" PRId64 ": invalid file format", fends_fname, lineno);
 
 		const char *fendid_str = fields[fends_col_idx[COL_FEND]].c_str();
 		const char *chr_str = fields[fends_col_idx[COL_CHR]].c_str();
@@ -847,14 +848,14 @@ static uint64_t process_contacts_as_fends(IntervUtils &iu, SEXP _contacts, SEXP 
 		errno = 0;
 		fendid = strtoll(fendid_str, &endptr, 10);
 		if (*endptr || endptr == fendid_str)
-			verror("Error reading fragment ends file %s, line %ld: invalid %s", fends_fname, lineno, FENDS_COLS[COL_FEND]);
+			verror("Error reading fragment ends file %s, line %" PRId64 ": invalid %s", fends_fname, lineno, FENDS_COLS[COL_FEND]);
 
 		if (fendid < 0 || errno == ERANGE || fendid > MAX_FEND_ID)
-			verror("Error reading fragment ends file %s, line %ld: %s %s is out of range (0 - %lld)", fends_fname, lineno,
+			verror("Error reading fragment ends file %s, line %" PRId64 ": %s %s is out of range (0 - %lld)", fends_fname, lineno,
 				   FENDS_COLS[COL_FEND], fendid_str, (long long)MAX_FEND_ID);
 
 		if (fends.chromid(fendid) != FendIndex::NOT_LISTED)
-			verror("Error reading fragment ends file %s, line %ld: %s %lld appears more than once", fends_fname, lineno,
+			verror("Error reading fragment ends file %s, line %" PRId64 ": %s %lld appears more than once", fends_fname, lineno,
 				   FENDS_COLS[COL_FEND], (long long)fendid);
 
 		// Use chromosome name as-is (no forced chr prefix)
@@ -864,12 +865,12 @@ static uint64_t process_contacts_as_fends(IntervUtils &iu, SEXP _contacts, SEXP 
 
 		coord = strtoll(coord_str, &endptr, 10);
 		if (*endptr)
-			verror("Error reading fragment ends file %s, line %ld: invalid %s", fends_fname, lineno, FENDS_COLS[COL_COORD]);
+			verror("Error reading fragment ends file %s, line %" PRId64 ": invalid %s", fends_fname, lineno, FENDS_COLS[COL_COORD]);
 
 		if (chromid == FendIndex::UNKNOWN_CHROM)
 			unknown.record(chr_str);
 		else if (coord < 0 || coord >= (int64_t)iu.get_chromkey().get_chrom_size(chromid))
-			verror("Error reading fragment ends file %s, line %ld: %s is out of range", fends_fname, lineno, FENDS_COLS[COL_COORD]);
+			verror("Error reading fragment ends file %s, line %" PRId64 ": %s is out of range", fends_fname, lineno, FENDS_COLS[COL_COORD]);
 		else
 			matched_chromids.insert(chromid);
 
@@ -915,7 +916,7 @@ static uint64_t process_contacts_as_fends(IntervUtils &iu, SEXP _contacts, SEXP 
 					break;
 
 				if (fields.size() != contacts_cols_total)
-					verror("Error reading contacts ends file %s, line %ld: invalid file format", contacts_fname, lineno);
+					verror("Error reading contacts ends file %s, line %" PRId64 ": invalid file format", contacts_fname, lineno);
 
 				const char *fend1_str = fields[contacts_col_idx[COL_FEND1]].c_str();
 				const char *fend2_str = fields[contacts_col_idx[COL_FEND2]].c_str();
@@ -923,21 +924,21 @@ static uint64_t process_contacts_as_fends(IntervUtils &iu, SEXP _contacts, SEXP 
 
 				fend1 = strtoll(fend1_str, &endptr, 10);
 				if (*endptr)
-					verror("Error reading contacts file %s, line %ld: invalid %s", contacts_fname, lineno, CONTACTS_COLS[COL_FEND1]);
+					verror("Error reading contacts file %s, line %" PRId64 ": invalid %s", contacts_fname, lineno, CONTACTS_COLS[COL_FEND1]);
 				int chromid1 = fends.chromid(fend1);
 				if (chromid1 < 0)
 					continue;
 
 				fend2 = strtoll(fend2_str, &endptr, 10);
 				if (*endptr)
-					verror("Error reading contacts file %s, line %ld: invalid %s", contacts_fname, lineno, CONTACTS_COLS[COL_FEND2]);
+					verror("Error reading contacts file %s, line %" PRId64 ": invalid %s", contacts_fname, lineno, CONTACTS_COLS[COL_FEND2]);
 				int chromid2 = fends.chromid(fend2);
 				if (chromid2 < 0)
 					continue;
 
 				value = strtod(value_str, &endptr);
 				if (*endptr)
-					verror("Error reading contacts file %s, line %ld: invalid %s", contacts_fname, lineno, CONTACTS_COLS[COL_COUNT]);
+					verror("Error reading contacts file %s, line %" PRId64 ": invalid %s", contacts_fname, lineno, CONTACTS_COLS[COL_COUNT]);
 
 				int64_t coord1 = fends.coord(fend1);
 				int64_t coord2 = fends.coord(fend2);
@@ -1086,7 +1087,7 @@ static void write_pair(IntervUtils &iu, const string &dirname, const PairFiles &
 				sum += contacts[j].value;
 
 			if (j - i > 1 && !allow_duplicates)
-				verror("Duplicated contact (%s, %ld)-(%s, %ld)", iu.id2chrom(chromid1).c_str(), coord1, iu.id2chrom(chromid2).c_str(), coord2);
+				verror("Duplicated contact (%s, %" PRId64 ")-(%s, %" PRId64 ")", iu.id2chrom(chromid1).c_str(), coord1, iu.id2chrom(chromid2).c_str(), coord2);
 
 			float value = sum;
 
@@ -1128,7 +1129,7 @@ SEXP gtrack_import_contacts(SEXP _track, SEXP _contacts, SEXP _fends, SEXP _allo
 
 		// Each stage has its own RdbInitializer: the multitasking state (shared memory, kid bookkeeping)
 		// is set up once per RdbInitializer, so the kids of each stage need a fresh one. A new RdbInitializer
-		// also clears a pending Ctrl-C, so stages 1 and 2 check for one before they end.
+		// also clears a pending Ctrl-C, so the stages check for one before they end.
 		{
 			RdbInitializer rdb_init;
 
@@ -1211,71 +1212,22 @@ SEXP gtrack_import_contacts(SEXP _track, SEXP _contacts, SEXP _fends, SEXP _allo
 			check_interrupt();
 		}
 
-		// the contacts that the memory estimate of each pair counts: all of them, or those of its largest subtree
-		vector<uint64_t> part_records;
+		bool allow_duplicates = LOGICAL(_allow_duplicates)[0];
 
-		// STAGE 2: split the pairs of several subtrees into one file per subtree
-		{
-			RdbInitializer rdb_init;
-			IntervUtils iu(_envir);
-			vector<PairFiles> split;
-			vector<int> split_idx;
-			uint64_t num_split_records = 0;
+		split_and_build(_envir, pairs, CONTACT_RECORD_SIZE, contacts_num_subtrees,
+			[&](IntervUtils &iu, const PairFiles &pair_files) { return split_pair(iu, dirname, pair_files); },
+			CONTACT_MEM,
+			[&](IntervUtils &iu, const PairFiles &pair_files) { write_pair(iu, dirname, pair_files, allow_duplicates); });
 
-			REprintf("Writing the track...\n");
+		// the chromosomes that got data, not all the names that matched
+		RdbInitializer rdb_init;
+		report_skipped_chroms(srcname.c_str(), unknown, pairs_num_chroms(pairs), _envir);
 
-			for (size_t ipair = 0; ipair < pairs.size(); ++ipair) {
-				int64_t num_records = pairs[ipair].size / CONTACT_RECORD_SIZE;
+		for (const auto &mismatch : mismatches) {
+			string msg = "The #chromsize lines of " + mismatch.first + " give other sizes than the genome database for " +
+				mismatch.second + ": the file may have been aligned to another assembly";
 
-				part_records.push_back(num_records);
-				if (contacts_num_subtrees(iu, pairs[ipair]) > 1) {
-					split.push_back(pairs[ipair]);
-					split_idx.push_back(ipair);
-					num_split_records += num_records;
-				}
-			}
-
-			if (!split.empty()) {
-				int num_kids = import_num_kids(iu, min((uint64_t)split.size(), num_split_records / misha::config::MIN_RECORDS_PER_PROCESS));
-				vector<uint64_t> res = split_pairs(iu, split, num_kids, [&](const PairFiles &pair_files) {
-						return split_pair(iu, dirname, pair_files);
-					});
-
-				for (size_t i = 0; i < split.size(); ++i)
-					part_records[split_idx[i]] = res[i];
-			}
-			check_interrupt();
-		}
-
-		// STAGE 3: build the quad trees
-		{
-			RdbInitializer rdb_init;
-			IntervUtils iu(_envir);
-			bool allow_duplicates = LOGICAL(_allow_duplicates)[0];
-			uint64_t num_records = 0;
-
-			for (const PairFiles &pair_files : pairs)
-				num_records += pair_files.size / CONTACT_RECORD_SIZE;
-
-			int num_kids = import_num_kids(iu, min((uint64_t)pairs.size(), num_records / misha::config::MIN_RECORDS_PER_PROCESS));
-			vector<uint64_t> mem;
-
-			for (uint64_t num_part_records : part_records)
-				mem.push_back(pair_mem(num_part_records, CONTACT_MEM));
-
-			build_pairs(iu, pairs, mem, num_kids, [&](const PairFiles &pair_files) {
-					write_pair(iu, dirname, pair_files, allow_duplicates);
-				});
-
-			// the chromosomes that got data, not all the names that matched
-			report_skipped_chroms(srcname.c_str(), unknown, pairs_num_chroms(pairs), _envir);
-
-			for (const auto &mismatch : mismatches) {
-				string msg = "The #chromsize lines of " + mismatch.first + " give other sizes than the genome database for " +
-					mismatch.second + ": the file may have been aligned to another assembly";
-
-				add_pending_diagnostic(_envir, "warning", msg.c_str());
-			}
+			add_pending_diagnostic(_envir, "warning", msg.c_str());
 		}
 	} catch (TGLException &e) {
 		rerror("%s", e.msg());

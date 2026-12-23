@@ -1,3 +1,4 @@
+#include <cinttypes>
 #include <cstdint>
 #include "GIntervals2D.h"
 #include "StatQuadTree.h"
@@ -46,7 +47,7 @@ void GIntervals2D::verify_no_overlaps(const GenomeChromKey &chromkey, const char
 			const GInterval2D &interv = at(chroms_start_idx + intersected_objs_indices[0]);
 
 			TGLError<GIntervalsFetcher2D>(OVERLAPPING_INTERVAL,
-					"%sIntervals (%s, %ld, %ld, %s, %ld, %ld) and (%s, %ld, %ld, %s, %ld, %ld) overlap",
+					"%sIntervals (%s, %" PRId64 ", %" PRId64 ", %s, %" PRId64 ", %" PRId64 ") and (%s, %" PRId64 ", %" PRId64 ", %s, %" PRId64 ", %" PRId64 ") overlap",
 					error_prefix,
 					chromkey.id2chrom(iinterv->chromid1()).c_str(), iinterv->start1(), iinterv->end1(),
 					chromkey.id2chrom(iinterv->chromid2()).c_str(), iinterv->start2(), iinterv->end2(),

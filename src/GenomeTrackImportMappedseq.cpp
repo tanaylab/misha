@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <zlib.h>
 
+#include "CpuCount.h"
 #include "rdbinterval.h"
 #include "rdbutils.h"
 #include "rdbprogress.h"
@@ -333,8 +334,7 @@ SEXP gtrackimport_mappedseq(SEXP _track, SEXP _infile, SEXP _pileup, SEXP _binsi
 		string dirname = create_track_dir(_envir, track);
 		int64_t total_unmapped = 0;
 		int64_t total_filtered = 0;
-		unsigned hw = std::thread::hardware_concurrency();
-		std::unique_ptr<ByteSource> src = open_source(infilename, min<unsigned>({ hw ? hw : 1, (unsigned)max<uint64_t>(iu.get_max_processes(), 1), 8 }));
+		std::unique_ptr<ByteSource> src = open_source(infilename, min<unsigned>({ (unsigned)process_cpu_count(), (unsigned)max<uint64_t>(iu.get_max_processes(), 1), 8 }));
 
 		int col = 1;
 		int active_col_idx = -1;

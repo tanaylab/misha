@@ -5,6 +5,7 @@
  *      Author: hoichman
  */
 
+#include <cinttypes>
 #include <cstdint>
 #include <errno.h>
 #include <sys/time.h>
@@ -121,6 +122,20 @@ unsigned TrackExprScanner::get_eval_buf_size()
 		verror("gbuf.size option must be a finite number between 1 and %d", INT_MAX);
 
 	return (unsigned)val;
+}
+
+// Evaluates a parsed track expression. The error of one that uses a track the session does not list ("object
+// 'track' not found") says so.
+SEXP TrackExprScanner::eval_expr(unsigned iexpr)
+{
+	try {
+		return eval_in_R(m_eval_exprs[iexpr], m_iu.get_env());
+	} catch (TGLException &e) {
+		const string msg = with_unlisted_hint(e.msg(), {m_track_exprs[iexpr]});
+		if (msg == e.msg())
+			throw;
+		verror("%s", msg.c_str());
+	}
 }
 
 void TrackExprScanner::define_r_vars(unsigned eval_buf_limit)
@@ -279,7 +294,7 @@ bool TrackExprScanner::begin(const vector<string> &track_exprs, GIntervalsFetche
 
     for (unsigned iexpr = 0; iexpr < m_track_exprs.size(); ++iexpr) {
         if (m_eval_exprs[iexpr] != R_NilValue) {
-            SEXP res = eval_in_R(m_eval_exprs[iexpr], m_iu.get_env());
+            SEXP res = eval_expr(iexpr);
 
             // Name it, do not count. eval_in_R protects through rprotect(), which is
             // a no-op on R_NilValue - so an expression that evaluates to NULL
@@ -412,7 +427,7 @@ bool TrackExprScanner::eval_next()
             if (m_eval_exprs[iexpr] != R_NilValue) {
                 runprotect(m_eval_bufs[iexpr]);
 				// Evaluate the parsed R expression over the current batch; only numeric or logical vectors are supported
-				m_eval_bufs[iexpr] = eval_in_R(m_eval_exprs[iexpr], m_iu.get_env());
+				m_eval_bufs[iexpr] = eval_expr(iexpr);
                 if (Rf_length(m_eval_bufs[iexpr]) != (int)m_eval_buf_limit)
                     verror("Evaluation of expression \"%s\" produces a vector of size %d while expecting size %d",
                             m_track_exprs[iexpr].c_str(), Rf_length(m_eval_bufs[iexpr]), m_eval_buf_limit);
@@ -1269,7 +1284,7 @@ for (unsigned ivar = 0; ivar < vars.get_num_track_vars(); ++ivar) {
 			if (Rf_isString(giterator)) {
 				SEXP all_track_names = find_in_misha(m_iu.get_env(), "GTRACKS");
 				if (Rf_isString(all_track_names) && !TrackNameIndex::gtracks(all_track_names)->find(iter_val))
-					verror("Invalid iterator: %s is neither a name of a track nor a name of an intervals set", iter_val.c_str());
+					verror("%s", with_unlisted_hint("Invalid iterator: " + iter_val + " is neither a name of a track nor a name of an intervals set", {iter_val}).c_str());
 			}
 			track_names.push_back(iter_val);
 			track_types.push_back(GenomeTrack::get_type(m_iu.get_chrom_files(track2path(m_iu.get_env(), iter_val))));
@@ -1334,7 +1349,7 @@ for (unsigned ivar = 0; ivar < vars.get_num_track_vars(); ++ivar) {
 								       itrack_name->c_str(), chromid);
 							const int64_t expected_num_bins = (int64_t)ceil(all_genome_intervs[chromid].end / (double)bin_size);
 							if (num_samples != expected_num_bins)
-								verror("Number of bins in track %s, chrom %s do not match the chromosome size (expecting: %ld, reading: %ld)",
+								verror("Number of bins in track %s, chrom %s do not match the chromosome size (expecting: %" PRId64 ", reading: %" PRId64 ")",
 								       itrack_name->c_str(),
 								       m_iu.get_chromkey().id2chrom(chromid).c_str(),
 								       expected_num_bins, num_samples);
@@ -1430,7 +1445,7 @@ for (unsigned ivar = 0; ivar < vars.get_num_track_vars(); ++ivar) {
                         int64_t expected_num_bins = (int64_t)ceil(all_genome_intervs[chromid].end / (double)gtrack_fbin.get_bin_size());
 
                         if (gtrack_fbin.get_num_samples() != expected_num_bins){
-                            verror("Number of bins in track %s, chrom %s do not match the chromosome size (expecting: %ld, reading: %ld)",
+                            verror("Number of bins in track %s, chrom %s do not match the chromosome size (expecting: %" PRId64 ", reading: %" PRId64 ")",
                                     itrack_name->c_str(), m_iu.get_chromkey().id2chrom(chromid).c_str(), expected_num_bins, gtrack_fbin.get_num_samples());
 						}
 					}
@@ -1498,8 +1513,8 @@ for (unsigned ivar = 0; ivar < vars.get_num_track_vars(); ++ivar) {
 				verror("Cannot implicitly determine iterator policy: track expressions contain tracks in different formats.\n");
 			}
 			if (track_exprs.size() == 1)
-				verror("Cannot implicitly determine iterator policy:\ntrack expression \"%s\" does not contain any tracks.\n", track_exprs.front().c_str());
-			verror("Cannot implicitly determine iterator policy: track expressions do not contain any tracks.\n");
+				verror("%s", with_unlisted_hint("Cannot implicitly determine iterator policy:\ntrack expression \"" + track_exprs.front() + "\" does not contain any tracks.\n", track_exprs).c_str());
+			verror("%s", with_unlisted_hint("Cannot implicitly determine iterator policy: track expressions do not contain any tracks.\n", track_exprs).c_str());
 		}
 
 		if (common_track_type == GenomeTrack::FIXED_BIN && common_binsize < 0) {

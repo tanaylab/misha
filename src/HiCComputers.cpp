@@ -199,7 +199,7 @@ double TechnicalComputer2D::compute(const Rectangle &rectangle, const DiagonalBa
 
     if ( ((int)m_track_fn1.size() != (int)m_dim) || ((int)m_track_fn2.size() != m_dim) || ((int)m_matrix.size() != m_dim))
         TGLError("Assertion: number of correction tracks (d1=%d, d2=%d) and number of correction matrices (%d) must be equal to %d",
-                 m_track_fn1.size(), m_track_fn2.size(), m_matrix.size(), m_dim);
+                 (int)m_track_fn1.size(), (int)m_track_fn2.size(), (int)m_matrix.size(), m_dim);
 
     if (!m_loaded)
     {

@@ -81,7 +81,7 @@
     .gcheckroot()
 
     if (is.na(match(trackstr, get("GTRACKS", envir = .misha)))) {
-        stop(sprintf("Track %s does not exist", trackstr), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
 
     if (.gcall_noninteractive(gtrack.info, trackstr)$type != "array") {
@@ -105,7 +105,7 @@
     .gcheckroot()
 
     if (is.na(match(trackstr, get("GTRACKS", envir = .misha)))) {
-        stop(sprintf("Track %s does not exist", trackstr), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
 
     if (typeof(names) != "character") {
@@ -140,9 +140,7 @@
 
     trackdir <- .track_dir(trackstr)
     filename <- paste(trackdir, ".colnames", sep = "/")
-    .gwith_umask({
-        .gserialize_file(colnames, filename)
-    })
+    .greplace_file(filename, serialize(colnames, NULL))
 }
 
 
@@ -196,12 +194,11 @@
 #'
 #' @export gtrack.array.extract
 gtrack.array.extract <- function(track = NULL, slice = NULL, intervals = NULL, file = NULL, intervals.set.out = NULL) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(substitute(track)) || is.null(intervals)) {
         stop("Usage: gtrack.array.extract(track, slice, intervals, file = NULL, intervals.set.out = NULL)", call. = FALSE)
     }
     .gcheckroot()
-
-    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
     slice <- .gslice(trackstr, slice)

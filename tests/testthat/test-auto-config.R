@@ -88,7 +88,7 @@ test_that("package initializes with correct auto-configuration", {
 
     # Check process limits are reasonable
     gmax_procs <- getOption("gmax.processes")
-    num_cores <- parallel::detectCores(logical = TRUE)
+    num_cores <- .process_cpu_count()
     expect_true(is.numeric(gmax_procs))
     expect_true(gmax_procs >= 1)
     expect_true(gmax_procs <= num_cores) # Should be <= total cores
@@ -111,7 +111,7 @@ test_that("gmax.processes is 70% of cores, capped at 32", {
     # by checking the current setting matches expected behavior.
     # The cap exists because past ~32 workers the per-worker fork + shared memory
     # + merge cost outweighs the extra parallelism; it only binds above 46 cores.
-    num_cores <- parallel::detectCores(logical = TRUE)
+    num_cores <- .process_cpu_count()
     expected_procs <- max(1L, min(32L, as.integer(num_cores * 0.7)))
 
     actual_procs <- getOption("gmax.processes")

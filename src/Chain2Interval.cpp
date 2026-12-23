@@ -1,3 +1,4 @@
+#include <cinttypes>
 #include <errno.h>
 #include <set>
 #include <string>
@@ -85,20 +86,20 @@ SEXP gchain2interv(SEXP _chainfile, SEXP _src_overlap_policy, SEXP _tgt_overlap_
 			if (fields.size() == NUM_FIELDS) {
 				if (chrom[TGT] >= 0) {
 					if (start[SRC] != end[SRC])
-						TGLError("Chain file %s, line %ld: new chain is defined before the previous one finished to map reference sequence", chainfname, lineno);
+						TGLError("Chain file %s, line %" PRId64 ": new chain is defined before the previous one finished to map reference sequence", chainfname, lineno);
 
 					if (start[TGT] != end[TGT])
-						TGLError("Chain file %s, line %ld: new chain is defined before the previous one finished to map query sequence", chainfname, lineno);
+						TGLError("Chain file %s, line %" PRId64 ": new chain is defined before the previous one finished to map query sequence", chainfname, lineno);
 				}
 
 				// CHAIN
 				if (strcmp(fields[CHAIN].c_str(), "chain"))
-					TGLError("Chain file %s, line %ld: invalid file format", chainfname, lineno);
+					TGLError("Chain file %s, line %" PRId64 ": invalid file format", chainfname, lineno);
 
 				// SCORE
 				chain_score = strtod(fields[SCORE].c_str(), &endptr);
 				if (*endptr)
-					TGLError("Chain file %s, line %ld: invalid chain score", chainfname, lineno);
+					TGLError("Chain file %s, line %" PRId64 ": invalid chain score", chainfname, lineno);
 
 				// Check min_score filter
 				skip_current_chain = (min_score >= 0 && chain_score < min_score);
@@ -116,11 +117,11 @@ SEXP gchain2interv(SEXP _chainfile, SEXP _src_overlap_policy, SEXP _tgt_overlap_
 				// CHROM_SIZE1
 				num = strtoll(fields[CHROM_SIZE1].c_str(), &endptr, 10);
 				if (*endptr || num <= 0)
-					TGLError("Chain file %s, line %ld: invalid format of reference chrom size", chainfname, lineno);
+					TGLError("Chain file %s, line %" PRId64 ": invalid format of reference chrom size", chainfname, lineno);
 				if (!chrom_sizes[chrom[SRC]])
 					chrom_sizes[chrom[SRC]] = num;
 				else if (chrom_sizes[chrom[SRC]] != num)
-					TGLError("Chain file %s, line %ld: reference chrom size (%ld) differs from previous value (%ld)",
+					TGLError("Chain file %s, line %" PRId64 ": reference chrom size (%" PRId64 ") differs from previous value (%" PRId64 ")",
 							chainfname, lineno, num, chrom_sizes[chrom[SRC]]);
 
 				// STRAND1
@@ -129,24 +130,24 @@ SEXP gchain2interv(SEXP _chainfile, SEXP _src_overlap_policy, SEXP _tgt_overlap_
 				else if (!strcmp(fields[STRAND1].c_str(), "-"))
 					strand[SRC] = 1;
 				else
-					TGLError("Chain file %s, line %ld: invalid format of reference strand", chainfname, lineno);
+					TGLError("Chain file %s, line %" PRId64 ": invalid format of reference strand", chainfname, lineno);
 
 				// START1
 				num = strtoll(fields[START1].c_str(), &endptr, 10);
 				if (*endptr || num < 0)
-					TGLError("Chain file %s, line %ld: invalid value of reference start coordinate", chainfname, lineno);
+					TGLError("Chain file %s, line %" PRId64 ": invalid value of reference start coordinate", chainfname, lineno);
 				if (num >= chrom_sizes[chrom[SRC]])
-					TGLError("Chain file %s, line %ld: reference start coordinate exceeds chromosome size", chainfname, lineno);
+					TGLError("Chain file %s, line %" PRId64 ": reference start coordinate exceeds chromosome size", chainfname, lineno);
 				start[SRC] = num;
 
 				// END1
 				num = strtoll(fields[END1].c_str(), &endptr, 10);
 				if (*endptr)
-					TGLError("Chain file %s, line %ld: invalid value of reference end coordinate", chainfname, lineno);
+					TGLError("Chain file %s, line %" PRId64 ": invalid value of reference end coordinate", chainfname, lineno);
 				if (num <= start[SRC])
-					TGLError("Chain file %s, line %ld: reference end coordinate is less or equal than the start coordinate", chainfname, lineno);
+					TGLError("Chain file %s, line %" PRId64 ": reference end coordinate is less or equal than the start coordinate", chainfname, lineno);
 				if (num > chrom_sizes[chrom[SRC]])
-					TGLError("Chain file %s, line %ld: reference end coordinate exceeds chromosome size", chainfname, lineno);
+					TGLError("Chain file %s, line %" PRId64 ": reference end coordinate exceeds chromosome size", chainfname, lineno);
 				end[SRC] = num;
 
 				// CHROM2
@@ -160,9 +161,9 @@ SEXP gchain2interv(SEXP _chainfile, SEXP _src_overlap_policy, SEXP _tgt_overlap_
 				// CHROM_SIZE2
 				num = strtoll(fields[CHROM_SIZE2].c_str(), &endptr, 10);
 				if (*endptr)
-					TGLError("Chain file %s, line %ld: invalid format of query chrom size", chainfname, lineno);
+					TGLError("Chain file %s, line %" PRId64 ": invalid format of query chrom size", chainfname, lineno);
 				if ((int64_t)iu.get_chromkey().get_chrom_size(chrom[TGT]) != num)
-					TGLError("Chain file %s, line %ld: query chrom size (%ld) differs from what have been defined in the database (%ld)",
+					TGLError("Chain file %s, line %" PRId64 ": query chrom size (%" PRId64 ") differs from what have been defined in the database (%" PRId64 ")",
 							chainfname, lineno, num, iu.get_chromkey().get_chrom_size(chrom[TGT]));
 
 				// STRAND2
@@ -171,33 +172,33 @@ SEXP gchain2interv(SEXP _chainfile, SEXP _src_overlap_policy, SEXP _tgt_overlap_
 				else if (!strcmp(fields[STRAND2].c_str(), "-"))
 					strand[TGT] = 1;
 				else
-					TGLError("Chain file %s, line %ld: invalid format of query strand", chainfname, lineno);
+					TGLError("Chain file %s, line %" PRId64 ": invalid format of query strand", chainfname, lineno);
 
 				// START2
 				num = strtoll(fields[START2].c_str(), &endptr, 10);
 				if (*endptr || num < 0)
-					TGLError("Chain file %s, line %ld: invalid value of query start coordinate", chainfname, lineno);
+					TGLError("Chain file %s, line %" PRId64 ": invalid value of query start coordinate", chainfname, lineno);
 				if (num >= (int64_t)iu.get_chromkey().get_chrom_size(chrom[TGT]))
-					TGLError("Chain file %s, line %ld: query start coordinate exceeds chromosome size", chainfname, lineno);
+					TGLError("Chain file %s, line %" PRId64 ": query start coordinate exceeds chromosome size", chainfname, lineno);
 				start[TGT] = num;
 
 				// END2
 				num = strtoll(fields[END2].c_str(), &endptr, 10);
 				if (*endptr)
-					TGLError("Chain file %s, line %ld: invalid value of reference end coordinate", chainfname, lineno);
+					TGLError("Chain file %s, line %" PRId64 ": invalid value of reference end coordinate", chainfname, lineno);
 				if (num <= start[TGT])
-					TGLError("Chain file %s, line %ld: reference end coordinate is less or equal than the start coordinate", chainfname, lineno);
+					TGLError("Chain file %s, line %" PRId64 ": reference end coordinate is less or equal than the start coordinate", chainfname, lineno);
 				if (num > (int64_t)iu.get_chromkey().get_chrom_size(chrom[TGT]))
-					TGLError("Chain file %s, line %ld: reference end coordinate exceeds chromosome size", chainfname, lineno);
+					TGLError("Chain file %s, line %" PRId64 ": reference end coordinate exceeds chromosome size", chainfname, lineno);
 				end[TGT] = num;
 
 				// ID (chain identifier)
 				current_chain_id = strtoll(fields[ID].c_str(), &endptr, 10);
 				if (*endptr)
-					TGLError("Chain file %s, line %ld: invalid chain ID", chainfname, lineno);
+					TGLError("Chain file %s, line %" PRId64 ": invalid chain ID", chainfname, lineno);
 			} else if (fields.size() == 3 || fields.size() == 1) {
 				if (chrom[SRC] < 0)
-					TGLError("Chain file %s, line %ld: invalid file format", chainfname, lineno);
+					TGLError("Chain file %s, line %" PRId64 ": invalid file format", chainfname, lineno);
 
 				// Skip chains that don't meet min_score or have invalid target chromosome
 				if (chrom[TGT] < 0 || skip_current_chain) {
@@ -218,11 +219,11 @@ SEXP gchain2interv(SEXP _chainfile, SEXP _src_overlap_policy, SEXP _tgt_overlap_
 
 				int64_t size = strtoll(fields[SIZE].c_str(), &endptr, 10);
 				if (*endptr || size <= 0)
-					TGLError("Chain file %s, line %ld: invalid size", chainfname, lineno);
+					TGLError("Chain file %s, line %" PRId64 ": invalid size", chainfname, lineno);
 				if (start[SRC] + size > end[SRC])
-					TGLError("Chain file %s, line %ld: block exceeds chain size of the reference genome", chainfname, lineno);
+					TGLError("Chain file %s, line %" PRId64 ": block exceeds chain size of the reference genome", chainfname, lineno);
 				if (start[TGT] + size > end[TGT])
-					TGLError("Chain file %s, line %ld: block exceeds chain size of the query genome", chainfname, lineno);
+					TGLError("Chain file %s, line %" PRId64 ": block exceeds chain size of the query genome", chainfname, lineno);
 
 				chain_intervs.push_back(ChainInterval(
 					chrom[TGT],
@@ -243,7 +244,7 @@ SEXP gchain2interv(SEXP _chainfile, SEXP _src_overlap_policy, SEXP _tgt_overlap_
 
 					// Allow dt=dq=0 which represents contiguous blocks with no gap in either genome.
 					if (dt < 0 || dq < 0)
-						TGLError("Chain file %s, line %ld: invalid block gaps", chainfname, lineno);
+						TGLError("Chain file %s, line %" PRId64 ": invalid block gaps", chainfname, lineno);
 
 					start[SRC] += size + dt;
 					start[TGT] += size + dq;
@@ -252,10 +253,10 @@ SEXP gchain2interv(SEXP _chainfile, SEXP _src_overlap_policy, SEXP _tgt_overlap_
 					start[TGT] += size;
 
 					if (start[SRC] != end[SRC])
-						TGLError("Chain file %s, line %ld: reference chain was not fully mapped", chainfname, lineno);
+						TGLError("Chain file %s, line %" PRId64 ": reference chain was not fully mapped", chainfname, lineno);
 
 					if (start[TGT] != end[TGT])
-						TGLError("Chain file %s, line %ld: query chain was not fully mapped", chainfname, lineno);
+						TGLError("Chain file %s, line %" PRId64 ": query chain was not fully mapped", chainfname, lineno);
 				}
 			} else if (fields.empty()) {
 #ifdef error  // R redefines "error" which interferes with BufferedFile::error function
@@ -267,7 +268,7 @@ SEXP gchain2interv(SEXP _chainfile, SEXP _src_overlap_policy, SEXP _tgt_overlap_
 #endif
 				break;
 			} else
-				TGLError("Chain file %s, line %ld: invalid file format", chainfname, lineno);
+				TGLError("Chain file %s, line %" PRId64 ": invalid file format", chainfname, lineno);
 		}
 
 		if (chain_intervs.empty())

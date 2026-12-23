@@ -8,6 +8,8 @@
 #include "GenomeTrack2D.h"
 #include "TrackIndex2D.h"
 
+bool GenomeTrack2D::s_whole_pair = false;
+
 void GenomeTrack2D::init_read(const char *filename, int chromid1, int chromid2)
 {
 	// An indexed track whose track.idx another session replaced since this process cached it would

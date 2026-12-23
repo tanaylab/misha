@@ -41,7 +41,8 @@ calculate_optimal_gmax_data_size <- function(sys_mem) {
     # Estimate max processes that will be used.
     #
     # Deliberately NOT getOption("gmax.processes"): this stays at the uncapped 70%
-    # of cores even though .onLoad now caps gmax.processes at 32. Reading the capped
+    # of all the node's cores even though .onLoad caps gmax.processes at 32 and counts only
+    # the cores this process may use. Reading the capped
     # value here would raise gmax.data.size on high-core hosts and change which calls
     # start sub-sampling, which is a separate decision. Keeping the old divisor leaves
     # gmax.data.size byte-for-byte what it was and makes the memory budget
@@ -77,6 +78,27 @@ calculate_optimal_gmax_data_size <- function(sys_mem) {
     # violate the memory budget and risk OOM.
 
     return(optimal_size)
+}
+
+# The CPUs this process may run on: those of its affinity mask (taskset, a batch job's share of the node),
+# at most the CPU limit of its cgroup (a container's --cpus). parallel::detectCores() counts all the CPUs of
+# the node. proc_dir and sys_root: the files the cgroup limit is read from, given by tests (see CpuCount.h).
+.process_cpu_count <- function(proc_dir = NULL, sys_root = "") {
+    .Call("gprocess_cpu_count", proc_dir, sys_root)
+}
+
+# The default of gmax.processes, from the cores this process may use:
+# - Use 70% of them for parallelism while leaving headroom for the system
+# - Cap at 32. Past that the fork + shared-memory + result-merge cost per worker
+#   outweighs the extra parallelism: on a 128-core host, 70% of cores (89 workers)
+#   measured slower than 32 on every workload tried, and up to 3x slower on
+#   medium-sized scans. Cold-NFS whole-genome scans, where multitasking helps most,
+#   saturate at ~32 workers too. The cap only binds above 46 cores, so smaller hosts
+#   keep the 70% rule unchanged. Raise the option by hand for workloads that scale
+#   further.
+# - Floor at 1 so that a single core does not give 0.
+.default_max_processes <- function() {
+    max(1L, min(32L, as.integer(.process_cpu_count() * 0.7)))
 }
 
 #' Format bytes as human-readable string

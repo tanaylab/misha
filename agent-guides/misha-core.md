@@ -154,6 +154,7 @@ Pick the verb by *what's returned*, not by alphabetical proximity.
 | `avg`  | Continuous signal where you want a per-bin mean. **Do not use for count tracks.** |
 | `max`  | Peak detection (PWM energies, percentile maxima). |
 | `min`  | Local-min insulation border calling, diagnostic windows. |
+| `size`, `exists` | Number of contacts (or rectangles) of a 2D track in the rectangle, and whether there is any; on 1D tracks, of values in the window. |
 | `lse`  | log-sum-exp - for summing motif energies (log-space). Composes correctly under nested aggregation. |
 | `global.percentile.max` | Genome-wide percentile of max-in-window. Comparable across tracks. |
 
@@ -252,7 +253,7 @@ peaks <- gintervals(chrom = peaks$chrom,
 peaks <- gintervals.canonic(peaks)
 ```
 
-**Clip to genome bounds.** `gintervals.force_range(intervs)` clamps `start >= 0` and `end <= chrom_len`. Use after any expansion that may push past chromosome ends. It shortens windows silently, so for fixed-width windows (model inputs, `gextract.matrix`) drop the rows whose width changed: `win <- gintervals.force_range(win); win <- win[win$end - win$start == width, ]`.
+**Clip to genome bounds.** `gintervals.force_range(intervs)` clamps `start >= 0` and `end <= chrom_len`. Use after any expansion that may push past chromosome ends. It shortens windows silently, so for fixed-width windows (model inputs, `gextract.matrix`) drop the rows whose width changed: `win <- gintervals.force_range(win); win <- win[win$end - win$start == width, ]`, or keep them unclipped with `gextract.matrix(..., pad = TRUE)` (bins outside the chromosome are NaN).
 
 **Symmetric expansion shortcut.** `gintervals.expand(intervs, 100)` adds N bp to each side and clamps with `gintervals.force_range` in one call. Use it in place of the explicit arithmetic when expansion is symmetric.
 
@@ -378,12 +379,12 @@ gvtrack.create("atac", "atac.es",       "sum", sshift = -250,  eshift = 250)
 
 per_peak <- gextract(c("k27", "atac"),
                      intervals = peaks, iterator = peaks,
-                     colnames  = c("k27_flank", "atac_summit")) |>
-            arrange(intervalID) |>
+                     colnames  = c("k27_flank", "atac_summit"),
+                     keep_order = TRUE) |>
             select(-intervalID)
 ```
 
-`arrange(intervalID) |> select(-intervalID)` recovers input row order and drops the helper column.
+`keep_order = TRUE` returns the rows in input row order (`arrange(intervalID)` does the same on the default result); `select(-intervalID)` drops the helper column. With a bin iterator the rows of each input interval stay together, in genome order.
 
 **Attach the input intervals' columns directly (no R join).** When you want the input `peaks` columns - coords, gene names, scores - on every output row, pass `intervals_join = "intervals"`:
 
@@ -396,7 +397,7 @@ per_peak <- gextract(c("k27", "atac"),
 # + every other column of `peaks` (e.g. gene_id, score, ...)
 ```
 
-`intervalID` is dropped; conflicting names from `peaks` get a `"1"` suffix (`chrom` -> `chrom1`). Output rows are in genomic-sort order, not original `peaks` order. The C++ side copies the input columns by `intervalID` index, replacing the older `misha.ext::gextract.left_join` R-side wrapper at ~2x the speed on wide-window workloads (e.g. TSS +/- 5kb at 50bp iterator) and dropping the misha.ext dependency. Use `intervals_join = "none"` to just drop `intervalID` without attaching anything. Only available when returning to memory; combining with `file=` or `intervals.set.out=` raises an error.
+`intervalID` is dropped; conflicting names from `peaks` get a `"1"` suffix (`chrom` -> `chrom1`). Output rows are in genomic-sort order, not original `peaks` order, unless you add `keep_order = TRUE`. The C++ side copies the input columns by `intervalID` index, replacing the older `misha.ext::gextract.left_join` R-side wrapper at ~2x the speed on wide-window workloads (e.g. TSS +/- 5kb at 50bp iterator) and dropping the misha.ext dependency. Use `intervals_join = "none"` to just drop `intervalID` without attaching anything. Only available when returning to memory; combining with `file=` or `intervals.set.out=` raises an error.
 
 **NA handling - crucial gotcha.** Sparse tracks return NA at unmeasured bins; many dense tracks also have NAs. Fill at extract time, inside the expression:
 
@@ -476,7 +477,7 @@ The intervals are carried in `attr(mat, "intervals")` - rownames are display-onl
 - Scalar-result functions (`mean(track)`, `min(a, b)`, `sum(track)`) inside an expression - misha falls back to evaluating them one bin at a time, which is slow, and `mean(track)` is just the bin's value. Use `pmin` / `pmax` / `ifelse` or a vtrack.
 - `iterator = peaks` when you want sub-region resolution. Use `iterator = 20`.
 - Forgetting that `iterator = 20` is chromosome-relative, not interval-relative.
-- Skipping `arrange(intervalID)` when downstream code assumes input row order.
+- Skipping `keep_order = TRUE` (or `arrange(intervalID)`) when downstream code assumes input row order.
 - `misha.ext::intervs_to_mat` / `mat_to_intervs` - deprecated. Use `gintervals.to_mat` / `gintervals.from_mat` (in misha >= 5.7.0). The legacy versions corrupt chrom names containing underscores and lose integer typing on round-trip.
 - `misha.ext::gextract.left_join(tracks, intervals, ...)` - deprecated. Use `gextract(tracks, intervals = ..., intervals_join = "intervals", ...)` (in misha >= 5.7.1). The built-in attaches the input columns at the C++ layer (~2x faster on wide-window workloads) and drops the misha.ext dependency.
 - Any other `misha.ext` helper - the package is retired. `get_promoters` -> `gintervals.promoters`, `gintervals.expand` / `gintervals.remove_overlaps` -> the misha functions of the same name, `gintervals.centers(x)` -> `gintervals.normalize(x, 1)`, `gintervals.neighbors1(...)` -> `gintervals.neighbors(..., na.if.notfound = TRUE)`, `grandom_genome` -> `gintervals.random`. misha.ext's own `gintervals.normalize` gives `size - 1` bp for odd sizes; misha's gives `size`.

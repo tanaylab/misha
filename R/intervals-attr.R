@@ -20,14 +20,10 @@
 #' Read binary .iattr file into a named character vector
 #' @noRd
 .gintervals.attr_read <- function(path) {
-    if (!file.exists(path)) {
-        return(character(0))
+    raw <- .Call("C_gread_file", path, PACKAGE = "misha")
+    if (is.character(raw)) {
+        stop(sprintf("Failed to read %s: %s", path, raw), call. = FALSE)
     }
-    size <- file.info(path)$size
-    if (is.na(size) || size == 0) {
-        return(character(0))
-    }
-    raw <- readBin(path, "raw", size)
     if (length(raw) == 0) {
         return(character(0))
     }
@@ -76,17 +72,8 @@
         return(invisible())
     }
 
-    .gwith_umask({
-        con <- file(path, "wb")
-        for (nm in names(attrs)) {
-            writeBin(charToRaw(nm), con)
-            writeBin(as.raw(0L), con)
-            writeBin(charToRaw(as.character(attrs[nm])), con)
-            writeBin(as.raw(0L), con)
-        }
-        .gclose_written(con, path)
-    })
-    invisible()
+    # name and value, each ended by a zero byte
+    .greplace_file(path, writeBin(as.vector(rbind(names(attrs), as.character(attrs))), raw(), useBytes = TRUE))
 }
 
 #' Check that an interval set belongs to the working database (not read-only)
@@ -368,31 +355,38 @@ gintervals.attr.import <- function(table = NULL, remove.others = FALSE) {
     # Coerce all columns to character
     table[, 1:ncol(table)] <- sapply(table[, 1:ncol(table)], as.character)
 
+    # every row is checked before any is written
     for (iset in isets) {
         .gintervals.attr_check_writable(iset)
+    }
 
+    for (iset in isets) {
         path <- .gintervals.attr_path(iset)
-        existing <- .gintervals.attr_read(path)
+        .gdb.with_attributes_lock(path, {
+            existing <- .gintervals.attr_read(path)
 
-        if (remove.others) {
-            # Start fresh - only keep what's in the table
-            new_attrs <- character(0)
-        } else {
-            new_attrs <- existing
-        }
-
-        # Apply updates from table
-        for (a in attrs) {
-            val <- table[iset, a]
-            if (is.na(val) || val == "") {
-                # Remove attribute
-                new_attrs <- new_attrs[names(new_attrs) != a]
+            if (remove.others) {
+                # Start fresh - only keep what's in the table
+                new_attrs <- character(0)
             } else {
-                new_attrs[a] <- val
+                new_attrs <- existing
             }
-        }
 
-        .gintervals.attr_write(path, new_attrs)
+            # Apply updates from table
+            for (a in attrs) {
+                val <- table[iset, a]
+                if (is.na(val) || val == "") {
+                    # Remove attribute
+                    new_attrs <- new_attrs[names(new_attrs) != a]
+                } else {
+                    new_attrs[a] <- val
+                }
+            }
+
+            if (!identical(new_attrs, existing)) {
+                .gintervals.attr_write(path, new_attrs)
+            }
+        })
     }
 
     retv <- 0 # suppress return value

@@ -22,6 +22,7 @@
 #include "GenomeTrack.h"
 #include "TrackIndex.h"
 #include "TrackIndex2D.h"
+#include "ReplaceFile.h"
 #include "TGLException.h"
 
 const char *GenomeTrack::TYPE_NAMES[GenomeTrack::NUM_TYPES] = { "dense", "sparse", "array", "rectangles", "points", "computed", "obsolete rectangles", "obsolete rectangles", "obsolete computed", "obsolete computed", "obsolete computed" };
@@ -566,26 +567,25 @@ void GenomeTrack::write_type(const char *filename, const char *mode)
 
 void GenomeTrack::load_attrs(const char *, const char *filename, TrackAttrs &attrs)
 {
-	BufferedFile bfile;
-	int c;
+	string data;
 	int idx = 0;
 	string name;
 	string val;
 
 	attrs.clear();
 
-	if (bfile.open(filename, "rb")) {
-		if (errno == ENOENT)   // no file = no attributes
-			return; 
-		TGLError<GenomeTrack>(FILE_ERROR, "Failed to read attributes file %s: %s", filename, strerror(errno));
-	}
+	int err = read_file(filename, data);
+	if (err == ENOENT)   // no file = no attributes
+		return;
+	if (err)
+		TGLError<GenomeTrack>(FILE_ERROR, "Failed to read attributes file %s: %s", filename, strerror(err));
 
-	while ((c = bfile.getc()) >= 0) {
-		if (c) {
+	for (string::const_iterator c = data.begin(); c != data.end(); ++c) {
+		if (*c) {
 			if (idx) 
-				val.push_back((char)c);
+				val.push_back(*c);
 			else
-				name.push_back((char)c);
+				name.push_back(*c);
 		} else {
 			if (idx) {
 				if (name.empty() || val.empty())
@@ -601,9 +601,6 @@ void GenomeTrack::load_attrs(const char *, const char *filename, TrackAttrs &att
 			idx = 1 - idx;
 		}
 	}
-
-	if (bfile.error()) 
-		TGLError<GenomeTrack>(FILE_ERROR, "Failed to read attributes file %s: %s", filename, strerror(errno));
 
 	if (idx) 
 		TGLError<GenomeTrack>(BAD_FORMAT, "Invalid format of attributes file %s", filename); 
@@ -631,18 +628,16 @@ void GenomeTrack::save_attrs(const char *track, const char *filename, const Trac
 			TGLError<GenomeTrack>(BAD_ATTRS, "Track %s: attribute name is an empty string", track); 
 	}
 
-	BufferedFile bfile;
-
-	if (bfile.open(filename, "wb"))
-		TGLError<GenomeTrack>(FILE_ERROR, "Failed to write attributes file %s: %s", filename, strerror(errno));
+	string data;
 
 	for (TrackAttrs::const_iterator iattr = attrs.begin(); iattr != attrs.end(); ++iattr) {
 		if (!iattr->second.empty())  {
-			bfile.write(iattr->first.c_str(), iattr->first.length() + 1);
-			bfile.write(iattr->second.c_str(), iattr->second.length() + 1);
+			data.append(iattr->first.c_str(), iattr->first.length() + 1);
+			data.append(iattr->second.c_str(), iattr->second.length() + 1);
 		}
 	}
 
-	if (bfile.error())
-		TGLError<GenomeTrack>(FILE_ERROR, "Failed to write attributes file %s: %s", filename, strerror(errno));
+	int err = replace_file(filename, data.data(), data.size());
+	if (err)
+		TGLError<GenomeTrack>(FILE_ERROR, "Failed to write attributes file %s: %s", filename, strerror(err));
 }

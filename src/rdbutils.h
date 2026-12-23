@@ -140,9 +140,9 @@ bool is_time_elapsed(int64_t delay_msec, const struct timespec &start_time);
 // on the current contents of TGLException::s_error_handler - a mutable global with a
 // public setter. Static analysers read it too: rchk otherwise walks the impossible
 // fall-through past "runprotect(n); verror(...)" and reports the imbalance it invents.
-[[noreturn]] void rerror(const char *fmt, ...);
+[[noreturn, gnu::format(printf, 1, 2)]] void rerror(const char *fmt, ...);
 
-[[noreturn]] void verror(const char *fmt, ...);
+[[noreturn, gnu::format(printf, 1, 2)]] void verror(const char *fmt, ...);
 
 // Returns true the first time it is called with a given key within one top-level
 // .Call, and always false inside a multitasking child process. Use it to run a
@@ -223,6 +223,10 @@ inline bool is_R_var_char(char c) { return isalnum(c) || c == '_' || c == '.'; }
 
 // accepts track name, returns the path
 string track2path(SEXP envir, const string &trackname);
+
+// Ends an error message that names tracks (exprs: their names, or track expressions) with the advice to call
+// gdb.reload() if some of them are on disk but not listed by the session (.with_unlisted_hint in R)
+string with_unlisted_hint(const string &msg, const vector<string> &exprs);
 
 // accepts track name, returns the path
 string track2attrs_path(SEXP envir, const string &trackname);
@@ -679,7 +683,7 @@ public:
 
 	// allows to safely write to stdout even from a child process
 	// (before doing so please make sure launch_process() does not close stdout)
-	static void vdebug_print(const char *fmt, ...);
+	[[gnu::format(printf, 1, 2)]] static void vdebug_print(const char *fmt, ...);
 
 private:
 	struct LiveStat {
