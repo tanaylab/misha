@@ -104,6 +104,16 @@ void read_genes_file(const char *genes_fname, GIntervals &tss, GIntervals &exons
 		if (*endptr)
 			verror("Genes file %s, line %d: invalid txEnd value", genes_file.file_name().c_str(), lineno);
 
+		// CDSSTART
+		int64_t cdsstart = strtoll(fields[CDSSTART].c_str(), &endptr, 10);
+		if (fields[CDSSTART].empty() || *endptr)
+			verror("Genes file %s, line %d: invalid cdsStart value", genes_file.file_name().c_str(), lineno);
+
+		// CDSEND
+		int64_t cdsend = strtoll(fields[CDSEND].c_str(), &endptr, 10);
+		if (fields[CDSEND].empty() || *endptr)
+			verror("Genes file %s, line %d: invalid cdsEnd value", genes_file.file_name().c_str(), lineno);
+
 		// EXONCOUNT
 		int exoncount = strtol(fields[EXONCOUNT].c_str(), &endptr, 10);
 		if (*endptr || exoncount < 0)
@@ -156,30 +166,23 @@ void read_genes_file(const char *genes_fname, GIntervals &tss, GIntervals &exons
 			exons.push_back(interv);
 		}
 
-		// add 3utr
-		if (txend >= 0 && exoncount > 0) {
-			if (strand == 1) {
-				interv.start = exon_ends[exoncount - 1] - 1;
-				interv.end = txend;
-			} else {
-				interv.start = txstart;
-				interv.end = exon_starts[0] + 1;
-			}
-			interv.verify(chromkey);
-			utr3.push_back(interv);
-		}
+		// add utrs: the parts of the exons outside the coding region (none for a non-coding
+		// transcript, where cdsStart == cdsEnd)
+		if (cdsstart < cdsend) {
+			GIntervals &before_cds = strand == 1 ? utr5 : utr3;
+			GIntervals &after_cds = strand == 1 ? utr3 : utr5;
 
-		// add 5utr
-		if (txstart >= 0 && exoncount > 0) {
-			if (strand == 1) {
-				interv.start = txstart;
-				interv.end = exon_starts[0] + 1;
-			} else {
-				interv.start = exon_ends[exoncount - 1] - 1;
-				interv.end = txend;
+			for (int i = 0; i < exoncount; ++i) {
+				interv.start = exon_starts[i];
+				interv.end = min(exon_ends[i], cdsstart);
+				if (interv.start < interv.end)
+					before_cds.push_back(interv);
+
+				interv.start = max(exon_starts[i], cdsend);
+				interv.end = exon_ends[i];
+				if (interv.start < interv.end)
+					after_cds.push_back(interv);
 			}
-			interv.verify(chromkey);
-			utr5.push_back(interv);
 		}
 	}
 }
@@ -231,6 +234,8 @@ SEXP gintervals_import_genes(SEXP _genes_fname, SEXP _annots_fname, SEXP _annots
 
 		for (int iintervs_set = 0; iintervs_set < NUM_INTERVS_SETS; ++iintervs_set) {
 			GIntervals &intervs = *intervs_sets[iintervs_set];
+
+            SET_STRING_ELT(answer_col_names, iintervs_set, Rf_mkChar(intervs_sets_names[iintervs_set]));
 
             if (intervs.empty()) {
                 SET_VECTOR_ELT(answer, iintervs_set, R_NilValue);
@@ -344,8 +349,6 @@ SEXP gintervals_import_genes(SEXP _genes_fname, SEXP _annots_fname, SEXP _annots
 
             for (int i = 0; i < num_annots; ++i)
                 SET_STRING_ELT(col_names, i + GInterval::NUM_COLS + 1, STRING_ELT(_annots_names, i));
-
-            SET_STRING_ELT(answer_col_names, iintervs_set, Rf_mkChar(intervs_sets_names[iintervs_set]));
 
             SET_VECTOR_ELT(rintervs, GInterval::CHROM, chroms_idx);
             SET_VECTOR_ELT(rintervs, GInterval::START, starts);

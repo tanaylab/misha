@@ -20,7 +20,8 @@ annotations are imported}
 }
 \value{
 A list of four intervals sets named 'tss', 'exons', 'utr3' and
-'utr5'. 'strand' column and annotations are attached to the intevals.
+'utr5'. 'strand' column and annotations are attached to the intevals. A set
+without intervals is 'NULL'.
 }
 \description{
 Imports genes and annotations from files.
@@ -30,6 +31,12 @@ This function reads a definition of genes from 'genes.file' and returns four
 sets of intervals: TSS, exons, 3utr and 5utr. In addition to the regular
 intervals columns 'strand' column is added. It contains '1' values for '+'
 strands and '-1' values for '-' strands.
+
+The UTRs are the parts of the exons outside the coding region ('cdsStart' to
+'cdsEnd'), so a UTR that an intron interrupts gives one interval per exon. On
+the '+' strand the part before 'cdsStart' is the 5' UTR and the part after
+'cdsEnd' is the 3' UTR, on the '-' strand the reverse. A non-coding transcript
+('cdsStart' equal to 'cdsEnd') has no UTR.
 
 If annotation file 'annots.file' is given then annotations are attached too
 to the intervals. The names of the annotations as they would appear in the
