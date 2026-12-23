@@ -2,6 +2,7 @@
 #define TRACKEXPRESSION2DITERATOR_H_
 
 #include <cstdint>
+#include "CpuCount.h"
 #include "StatQuadTree.h"
 #include "TrackExpressionIterator.h"
 
@@ -26,6 +27,9 @@ protected:
 	typedef StatQuadTree<GInterval2DVal<float>, uint64_t> IntervalsQuadTree;
 
 	DiagonalBand m_band;
+
+	// The option that bounds the scope intervals held, for the error: see IntervUtils::max_scope_tree_size()
+	static const char *scope_limit_option() { return process_memory_limit() ? "gmax.data.size or gmax.mem.usage" : "gmax.data.size"; }
 
 	void begin(GIntervalsFetcher2D &scope, const DiagonalBand &band);
 };

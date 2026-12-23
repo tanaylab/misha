@@ -122,6 +122,7 @@ SEXP gseqread(SEXP _intervals, SEXP _envir)
 		RdbInitializer rdb_init;
 
 		IntervUtils iu(_envir);
+		iu.set_record_func("gseq.extract");
 		GIntervalsFetcher1D *intervals = NULL;
 		iu.convert_rintervs(_intervals, &intervals, NULL);
 		unique_ptr<GIntervalsFetcher1D> intervals_guard(intervals);
@@ -130,6 +131,11 @@ SEXP gseqread(SEXP _intervals, SEXP _envir)
 		uint64_t num_intervs = intervals->size();
 		if (!num_intervs)
 			return R_NilValue;
+
+		// The strings of the sequences: the object of each, its place in the vector and the terminating zero,
+		// rounded up as R allocates them. Measured: 95 bytes a sequence of 20 bases.
+		auto seqs_bytes = [num_intervs](uint64_t num_bases) { return num_bases + num_intervs * 80; };
+		uint64_t max_total_seqlen = 0;
 
 		SEXP answer;
 		rprotect(answer = RSaneAllocVector(STRSXP, num_intervs));
@@ -153,11 +159,17 @@ SEXP gseqread(SEXP _intervals, SEXP _envir)
 		// longer than its interval. (Read up to the limit first, the call took seconds to fail and
 		// named the size read so far.)
 		if (plain_intervals) {
-			uint64_t max_seqlen = 0;
-			for (GIntervals::const_iterator iinterv = plain_intervals->begin(); iinterv != plain_intervals->end(); ++iinterv)
+			uint64_t max_seqlen = 0, max_interv_len = 0;
+			for (GIntervals::const_iterator iinterv = plain_intervals->begin(); iinterv != plain_intervals->end(); ++iinterv) {
 				max_seqlen += (uint64_t)iinterv->range();
+				max_interv_len = max(max_interv_len, (uint64_t)iinterv->range());
+			}
 			iu.verify_max_data_size(max_seqlen, "Result sequence");
-		}
+			max_total_seqlen = max_seqlen;
+			iu.verify_memory_now("gseq.extract", num_intervs, (seqs_bytes(max_seqlen) + max_interv_len) / num_intervs, "sequences");
+		} else
+			// a base in the sequence read and in its string
+			iu.set_record_bytes("gseq.extract", 2, "bases", 1);
 
 		// A kid must not fork again: the nested distribute_task would find the outer job's shared
 		// memory already mapped and reuse its record size and offsets.
@@ -204,7 +216,12 @@ SEXP gseqread(SEXP _intervals, SEXP _envir)
 
 			double probe_min_usec = get_probe_min_usec();
 
-			if (usec_per_interv >= probe_min_usec) {
+			// In several processes the sequences are also in the kids' memory, whose vectors double as they grow,
+			// and in the shared memory: where there is no place for those, one process reads them.
+			const bool fits_shared = !iu.memory_budget() ||
+				2 * (max_total_seqlen + num_intervs * SEQ_REC_HEADER) + seqs_bytes(max_total_seqlen) <= iu.memory_budget();
+
+			if (usec_per_interv >= probe_min_usec && fits_shared) {
 				// A zero threshold means "always distribute"; otherwise scale the number of kids to
 				// the measured cost so each one gets meaningfully more work than forking it costs.
 				double kids_by_cost = usec_per_interv * num_intervs / SEQ_MIN_USEC4PROCESS;

@@ -125,7 +125,16 @@ gpileup <- function(tracks, anchors, binsize = 5000, radius = 150000,
     }
     by_chrom <- split(seq_along(chroms), chroms)
     n_workers <- min(length(by_chrom), as.integer(.ggetOption("gmax.processes")))
-    if (.Platform$OS.type != "unix" || !isTRUE(.ggetOption("gmultitasking")) || is.na(n_workers) || n_workers < 2) {
+    parallel <- .Platform$OS.type == "unix" && isTRUE(.ggetOption("gmultitasking")) && !is.na(n_workers) && n_workers >= 2
+    if (.process_memory_limit() > 0) {
+        # In several processes each hands over its part, serialized, and the parts are then put together. What
+        # fits in one process only is computed in one.
+        num_cells <- as.numeric(nrow(cells)) * length(groups) * (if (reduce == "sum") 1 else length(chroms))
+        copies <- if (reduce == "sum") length(by_chrom) + 2 else 3
+        parallel <- parallel && num_cells <= .gmax_rows(8 * copies)
+        .gverify_memory("gpileup", num_cells, 8, "cells")
+    }
+    if (!parallel) {
         res <- pile(seq_along(chroms))
     } else {
         res <- .gpileup_parallel(pile, by_chrom, n_workers, length(chroms), reduce == "sum")

@@ -983,7 +983,8 @@ static int64_t contacts_num_subtrees(const IntervUtils &iu, const PairFiles &pai
 {
 	int64_t num_contacts = pair_files.size / CONTACT_RECORD_SIZE;
 
-	return pair_num_subtrees(iu, pair_files.chromid1 == pair_files.chromid2 ? 2 * num_contacts : num_contacts);
+	return pair_num_subtrees(iu, pair_files.chromid1 == pair_files.chromid2 ? 2 * num_contacts : num_contacts,
+						   pair_files.chromid1 == pair_files.chromid2 ? CONTACT_MEM / 2 : CONTACT_MEM);
 }
 
 // STAGE 2 for a chromosome pair whose quad trees have several subtrees: splits its contacts into one file per

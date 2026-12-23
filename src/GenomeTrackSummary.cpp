@@ -307,6 +307,7 @@ SEXP gintervals_summary(SEXP _expr, SEXP _intervals, SEXP _iterator_policy, SEXP
 			verror("intervals.set.out argument is not a string");
 
 		IntervUtils iu(_envir);
+		iu.set_record_func("gintervals.summary");
 		TrackExprScanner scanner(iu);
 		GIntervalsFetcher1D *intervals1d = NULL;
 		GIntervalsFetcher2D *intervals2d = NULL;
@@ -324,6 +325,11 @@ SEXP gintervals_summary(SEXP _expr, SEXP _intervals, SEXP _iterator_policy, SEXP
 
 		if (!num_intervals) 
 			return R_NilValue;
+
+		// the summary of an interval, its columns and the data frame, whose chromosomes are made again.
+		// Measured in 1D: 142 bytes.
+		iu.set_record_bytes("gintervals.summary", sizeof(IntervalSummary) + NUM_COLS * sizeof(double) + (scanner.get_iterator()->is_1d() ?
+							IntervalConverter::INTERV1D_ROW_BYTES + 2 * sizeof(int) : IntervalConverter::INTERV2D_ROW_BYTES + 4 * sizeof(int)), "intervals");
 
 		bool do_small_intervset_out = !Rf_isNull(_intervals_set_out) && !iu.needs_bigset(num_intervals);
 		bool do_big_intervset_out = !Rf_isNull(_intervals_set_out) && !do_small_intervset_out;
@@ -501,6 +507,7 @@ SEXP gbins_summary(SEXP _track_exprs, SEXP _breaks, SEXP _include_lowest, SEXP _
 		TrackExprScanner scanner(iu);
 		unsigned totalbins = bins_manager.get_total_bins();
 		iu.verify_max_data_size(totalbins, "Result");
+		iu.verify_memory_now("gbins.summary", totalbins, sizeof(IntervalSummary) + NUM_COLS * sizeof(double), "bins");
 		vector<IntervalSummary> summaries(totalbins);
 		vector<double> vals(bins_manager.get_num_bin_finders());
 		GIntervalsFetcher1D *intervals1d = NULL;

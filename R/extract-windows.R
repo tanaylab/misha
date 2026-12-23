@@ -366,6 +366,7 @@ gextract.windows <- function(intervals = NULL,
     keep <- which(is.na(reason))
     if (!is.null(tracks)) {
         num_bins <- signal_len / binsize
+        .gverify_memory("gextract.windows", length(keep), 16 * length(tracks) * num_bins, "windows")
         y <- array(NA_real_, dim = c(length(keep), length(tracks), num_bins))
         if (length(keep)) {
             sig_iv <- data.frame(chrom = chroms[keep], start = sig_start[keep], end = sig_start[keep] + signal_len)

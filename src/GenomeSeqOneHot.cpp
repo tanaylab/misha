@@ -152,6 +152,7 @@ SEXP C_gseq_onehot(SEXP _chroms, SEXP _starts, SEXP _width, SEXP _revcomp, SEXP 
 			check_mask_spans(_mrows, _mfrom, _mto, num, width);
 
 		iu.verify_max_data_size((uint64_t)num * width, "Result one-hot array");
+		iu.verify_memory_now("gseq.onehot", (uint64_t)num * width, 4 * (type == RAWSXP ? 1 : type == INTSXP ? sizeof(int) : sizeof(double)), "bases");
 
 		SEXP answer = alloc_onehot(type, num, width);
 		seqonehot::Strides s = { 1, num, 4 * num };

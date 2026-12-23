@@ -39,6 +39,7 @@
 * **Behavior fix:** `gsynth.sample()` draws the bases without a k-mer context (the first `k` of an interval, those after an N) from the model's base composition instead of uniformly.
 * **Behavior fix:** the default `gmax.processes`, and the processes and threads of a call, count the CPUs the R session may use (its affinity mask and cgroup limit) instead of all the CPUs of the node.
 * **Behavior fix:** in a session with a memory limit (a batch job, a container) the default `gmax.data.size` and `gmax.mem.usage` and the memory for the results of child processes follow the limit, not the RAM of the node.
+* **Behavior fix:** in such a session a call that needs more memory than the limit leaves fails with an error, or samples in `gquantiles()`, instead of the session being killed.
 * **Behavior fix:** a session that may use fewer CPUs than the node has (a batch job, a container) defaults to `gmax.processes` of all of them, at most 32, not 70%. With more than 70% of the node's CPUs, the default `gmax.data.size` is divided by that count and is smaller.
 * Scripts written for misha before 4.2.0 that pass `ALLGENOME`, `ALLGENOME[[1]]` or `ALLGENOME[[2]]` as the intervals of a function run again, with a deprecation warning; many functions failed with "object 'ALLGENOME' not found".
 * **Behavior fix:** `gwilcox()` returns chromosome coordinates also for a scope that does not start at 0, its intervals end within the scope, and those of different scope intervals are not merged.

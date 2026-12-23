@@ -535,6 +535,24 @@ void *get_kid_res(int kid_index);
 // returns result size of the child process in the number of data
 uint64_t get_kid_res_size(int kid_index);
 
+// The records that all the kids together reported with update_res_data_size()
+uint64_t get_kids_num_records();
+
+// In a kid: the bytes it holds beside its records (ConfigurationManager::set_record_bytes()), and
+// those of all the kids together
+void update_kid_held(uint64_t bytes);
+uint64_t get_kids_held();
+
+// The kids that prepare4multitasking() planned
+unsigned get_num_planned_kids();
+
+// The IntervUtils whose set_record_bytes() the kids' records are checked by
+void set_kids_iu(const IntervUtils *iu);
+
+// Frees the pages of the shared memory that lie whole within [from, to), once the parent has copied
+// what they hold. A failure only keeps them until the call ends.
+void free_kid_res(const void *from, const void *to);
+
 // returns the capacity of the child process's result if it was allocated by allocate_res_columns(), else 0
 uint64_t get_kid_res_capacity(int kid_index);
 
@@ -712,6 +730,7 @@ private:
 		uint64_t        kid_res_offset[MAX_KIDS];        // offset for kid's result
 		uint64_t        kid_res_num_records[MAX_KIDS];   // size of kid's result in number of data
 		uint64_t        kid_res_capacity[MAX_KIDS];      // see allocate_res_columns(), else 0
+		uint64_t        kid_held[MAX_KIDS];              // see update_kid_held()
 		char          res;
 	};
 
@@ -750,6 +769,7 @@ private:
 
 	static int                  s_kid_index;
 	static unsigned             s_num_planned_kids;
+	static const rdb::IntervUtils *s_kids_iu;      // of the distribute_task() that forked the kids
 	static vector<LiveStat>     s_running_pids;
 	static Shm                 *s_shm;
 
@@ -786,6 +806,9 @@ private:
 	static void   *allocate_res_columns(uint64_t capacity);
 	static void   *get_kid_res(int kid_index);
 	static uint64_t  get_kid_res_size(int kid_index);
+	static uint64_t  get_kids_num_records();
+	static void      update_kid_held(uint64_t bytes);
+	static uint64_t  get_kids_held();
 	static uint64_t  get_kid_res_capacity(int kid_index);
 
 	// report_alloc function keeps track of how much memory the child process has consumed so far.
@@ -870,6 +893,11 @@ private:
 	friend void *rdb::allocate_res_columns(uint64_t capacity);
 	friend void *rdb::get_kid_res(int kid_index);
 	friend uint64_t rdb::get_kid_res_size(int kid_index);
+	friend uint64_t rdb::get_kids_num_records();
+	friend void rdb::update_kid_held(uint64_t bytes);
+	friend uint64_t rdb::get_kids_held();
+	friend void rdb::set_kids_iu(const rdb::IntervUtils *iu);
+	friend unsigned rdb::get_num_planned_kids();
 	friend uint64_t rdb::get_kid_res_capacity(int kid_index);
 	friend void rdb::report_alloc(int64_t bytes);
 
@@ -982,6 +1010,9 @@ inline void *rdb::allocate_res_columns(uint64_t capacity) { return RdbInitialize
 inline void *rdb::get_kid_res(int kid_index) { return RdbInitializer::get_kid_res(kid_index); }
 
 inline uint64_t rdb::get_kid_res_size(int kid_index) { return RdbInitializer::get_kid_res_size(kid_index); }
+inline uint64_t rdb::get_kids_num_records() { return RdbInitializer::get_kids_num_records(); }
+inline void rdb::update_kid_held(uint64_t bytes) { RdbInitializer::update_kid_held(bytes); }
+inline uint64_t rdb::get_kids_held() { return RdbInitializer::get_kids_held(); }
 
 inline uint64_t rdb::get_kid_res_capacity(int kid_index) { return RdbInitializer::get_kid_res_capacity(kid_index); }
 

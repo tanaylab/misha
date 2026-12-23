@@ -152,6 +152,8 @@ gintervals.annotate <- function(intervals,
     # with the default dist_column)
     dist_columns <- if (!is.null(dist_column) && is2d) paste0(dist_column, c("1", "2")) else dist_column
 
+    .gverify_memory("gintervals.annotate", nrow(intervals), 300)
+
     # Original row order: used to group ties and, with keep_order, to restore the order
     intervals$.orig_order <- seq_len(nrow(intervals))
 
@@ -223,6 +225,9 @@ gintervals.annotate <- function(intervals,
         result$.orig_order <- NULL
         return(.gintervals.save_set_or_return(result, intervals.set.out))
     }
+
+    # (its rows are up to maxneighbors for each of the intervals; they are put in order twice)
+    .gverify_memory("gintervals.annotate", nrow(neighbors_result), 2 * (8 * ncol(neighbors_result) + 20), "rows")
 
     # The neighbors result is the query columns, then the annotation columns, then
     # the distance (dist1 and dist2 for 2D). Split it by position: shared column names get

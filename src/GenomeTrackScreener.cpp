@@ -102,6 +102,15 @@ static uint64_t inflate_estimated_records(IntervUtils &iu, uint64_t estimated, d
 #include <Rinternals.h>
 #include <R_ext/Parse.h>
 
+// An interval at the peak of the call: the vector of the intervals while it grows (it and its copy), or
+// with the shared memory. The data frame takes less. Measured: 57 to 61 bytes in 1D, in one process and
+// in several.
+static void set_screen_record_bytes(IntervUtils &iu, bool is_1d)
+{
+	const uint64_t interval_bytes = is_1d ? sizeof(GInterval) : sizeof(GInterval2D);
+	iu.set_record_bytes("gscreen", 2 * interval_bytes, "intervals", interval_bytes);
+}
+
 void gscreen_add_interval2res(const GInterval &interval, GIntervals &res_intervals, const string &intervset_out,
 							  vector<GIntervalsBigSet1D::ChromStat> &chromstats1d, IntervUtils &iu)
 {
@@ -178,6 +187,7 @@ SEXP C_gscreen(SEXP _expr, SEXP _intervals, SEXP _iterator_policy, SEXP _band, S
 		string intervset_out = Rf_isNull(_intervals_set_out) ? "" : CHAR(STRING_ELT(_intervals_set_out, 0));
 
 		IntervUtils iu(_envir);
+		iu.set_record_func("gscreen");
 		GIntervalsFetcher1D *intervals1d = NULL;
 		GIntervalsFetcher2D *intervals2d = NULL;
 		iu.convert_rintervs(_intervals, &intervals1d, &intervals2d);
@@ -191,6 +201,7 @@ SEXP C_gscreen(SEXP _expr, SEXP _intervals, SEXP _iterator_policy, SEXP _band, S
 		TrackExprScanner scanner(iu);
 
 		scanner.begin(_expr, intervals1d, intervals2d, _iterator_policy, _band);
+		set_screen_record_bytes(iu, scanner.get_iterator()->is_1d());
 
 		if (scanner.get_iterator()->is_1d()) {
 			GIntervals res_intervals;
@@ -265,6 +276,7 @@ SEXP gscreen_multitask(SEXP _expr, SEXP _intervals, SEXP _iterator_policy, SEXP 
 
 		string intervset_out = Rf_isNull(_intervals_set_out) ? "" : CHAR(STRING_ELT(_intervals_set_out, 0));
 		IntervUtils iu(_envir);
+		iu.set_record_func("gscreen");
 		GIntervalsFetcher1D *intervals1d = NULL;
 		GIntervalsFetcher2D *intervals2d = NULL;
 		iu.convert_rintervs(_intervals, &intervals1d, &intervals2d);
@@ -291,6 +303,7 @@ SEXP gscreen_multitask(SEXP _expr, SEXP _intervals, SEXP _iterator_policy, SEXP 
 		GIntervals res_intervals1d;
 		GIntervals2D res_intervals2d;
 		bool is_1d_iterator = iu.is_1d_iterator(_expr, intervals1d, intervals2d, _iterator_policy);
+		set_screen_record_bytes(iu, is_1d_iterator);
 		vector<GIntervalsBigSet1D::ChromStat> chromstats1d;
 		GIntervalsMeta2D::ChromStats2D chromstats2d;
 		// Estimate number of records to cap shared-memory allocation size
@@ -415,6 +428,14 @@ SEXP gscreen_multitask(SEXP _expr, SEXP _intervals, SEXP _iterator_policy, SEXP 
 				GIntervals out_intervals1d;
 				GIntervals2D out_intervals2d;
 
+				uint64_t total_intervals = 0;
+				for (int i = 0; i < get_num_kids(); ++i)
+					total_intervals += get_kid_res_size(i);
+				if (is_1d_iterator)
+					out_intervals1d.reserve(total_intervals);
+				else
+					out_intervals2d.reserve(total_intervals);
+
 				// collect results from kids
 				for (int i = 0; i < get_num_kids(); ++i) {
 					void *ptr = get_kid_res(i);
@@ -425,10 +446,10 @@ SEXP gscreen_multitask(SEXP _expr, SEXP _intervals, SEXP _iterator_policy, SEXP 
 
 					if (is_1d_iterator) {
 						out_intervals1d.insert(out_intervals1d.end(), (GInterval *)ptr, (GInterval *)ptr + num_intervals);
-						ptr = (GInterval *)ptr + num_intervals;
+						free_kid_res(ptr, (GInterval *)ptr + num_intervals);
 					} else {
 						out_intervals2d.insert(out_intervals2d.end(), (GInterval2D *)ptr, (GInterval2D *)ptr + num_intervals);
-						ptr = (GInterval2D *)ptr + num_intervals;
+						free_kid_res(ptr, (GInterval2D *)ptr + num_intervals);
 					}
 				}
 
