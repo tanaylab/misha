@@ -32,7 +32,8 @@ function to alter the value of the options.
 |  |  | NA or a negative value is an error. When gmax.data.size sets no |
 |  |  | limit, it also bounds the shared memory for the results of |
 |  |  | child processes (half the RAM at most) and gquantiles' samples. |
-| gmax.processes | AUTO | Auto-configured to min(32, 70% of CPU cores). |
+| gmax.processes | AUTO | Auto-configured to min(32, 70% of the CPU cores that |
+|  |  | the R session may use: its affinity mask and cgroup limit). |
 |  |  | Maximal number of processes for multitasking. Each is a fork of |
 |  |  | the R session; from a session holding 20 GB in 4 KB pages |
 |  |  | a fork took 0.7 s (see the user manual). |

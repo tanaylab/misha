@@ -87,13 +87,13 @@ gdataset.load(shared_annotations)
 
 # List all sources (working db + loaded datasets)
 gdataset.ls()
-#> [1] "/tmp/RtmpnWb8qO/trackdb/test"       "/tmp/RtmpnWb8qO/shared_annotations"
+#> [1] "/tmp/RtmpnS5bQH/trackdb/test"       "/tmp/RtmpnS5bQH/shared_annotations"
 
 # Get detailed information
 gdataset.ls(dataframe = TRUE)
 #>                                 path tracks_total tracks_visible
-#> 1       /tmp/RtmpnWb8qO/trackdb/test            5              5
-#> 2 /tmp/RtmpnWb8qO/shared_annotations            1              1
+#> 1       /tmp/RtmpnS5bQH/trackdb/test            5              5
+#> 2 /tmp/RtmpnS5bQH/shared_annotations            1              1
 #>   intervals_total intervals_visible has_metadata writable
 #> 1               1                 1        FALSE     TRUE
 #> 2               0                 0        FALSE    FALSE
@@ -119,8 +119,8 @@ gtrack.copy("dense_track", db = other_dataset)
 
 gdataset.load(other_dataset)
 #> Error:
-#> ! Cannot load dataset '/tmp/RtmpnWb8qO/other_dataset':
-#>   - tracks 'dense_track' already exist in working database '/tmp/RtmpnWb8qO/trackdb/test'
+#> ! Cannot load dataset '/tmp/RtmpnS5bQH/other_dataset':
+#>   - tracks 'dense_track' already exist in working database '/tmp/RtmpnS5bQH/trackdb/test'
 #> Use force=TRUE to override.
 ```
 
@@ -134,12 +134,12 @@ gdataset.load(other_dataset, force = TRUE)
 
 # Check which source provides a track
 gtrack.dataset("dense_track")
-#> [1] "/tmp/RtmpnWb8qO/trackdb/test"
+#> [1] "/tmp/RtmpnS5bQH/trackdb/test"
 
 # See all sources where a track exists (for debugging)
 gtrack.dbs("dense_track")
 #>                     dense_track                     dense_track 
-#>  "/tmp/RtmpnWb8qO/trackdb/test" "/tmp/RtmpnWb8qO/other_dataset"
+#>  "/tmp/RtmpnS5bQH/trackdb/test" "/tmp/RtmpnS5bQH/other_dataset"
 
 gdataset.unload(other_dataset)
 ```
@@ -214,24 +214,24 @@ to find which source contains a track or interval set:
 
 # Single track - returns source path
 gtrack.dataset("annotation_track")
-#> [1] "/tmp/RtmpnWb8qO/shared_annotations"
+#> [1] "/tmp/RtmpnS5bQH/shared_annotations"
 
 # All sources containing a track (useful for debugging shadowed tracks)
 gtrack.dbs("dense_track")
 #>                    dense_track 
-#> "/tmp/RtmpnWb8qO/trackdb/test"
+#> "/tmp/RtmpnS5bQH/trackdb/test"
 
 # Multiple tracks (vectorized)
 gtrack.dataset(c("dense_track", "sparse_track", "annotation_track"))
-#> [1] "/tmp/RtmpnWb8qO/trackdb/test"       "/tmp/RtmpnWb8qO/trackdb/test"      
-#> [3] "/tmp/RtmpnWb8qO/shared_annotations"
+#> [1] "/tmp/RtmpnS5bQH/trackdb/test"       "/tmp/RtmpnS5bQH/trackdb/test"      
+#> [3] "/tmp/RtmpnS5bQH/shared_annotations"
 
 # Intervals
 gintervals.dataset("annotations")
-#> [1] "/tmp/RtmpnWb8qO/trackdb/test"
+#> [1] "/tmp/RtmpnS5bQH/trackdb/test"
 gintervals.dbs("annotations")
 #>                    annotations 
-#> "/tmp/RtmpnWb8qO/trackdb/test"
+#> "/tmp/RtmpnS5bQH/trackdb/test"
 ```
 
 Filter track and interval listings by source:
@@ -284,10 +284,10 @@ gdataset.info(chipseq_dataset)
 #> [1] "runner"
 #> 
 #> $created
-#> [1] "2026-12-23T09:17:40Z"
+#> [1] "2026-12-23T09:30:55Z"
 #> 
 #> $original_db
-#> [1] "/tmp/RtmpnWb8qO/trackdb/test"
+#> [1] "/tmp/RtmpnS5bQH/trackdb/test"
 #> 
 #> $misha_version
 #> [1] "5.24.0"
@@ -319,7 +319,7 @@ to create a lightweight database that links to a parent database’s
 my_db <- file.path(tempdir(), "my_db")
 unlink(my_db, recursive = TRUE)
 gdb.create_linked(my_db, parent = my_project)
-#> Created linked database at /tmp/RtmpnWb8qO/my_db (linked to /tmp/RtmpnWb8qO/trackdb/test)
+#> Created linked database at /tmp/RtmpnS5bQH/my_db (linked to /tmp/RtmpnS5bQH/trackdb/test)
 
 # Use as your working database
 gsetroot(my_db)
@@ -404,7 +404,7 @@ gsetroot(my_project)
 gdataset.load(shared_annotations)
 gtrack.copy("annotation_track", "my_local_copy") # Copy to working db
 gtrack.dataset("my_local_copy")
-#> [1] "/tmp/RtmpnWb8qO/trackdb/test"
+#> [1] "/tmp/RtmpnS5bQH/trackdb/test"
 gtrack.rm("my_local_copy", force = TRUE)
 ```
 
@@ -452,7 +452,7 @@ Single-database usage works exactly as before:
 gsetroot(my_project) # Works unchanged
 gdb.init(my_project) # Equivalent, also works
 gdataset.ls()
-#> [1] "/tmp/RtmpnWb8qO/trackdb/test"
+#> [1] "/tmp/RtmpnS5bQH/trackdb/test"
 ```
 
 An example of a Genomic Database file structure:
@@ -1540,12 +1540,15 @@ The `misha` package automatically configures itself based on your
 system’s resources when loaded. This happens transparently without any
 user intervention:
 
-**Automatic Process Limits:** The package detects the number of CPU
-cores and sets `gmax.processes = 70% of cores`. This ensures optimal
-parallelism while leaving headroom for the system. For example: - On a
-4-core laptop: `gmax.processes = 2` (70% of 4) - On a 16-core
-workstation: `gmax.processes = 11` (70% of 16) - On a 128-core server:
-`gmax.processes = 89` (70% of 128)
+**Automatic Process Limits:** The package counts the CPU cores that the
+R session may use and sets `gmax.processes` to 70% of them, at most 32.
+A batch job bound to some of the cores of a node, or a container with a
+CPU limit, counts its own share, not the whole node. This ensures
+optimal parallelism while leaving headroom for the system. For
+example: - On a 4-core laptop: `gmax.processes = 2` (70% of 4) - On a
+16-core workstation: `gmax.processes = 11` (70% of 16) - In a batch job
+that was given 8 cores of a 128-core server: `gmax.processes = 5` (70%
+of 8) - On a 128-core server: `gmax.processes = 32` (the maximum)
 
 **Automatic Limit on Records:** `gmax.data.size` is a maximal number of
 records (rows of a result, values, bases) that a call holds in memory:

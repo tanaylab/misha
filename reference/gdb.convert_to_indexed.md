@@ -67,9 +67,9 @@ gdb.convert_to_indexed(
   Integer or NULL. Number of parallel processes used when converting
   tracks and interval sets (each worker handles one track/interval set
   via [`parallel::mclapply`](https://rdrr.io/r/parallel/mclapply.html)).
-  If `NULL` (default), uses `min(parallel::detectCores(), 8)`. Set to
-  `1` for serial execution. Falls back to serial on non-Unix platforms
-  (mclapply requires fork).
+  If `NULL` (default), uses the number of CPUs this process may use, at
+  most 8. Set to `1` for serial execution. Falls back to serial on
+  non-Unix platforms (mclapply requires fork).
 
 ## Value
 

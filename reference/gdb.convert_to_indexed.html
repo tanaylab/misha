@@ -106,7 +106,7 @@ you are running into memory issues.</p></dd>
 <dd><p>Integer or NULL. Number of parallel processes used when converting
 tracks and interval sets (each worker handles one track/interval set via
 <code><a href="https://rdrr.io/r/parallel/mclapply.html" class="external-link">parallel::mclapply</a></code>). If <code>NULL</code> (default), uses
-<code>min(parallel::detectCores(), 8)</code>. Set to <code>1</code> for serial execution.
+the number of CPUs this process may use, at most 8. Set to <code>1</code> for serial execution.
 Falls back to serial on non-Unix platforms (mclapply requires fork).</p></dd>
 
 </dl></div>

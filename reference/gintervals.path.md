@@ -37,8 +37,8 @@ vector of names.
 
 gdb.init_examples()
 gintervals.path("annotations")
-#> [1] "/tmp/Rtmp7tyL16/trackdb/test/tracks/annotations.interv"
+#> [1] "/tmp/Rtmp0h9Do9/trackdb/test/tracks/annotations.interv"
 gintervals.path(c("annotations", "coding"))
-#> [1] "/tmp/Rtmp7tyL16/trackdb/test/tracks/annotations.interv"
-#> [2] "/tmp/Rtmp7tyL16/trackdb/test/tracks/coding.interv"     
+#> [1] "/tmp/Rtmp0h9Do9/trackdb/test/tracks/annotations.interv"
+#> [2] "/tmp/Rtmp0h9Do9/trackdb/test/tracks/coding.interv"     
 ```

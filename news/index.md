@@ -82,6 +82,9 @@
   sets created earlier need to be imported again.
 - `gtrack.array.extract(intervals.set.out = )` no longer fails on an
   empty result.
+- **Behavior fix:** the default `gmax.processes`, and the processes and
+  threads of a call, count the CPUs the R session may use (its affinity
+  mask and cgroup limit) instead of all the CPUs of the node.
 - Scripts written for misha before 4.2.0 that pass `ALLGENOME`,
   `ALLGENOME[[1]]` or `ALLGENOME[[2]]` as the intervals of a function
   run again, with a deprecation warning; many functions failed with
