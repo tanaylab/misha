@@ -60,7 +60,7 @@ extern "C" {
     extern SEXP C_gseq_onehot_strings(SEXP, SEXP, SEXP);
     extern SEXP C_gseq_mask_strings(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gseq_validate_index(SEXP, SEXP);
-    extern SEXP gset_tracks_attrs(SEXP, SEXP, SEXP, SEXP);
+    extern SEXP gset_tracks_attrs(SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gsmooth(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrack_2d_import(SEXP, SEXP, SEXP);
     extern SEXP gtrack_bintransform(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -109,9 +109,14 @@ extern "C" {
     extern SEXP parquet_field_metadata(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrackinfo(SEXP, SEXP, SEXP);
     extern SEXP gtrack_prefetch(SEXP, SEXP, SEXP, SEXP);
+    extern SEXP gredb_write_frags(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP gredb_write_map(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_cool_num_points(SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_cool_read(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_cool_coarsen(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP C_cool_chroms(SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP C_cool_split(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP C_cool_import(SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrack_intervals_load(SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gchrom_files(SEXP, SEXP, SEXP);
     extern SEXP gbigintervs_load_chrom(SEXP, SEXP, SEXP);
@@ -172,6 +177,7 @@ extern "C" {
     extern SEXP C_gfile_nlinks(SEXP);
     extern SEXP C_gexpr_vtracks(SEXP, SEXP);
     extern SEXP C_greplace_file(SEXP, SEXP);
+    extern SEXP C_gattributes_lock_path(SEXP);
     extern SEXP C_gread_file(SEXP);
     extern SEXP C_gpublish_trylock(SEXP, SEXP);
     extern SEXP C_gpublish_unlock(SEXP, SEXP);
@@ -231,7 +237,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_gseq_onehot_strings", (DL_FUNC)&C_gseq_onehot_strings, 3},
     {"C_gseq_mask_strings", (DL_FUNC)&C_gseq_mask_strings, 4},
     {"gseq_validate_index", (DL_FUNC)&gseq_validate_index, 2},
-    {"gset_tracks_attrs", (DL_FUNC)&gset_tracks_attrs, 4},
+    {"gset_tracks_attrs", (DL_FUNC)&gset_tracks_attrs, 5},
     {"gsmooth", (DL_FUNC)&gsmooth, 8},
     {"gtrack_2d_import", (DL_FUNC)&gtrack_2d_import, 3},
     {"gtrack_bintransform", (DL_FUNC)&gtrack_bintransform, 9},
@@ -280,9 +286,14 @@ static const R_CallMethodDef CallEntries[] = {
     {"parquet_field_metadata", (DL_FUNC)&parquet_field_metadata, 4},
     {"gtrackinfo", (DL_FUNC)&gtrackinfo, 3},
     {"gtrack_prefetch", (DL_FUNC)&gtrack_prefetch, 4},
+    {"gredb_write_frags", (DL_FUNC)&gredb_write_frags, 8},
+    {"gredb_write_map", (DL_FUNC)&gredb_write_map, 9},
     {"C_cool_num_points", (DL_FUNC)&C_cool_num_points, 4},
     {"C_cool_read", (DL_FUNC)&C_cool_read, 9},
     {"C_cool_coarsen", (DL_FUNC)&C_cool_coarsen, 8},
+    {"C_cool_chroms", (DL_FUNC)&C_cool_chroms, 5},
+    {"C_cool_split", (DL_FUNC)&C_cool_split, 8},
+    {"C_cool_import", (DL_FUNC)&C_cool_import, 5},
     {"gtrack_intervals_load", (DL_FUNC)&gtrack_intervals_load, 5},
     {"gchrom_files", (DL_FUNC)&gchrom_files, 3},
     {"gbigintervs_load_chrom", (DL_FUNC)&gbigintervs_load_chrom, 3},
@@ -341,6 +352,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_gfile_ids", (DL_FUNC)&C_gfile_ids, 1},
     {"C_gexpr_vtracks", (DL_FUNC)&C_gexpr_vtracks, 2},
     {"C_greplace_file", (DL_FUNC)&C_greplace_file, 2},
+    {"C_gattributes_lock_path", (DL_FUNC)&C_gattributes_lock_path, 1},
     {"C_gread_file", (DL_FUNC)&C_gread_file, 1},
     {"C_gpublish_trylock", (DL_FUNC)&C_gpublish_trylock, 2},
     {"C_gpublish_unlock", (DL_FUNC)&C_gpublish_unlock, 2},

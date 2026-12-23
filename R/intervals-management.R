@@ -386,12 +386,13 @@ gintervals.rm <- function(intervals.set = NULL, force = FALSE, db = NULL) {
 #'
 #' @export gintervals.save
 gintervals.save <- function(intervals.set.out = NULL, intervals = NULL) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(substitute(intervals.set.out)) || is.null(intervals)) {
         stop("Usage: gintervals.save(intervals.set.out, intervals)", call. = FALSE)
     }
     .gcheckroot()
 
-    intervals <- .gscope_expand_2d(rescue_ALLGENOME(intervals, substitute(intervals)))
+    intervals <- .gscope_expand_2d(intervals)
 
     intervals.set.out <- do.call(.gexpr2str, list(substitute(intervals.set.out)), envir = parent.frame())
 
@@ -506,12 +507,11 @@ gintervals.save <- function(intervals.set.out = NULL, intervals = NULL) {
 #'
 #' @export gintervals.update
 gintervals.update <- function(intervals.set = NULL, intervals = "", chrom = NULL, chrom1 = NULL, chrom2 = NULL) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(substitute(intervals.set)) || identical(intervals, "")) {
         stop("Usage: gintervals.update(intervals.set, intervals, chrom = NULL, chrom1 = NULL, chrom2 = NULL)", call. = FALSE)
     }
     .gcheckroot()
-
-    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
 
     if (identical(intervals.set, intervals)) {
         return(retv <- NULL)
@@ -580,6 +580,22 @@ gintervals.update <- function(intervals.set = NULL, intervals = "", chrom = NULL
         }
     }
 
+    if (.gintervals.is_bigset(intervals.set)) {
+        .gintervals.update(intervals.set, fullpath, intervals, chrom, chrom1, chrom2)
+    } else {
+        # A small set is read, changed and written back in full: under the lock of its attributes, so
+        # that an update by another process meanwhile is not lost
+        .gdb.with_attributes_lock(
+            sub("\\.interv$", ".iattr", fullpath),
+            .gintervals.update(intervals.set, fullpath, intervals, chrom, chrom1, chrom2)
+        )
+    }
+
+    retv <- 0 # suppress return value
+}
+
+# gintervals.update() of a set at fullpath, with its arguments checked
+.gintervals.update <- function(intervals.set, fullpath, intervals, chrom, chrom1, chrom2) {
     # big: update stats (including delete), save chrom (or delete), convert to small if needed
     if (.gintervals.is_bigset(intervals.set)) {
         # The names GenomeTrack::ChromFiles maps to a chromosome: its own, its aliases (CHROM_ALIAS), and
@@ -731,6 +747,5 @@ gintervals.update <- function(intervals.set = NULL, intervals = "", chrom = NULL
             .gintervals.save_file(fullpath, tgt.intervals, replace = TRUE)
         }
     }
-
-    retv <- 0 # suppress return value
+    invisible()
 }

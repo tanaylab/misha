@@ -168,7 +168,7 @@ gdist <- function(..., intervals = NULL, include.lowest = FALSE, iterator = NULL
                 deparse(args[[length(args)]])
             ), call. = FALSE)
         }
-        intervals <- eval.parent(args[[length(args)]])
+        intervals <- rescue_ALLGENOME(eval.parent(args[[length(args)]]), args[[length(args)]])
     } else if (is.null(intervals)) {
         intervals <- get("ALLGENOME", envir = .misha)
     }
