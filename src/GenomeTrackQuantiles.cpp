@@ -327,17 +327,54 @@ SEXP gquantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 			throw rdb::SingleShard();
 
 		if (num_kids) {
-			// Each kid's sample goes into the shared memory as a fixed-size block
-			uint64_t kid_rnd_sampling_buf_size = iu.get_kid_buf_size(num_kids, num_kids, sizeof(double));
-			uint64_t estimated_bins = iu.estimate_num_bins(_iterator_policy, intervals1d, intervals2d);
-			if (estimated_bins > 0 && estimated_bins < kid_rnd_sampling_buf_size)
-				kid_rnd_sampling_buf_size = estimated_bins;
-			uint64_t kid_lowest_vals_buf_size = iu.get_quantile_edge_data_size();
-			uint64_t kid_highest_vals_buf_size = iu.get_quantile_edge_data_size();
+			// Each kid hands over its values, up to gmax.data.size of them, so that values are sampled only
+			// when all the kids' together exceed gmax.data.size, as in one process. Where they may take more
+			// than get_ram_shm_size(), a kid hands over at most its share of that, or of gmax.data.size if
+			// that is more.
+			const uint64_t max_data_size = iu.get_max_data_size();
+			const uint64_t kid_share = iu.get_kid_buf_size(num_kids, num_kids, sizeof(double));
+			const uint64_t ram_values = iu.get_ram_shm_size() / sizeof(double);
+			const uint64_t estimated_bins = iu.estimate_num_bins(_iterator_policy, intervals1d, intervals2d);
+			// The most values the scan can give, 0 if not known: a track's own iterator gives at most one per bp
+			uint64_t max_values = estimated_bins;
+			if (!max_values && Rf_isNull(_iterator_policy)) {
+				for (intervals1d->begin_iter(); !intervals1d->isend(); intervals1d->next())
+					max_values += intervals1d->cur_interval().range();
+			}
 
-			if (iu.distribute_task(4 * sizeof(uint64_t) +
-								   (kid_rnd_sampling_buf_size + kid_lowest_vals_buf_size + kid_highest_vals_buf_size) * sizeof(double),
-								   0))
+			uint64_t kid_rnd_sampling_buf_size = max_data_size;
+			if (!max_values || max_values > ram_values)
+				kid_rnd_sampling_buf_size = min(max_data_size, max(ram_values / num_kids, kid_share));
+			if (estimated_bins)
+				kid_rnd_sampling_buf_size = min(kid_rnd_sampling_buf_size, estimated_bins);
+
+			const uint64_t kid_lowest_vals_buf_size = iu.get_quantile_edge_data_size();
+			const uint64_t kid_highest_vals_buf_size = iu.get_quantile_edge_data_size();
+
+			// A kid's result: the sizes of its stream, sample, lowest and highest values, then the values
+			auto distribute = [&]() {
+				uint64_t max_records;
+				if (__builtin_mul_overflow(kid_rnd_sampling_buf_size, (uint64_t)num_kids, &max_records))
+					max_records = numeric_limits<uint64_t>::max();
+				// when the kids' buffers together are larger than this, the values are known to fit into it
+				max_records = min(max_records, max(ram_values, kid_share * num_kids));
+				return iu.distribute_task(4 * sizeof(uint64_t) + (kid_lowest_vals_buf_size + kid_highest_vals_buf_size) * sizeof(double),
+										  sizeof(double), rdb::MT_MODE_MMAP, max_records, num_kids);
+			};
+			bool is_kid;
+			try {
+				is_kid = distribute();
+			} catch (TGLException &e) {
+				// a host that cannot map that much: the kids share gmax.data.size
+				if (kid_rnd_sampling_buf_size <= kid_share || !strstr(e.msg(), "Failed to allocate shared memory"))
+					throw;
+				kid_rnd_sampling_buf_size = kid_share;
+				is_kid = iu.distribute_task(4 * sizeof(uint64_t) +
+											(kid_rnd_sampling_buf_size + kid_lowest_vals_buf_size + kid_highest_vals_buf_size) * sizeof(double),
+											0);
+			}
+
+			if (is_kid)
 			{ // child process
 				StreamPercentiler<double> sp(kid_rnd_sampling_buf_size, kid_lowest_vals_buf_size, kid_highest_vals_buf_size);
 				TrackExprScanner scanner(iu);
@@ -354,11 +391,13 @@ SEXP gquantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 				// all kids' values (which on a dense binsize=1 mm10 track is
 				// ~21 GB of doubles and was the cause of multi-minute hangs).
 				// Each kid sorts ~max_reservoir/num_kids elements in parallel.
-				sort(sp.samples_mutable().begin(), sp.samples_mutable().end());
+				// A sample needs no order: the parent sorts what it takes of it.
+				if (sp.stream_size() <= sp.max_rnd_sampling_buf_size())
+					sort(sp.samples_mutable().begin(), sp.samples_mutable().end());
 
-				void *result = allocate_res(0);
 				uint64_t kid_stream_size = sp.stream_size();
 				uint64_t kid_samples_size = sp.samples().size();
+				void *result = allocate_res(kid_samples_size);
 				uint64_t kid_lowest_vals_size = sp.lowest_vals().size();
 				uint64_t kid_highest_vals_size = sp.highest_vals().size();
 				pack_data(result, kid_stream_size, 1);
@@ -381,8 +420,6 @@ SEXP gquantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 				vector<double> highest_vals;
 				vector<double> lowest_vals;
 				double min_sampling_rate = 1;
-				bool was_lowest_vals_buf_used = false;
-				bool was_highest_vals_buf_used = 0;
 
 				// collect results from kids
 				for (int i = 0; i < get_num_kids(); ++i) {
@@ -393,16 +430,17 @@ SEXP gquantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 					unpack_data(result, kids_highest_vals_size[i], 1);
 					kids_vals[i] = (double *)result;
 
-					was_lowest_vals_buf_used |= kids_lowest_vals_size[i] > 0;
-					was_highest_vals_buf_used |= kids_highest_vals_size[i] > 0;
-
 					if (kids_stream_size[i]) {
 						min_sampling_rate = min(min_sampling_rate, kids_samples_size[i] / (double)kids_stream_size[i]);
 						stream_size += kids_stream_size[i];
 					}
 				}
 
-				// Fast path: if no kid sub-sampled (min_sampling_rate == 1), every
+				// more values than one process holds: thinned to as many
+				if (stream_size > max_data_size)
+					min_sampling_rate = min(min_sampling_rate, max_data_size / (double)stream_size);
+
+				// Fast path: if nothing is sub-sampled (min_sampling_rate == 1), every
 				// non-NaN value in the stream is present in some kid's samples
 				// buffer, and each kid has already sorted its buffer in-place
 				// inside shared memory. We can compute exact percentiles from
@@ -504,9 +542,9 @@ SEXP gquantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 						medians[ip->index] = v1 * (1.0 - w) + v2 * w;
 					}
 				} else {
-					// Sub-sampling path: kid streams exceeded their reservoir, so
-					// each kid holds a thinned random subset plus actual tail
-					// values in lowest_vals/highest_vals. Pre-reserve the parent
+					// Sub-sampling path: the kids' values exceed gmax.data.size, or a
+					// kid's exceeded its reservoir and it holds a thinned random subset
+					// plus actual tail values in lowest_vals/highest_vals. Pre-reserve the parent
 					// samples vector to avoid the O(N) reallocations that
 					// previously dominated the merge alongside the sort.
 					uint64_t expected_samples = 0;
@@ -539,35 +577,25 @@ SEXP gquantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 							}
 						}
 
-						if (was_lowest_vals_buf_used) {
-							if (kids_lowest_vals_size[i])
-								lowest_vals.insert(lowest_vals.end(), kid_lowest_vals, kid_lowest_vals + kids_lowest_vals_size[i]);
-							else {
-								if (kids_samples_size[i] <= kid_lowest_vals_buf_size)
-									lowest_vals.insert(lowest_vals.end(), kid_samples, kid_samples + kids_samples_size[i]);
-								else {
-									// kid samples are already sorted ascending in this build,
-									// so the smallest kid_lowest_vals_buf_size values are the prefix.
-									lowest_vals.insert(lowest_vals.end(), kid_samples, kid_samples + kid_lowest_vals_buf_size);
-								}
-							}
-						}
+						// A kid that did not sample has all its values in its samples, sorted ascending:
+						// its lowest values are their prefix and its highest their suffix
+						if (kids_lowest_vals_size[i])
+							lowest_vals.insert(lowest_vals.end(), kid_lowest_vals, kid_lowest_vals + kids_lowest_vals_size[i]);
+						else
+							lowest_vals.insert(lowest_vals.end(), kid_samples, kid_samples + min(kids_samples_size[i], kid_lowest_vals_buf_size));
 
-						if (was_highest_vals_buf_used) {
-							if (kids_highest_vals_size[i])
-								highest_vals.insert(highest_vals.end(), kid_highest_vals, kid_highest_vals + kids_highest_vals_size[i]);
-							else {
-								if (kids_samples_size[i] <= kid_highest_vals_buf_size)
-									highest_vals.insert(highest_vals.end(), kid_samples, kid_samples + kids_samples_size[i]);
-								else {
-									// kid samples are sorted ascending; the largest
-									// kid_highest_vals_buf_size values are the suffix.
-									highest_vals.insert(highest_vals.end(),
-									                    kid_samples + kids_samples_size[i] - kid_highest_vals_buf_size,
-									                    kid_samples + kids_samples_size[i]);
-								}
-							}
-						}
+						if (kids_highest_vals_size[i])
+							highest_vals.insert(highest_vals.end(), kid_highest_vals, kid_highest_vals + kids_highest_vals_size[i]);
+						else
+							highest_vals.insert(highest_vals.end(),
+							                    kid_samples + kids_samples_size[i] - min(kids_samples_size[i], kid_highest_vals_buf_size),
+							                    kid_samples + kids_samples_size[i]);
+					}
+
+					// a gmax.data.size of a few values may leave none
+					for (int i = 0; samples.empty(); ++i) {
+						if (kids_samples_size[i])
+							samples.push_back(kids_vals[i][0]);
 					}
 
 					// Only kid_lowest_vals_buf_size of all lowest values are really the lowest
@@ -580,17 +608,13 @@ SEXP gquantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 					// within the allocation, and corrupting the heap once it leaves it), and an
 					// unclamped resize pads the tail buffer with zeroes that then sort to the
 					// front and are handed back as the low quantiles.
-					if (was_lowest_vals_buf_used) {
-						uint64_t num_lowest_vals = min(kid_lowest_vals_buf_size, (uint64_t)lowest_vals.size());
-						partial_sort(lowest_vals.begin(), lowest_vals.begin() + num_lowest_vals, lowest_vals.end(), less<double>());
-						lowest_vals.resize(num_lowest_vals);
-					}
+					uint64_t num_lowest_vals = min(kid_lowest_vals_buf_size, (uint64_t)lowest_vals.size());
+					partial_sort(lowest_vals.begin(), lowest_vals.begin() + num_lowest_vals, lowest_vals.end(), less<double>());
+					lowest_vals.resize(num_lowest_vals);
 
-					if (was_highest_vals_buf_used) {
-						uint64_t num_highest_vals = min(kid_highest_vals_buf_size, (uint64_t)highest_vals.size());
-						partial_sort(highest_vals.begin(), highest_vals.begin() + num_highest_vals, highest_vals.end(), greater<double>());
-						highest_vals.resize(num_highest_vals);
-					}
+					uint64_t num_highest_vals = min(kid_highest_vals_buf_size, (uint64_t)highest_vals.size());
+					partial_sort(highest_vals.begin(), highest_vals.begin() + num_highest_vals, highest_vals.end(), greater<double>());
+					highest_vals.resize(num_highest_vals);
 
 					StreamPercentiler<double> sp;
 					sp.init_with_swap(stream_size, samples, lowest_vals, highest_vals);
@@ -953,7 +977,8 @@ SEXP gintervals_quantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentil
 		if (num_kids == 1)
 			throw rdb::SingleShard();
 
-		uint64_t kid_rnd_sampling_buf_size = (uint64_t)ceil(iu.get_max_data_size() / (double)num_kids);
+		// a kid holds the values of one interval at a time, up to gmax.data.size of them, as one process does
+		uint64_t kid_rnd_sampling_buf_size = iu.get_max_data_size();
 		uint64_t estimated_bins = iu.estimate_num_bins(_iterator_policy, intervals1d, intervals2d);
 		if (estimated_bins > 0 && estimated_bins < kid_rnd_sampling_buf_size)
 			kid_rnd_sampling_buf_size = estimated_bins;
