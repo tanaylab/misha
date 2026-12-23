@@ -1,8 +1,10 @@
 #include <cstdint>
+#include "GdbPublishLock.h"
 #include "GenomeTrack.h"
 #include "rdbinterval.h"
 #include "rdbprogress.h"
 #include "rdbutils.h"
+#include "ReplaceFile.h"
 
 using namespace rdb;
 
@@ -22,6 +24,45 @@ struct SortAttrs {
 		return iattr1->second.size() > iattr2->second.size() || (iattr1->second.size() == iattr2->second.size() && iattr1->first < iattr2->first);
 	}
 };
+
+// Why the attributes file at path cannot be replaced (an errno), or 0
+static int attrs_file_access(const string &path)
+{
+	string target = link_target(path);
+
+	int err = check_writable(target);
+	return err && err != ENOENT ? err : check_writable(target.substr(0, target.rfind('/') + 1));
+}
+
+// Applies row itrack of the table to the attributes of a track. With replace_all only the read-only
+// ones are left of those the track had. A read-only attribute is not changed: if check, a table that
+// changes one is an error.
+static void update_track_attrs(SEXP _attrs, SEXP _attr_names, int itrack, const char *trackname, bool replace_all,
+							   const set<string> &read_only_attrs, bool check, GenomeTrack::TrackAttrs &track_attrs)
+{
+	if (replace_all) {
+		for (GenomeTrack::TrackAttrs::iterator itrack_attr = track_attrs.begin(); itrack_attr != track_attrs.end(); ) {
+			if (read_only_attrs.find(itrack_attr->first) == read_only_attrs.end())
+				itrack_attr = track_attrs.erase(itrack_attr);
+			else
+				++itrack_attr;
+		}
+	}
+
+	for (int iattr = 0; iattr < Rf_length(_attr_names); ++iattr) {
+		const char *attrname = CHAR(STRING_ELT(_attr_names, iattr));
+		const char *val = CHAR(STRING_ELT(VECTOR_ELT(_attrs, iattr), itrack));
+
+		if (read_only_attrs.find(attrname) != read_only_attrs.end()) {
+			GenomeTrack::TrackAttrs::const_iterator itrack_attr = track_attrs.find(attrname);
+			if (check && (itrack_attr == track_attrs.end() ? "" : itrack_attr->second) != val)
+				verror("Attempt to change read-only attribute %s for track %s", attrname, trackname);
+		} else if (*val)
+			track_attrs[attrname] = val;
+		else
+			track_attrs.erase(attrname);
+	}
+}
 
 extern "C" {
 
@@ -117,7 +158,7 @@ SEXP gget_tracks_attrs(SEXP _tracks, SEXP _attrs, SEXP _envir)
 	return R_NilValue;
 }
 
-SEXP gset_tracks_attrs(SEXP _attrs, SEXP _replace, SEXP _read_only_attrs, SEXP _envir)
+SEXP gset_tracks_attrs(SEXP _attrs, SEXP _replace, SEXP _read_only_attrs, SEXP _wait, SEXP _envir)
 {
 	try {
 		RdbInitializer rdb_init;
@@ -130,8 +171,11 @@ SEXP gset_tracks_attrs(SEXP _attrs, SEXP _replace, SEXP _read_only_attrs, SEXP _
 
 		if (!Rf_isNull(_read_only_attrs) && !Rf_isString(_read_only_attrs))
 			verror("Invalid format of read-only attributes");
+
+		if (!Rf_isReal(_wait) || Rf_length(_wait) != 1)
+			verror("Invalid time to wait for a lock");
 		
-		SEXP rattr, rattr_names, rtracknames;
+		SEXP rattr_names, rtracknames;
 
 		rattr_names = Rf_getAttrib(_attrs, R_NamesSymbol);
 		rtracknames = Rf_getAttrib(_attrs, R_RowNamesSymbol);
@@ -144,10 +188,16 @@ SEXP gset_tracks_attrs(SEXP _attrs, SEXP _replace, SEXP _read_only_attrs, SEXP _
 		if (!Rf_isString(rattr_names) || !Rf_isString(rtracknames) || Rf_length(rattr_names) != Rf_length(_attrs))
 			verror("Invalid format of attributes");
 
+		for (int iattr = 0; iattr < Rf_length(_attrs); ++iattr) {
+			SEXP rattr = VECTOR_ELT(_attrs, iattr);
+			if (!Rf_isString(rattr) || Rf_length(rattr) != Rf_length(rtracknames))
+				verror("Invalid format of attributes");
+		}
+
 		IntervUtils iu(_envir);
 		GenomeTrack::TrackAttrs track_attrs;
 		Progress_reporter progress;
-		progress.init(Rf_length(rtracknames), 1);
+		progress.init(2 * (uint64_t)Rf_length(rtracknames), 1);
 		set<string> read_only_attrs;
 		bool replace_all = (bool)LOGICAL(_replace)[0];
 
@@ -156,61 +206,50 @@ SEXP gset_tracks_attrs(SEXP _attrs, SEXP _replace, SEXP _read_only_attrs, SEXP _
 				read_only_attrs.insert(CHAR(STRING_ELT(_read_only_attrs, i)));
 		}
 
+		// A table that replaces all the attributes needs none of the old ones, which may be unreadable
+		bool load_old = !replace_all || !read_only_attrs.empty();
+		vector<bool> skip(Rf_length(rtracknames), false);
+
+		// every row is checked before any is written
 		for (int itrack = 0; itrack < Rf_length(rtracknames); ++itrack) {
 			const char *trackname = CHAR(STRING_ELT(rtracknames, itrack));
-			bool attrs_changed = false;
+			string path = track2attrs_path(_envir, trackname);
+			int access_err = attrs_file_access(path);
 
 			track_attrs.clear();
+			if (access_err)
+				refresh_dir(path.substr(0, path.rfind('/') + 1));
+			if (load_old)
+				GenomeTrack::load_attrs(trackname, path.c_str(), track_attrs);
 
-			if (!replace_all || !read_only_attrs.empty()) { // do not replace the whole table of attributes
-				GenomeTrack::load_attrs(trackname, track2attrs_path(_envir, trackname).c_str(), track_attrs);
+			GenomeTrack::TrackAttrs old_attrs(track_attrs);
+			update_track_attrs(_attrs, rattr_names, itrack, trackname, replace_all, read_only_attrs, true, track_attrs);
 
-				if (replace_all) { // if all attributes should be replaced then leave just read-only attributes
-					for (GenomeTrack::TrackAttrs::iterator itrack_attr = track_attrs.begin(); itrack_attr != track_attrs.end(); ) {
-						if (read_only_attrs.find(itrack_attr->first) == read_only_attrs.end()) {
-							GenomeTrack::TrackAttrs::iterator icur = itrack_attr;
-							++itrack_attr;
-							track_attrs.erase(icur);
-						} else
-							++itrack_attr;
-					}
-				}
+			// attributes that cannot be written are an error only if the table changes them
+			if (access_err) {
+				if (!load_old || track_attrs != old_attrs)
+					verror("Failed to write attributes file %s: %s", path.c_str(), strerror(access_err));
+				skip[itrack] = true;
 			}
-				 
-			for (int iattr = 0; iattr < Rf_length(rattr_names); ++iattr) {
-				const char *attrname = CHAR(STRING_ELT(rattr_names, iattr));
-				GenomeTrack::TrackAttrs::iterator itrack_attr = track_attrs.find(attrname);
-				
-				rattr = VECTOR_ELT(_attrs, iattr);
-				if (!Rf_isString(rattr) || Rf_length(rattr) != Rf_length(rtracknames))
-					verror("Invalid format of attributes");
-				
-				const char *val = CHAR(STRING_ELT(rattr, itrack));
+			progress.report(1);
+			check_interrupt();
+		}
 
-				if (read_only_attrs.find(attrname) != read_only_attrs.end()) {  // read-only attribute
-					const char *track_attr_val = itrack_attr == track_attrs.end() ? "" : itrack_attr->second.c_str();
+		for (int itrack = 0; itrack < Rf_length(rtracknames); ++itrack) {
+			if (!skip[itrack]) {
+				const char *trackname = CHAR(STRING_ELT(rtracknames, itrack));
+				string path = track2attrs_path(_envir, trackname);
+				AttributesLock lock(path, REAL(_wait)[0]);
 
-					if (strcmp(track_attr_val, val))
-						verror("Attempt to change read-only attribute %s for track %s", attrname, trackname);
-				} else {                                                         // not read-only attribute
-					if (itrack_attr != track_attrs.end()) {
-						if (itrack_attr->second != val) {
-							if (*val) 
-								itrack_attr->second = val;
-							else
-								track_attrs.erase(itrack_attr);
-							attrs_changed = true;
-						}
-					} else {
-						track_attrs[attrname] = val;
-						attrs_changed = true;
-					}
-				}
+				track_attrs.clear();
+				if (load_old)
+					GenomeTrack::load_attrs(trackname, path.c_str(), track_attrs);
+
+				GenomeTrack::TrackAttrs old_attrs(track_attrs);
+				update_track_attrs(_attrs, rattr_names, itrack, trackname, replace_all, read_only_attrs, false, track_attrs);
+				if (!load_old || track_attrs != old_attrs)
+					GenomeTrack::save_attrs(trackname, path.c_str(), track_attrs);
 			}
-
-			if (attrs_changed || replace_all)
-				GenomeTrack::save_attrs(trackname, track2attrs_path(_envir, trackname).c_str(), track_attrs);
-
 			progress.report(1);
 			check_interrupt();
 		}
