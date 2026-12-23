@@ -523,6 +523,8 @@ Functions to export tracks to standard genomic file formats
   : Export a track to bedGraph format
 - [`gtrack.export_bigwig()`](https://tanaylab.github.io/misha/reference/gtrack.export_bigwig.md)
   : Export a track to BigWig format
+- [`gtrack.2d.export_cool()`](https://tanaylab.github.io/misha/reference/gtrack.2d.export_cool.md)
+  : Export 2D points tracks to a cooler file
 
 ## Motif import and export
 
