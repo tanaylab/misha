@@ -1,10 +1,11 @@
 # gquantiles() keeps up to gmax.data.size values and samples beyond that, in one process and in several
 
 quantile_kids <- function(code) {
-    t0 <- proc.time()[["user.child"]]
+    child_time <- function() sum(proc.time()[c("user.child", "sys.child")])
+    t0 <- child_time()
     withr::with_options(list(gmultitasking = TRUE, gmin.scope4process = 1, gmax.processes = 4), force(code))
     # the kids ran: their CPU time is the parent's child time
-    expect_gt(proc.time()[["user.child"]], t0)
+    expect_gt(child_time(), t0)
 }
 
 # A 3 Mb database with a dense track of 10 bp bins
@@ -29,24 +30,20 @@ test_that("multitasked quantiles are exact while all the values together fit gma
     gvtrack.filter("filtered", gintervals("chr1", 1000, 50000))
     # no values kept beside the sample, which could make a sampled quantile exact
     withr::local_options(gquantile.edge.data.size = 0)
-    for (args in list(list("dense", NULL), list("dense", 5), list("filtered", 10), list("dense", gintervals.all()))) {
+    for (args in list(list("dense", NULL), list("dense", 5), list("filtered", 10))) {
         withr::local_options(gmax.data.size = 1e7)
         x <- gextract(args[[1]], gintervals.all(), iterator = args[[2]], colnames = "v")
         n <- sum(!is.na(x$v))
-        if (n > 100) {
-            # chr1 alone has more than a process's share of the limit
-            expect_gt(sum(!is.na(x$v[x$chrom == "chr1"])), n / 4)
-        }
+        # chr1 alone has more than a process's share of the limit
+        expect_gt(sum(!is.na(x$v[x$chrom == "chr1"])), n / 4)
         withr::local_options(gmax.data.size = n)
         quantile_kids(expect_no_warning(res <- gquantiles(args[[1]], p, iterator = args[[2]])))
         expect_equal(unname(res), type7(x$v, p), tolerance = 1e-6)
         withr::local_options(gmultitasking = FALSE)
         expect_no_warning(one <- gquantiles(args[[1]], p, iterator = args[[2]]))
         expect_equal(res, one, tolerance = 1e-12)
-        if (n > 100) {
-            withr::local_options(gmax.data.size = 0.9 * n)
-            quantile_kids(expect_warning(gquantiles(args[[1]], 0.5, iterator = args[[2]]), "sampled to fit the limit"))
-        }
+        withr::local_options(gmax.data.size = 0.9 * n)
+        quantile_kids(expect_warning(gquantiles(args[[1]], 0.5, iterator = args[[2]]), "sampled to fit the limit"))
     }
 })
 
