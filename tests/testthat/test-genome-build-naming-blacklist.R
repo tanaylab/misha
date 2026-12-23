@@ -400,3 +400,48 @@ test_that("gdb.build_genome checks naming, prefix, gene_sets and blacklist befor
     expect_error(build(sets = character(0), prefix = c("a", "b"), gene_sets = "x"), "no build expected")
     expect_error(build(sets = "cytoband", prefix = NULL, gene_sets = "x"), "no build expected")
 })
+
+test_that("overwrite = TRUE removes the existing set of one the source has no intervals for", {
+    # a coding region that fills the transcript (no UTRs), and CpG islands and cytobands on another genome's chromosomes
+    testthat::local_mocked_bindings(
+        .ucsc_fetch_assets = function(recipe, sets, workdir, verbose = TRUE) {
+            assets <- fake_ucsc_assets(sets, workdir)
+            writeLines("tx1\tchr1\t+\t100\t500\t100\t500\t1\t100,\t500,\t0\tgene1", assets$genes$file)
+            writeLines("0\tchrOther\t300\t400\tCpG: 10\t100\t10\t60\t20\t60\t0.9", assets$cgi$file)
+            writeLines("chrOther\t0\t1000\tp1\tgneg", assets$cytoband$file)
+            assets
+        },
+        .package = "misha"
+    )
+    empty <- c("utr3", "utr5", "cgi", "cytoband")
+    install <- function(groot, overwrite) {
+        gdb.install_intervals(groot, list(source = "ucsc", assembly = "hg38"),
+            sets = c("genes", "cgi", "cytoband"), prefix = "p.", overwrite = overwrite
+        )
+    }
+
+    groot <- make_tiny_groot_for_naming()
+    gdb.init(groot, rescan = TRUE)
+    gdir.create("p", showWarnings = FALSE)
+    for (set in c(empty, "tss", "other")) {
+        gintervals.save(paste0("p.", set), gintervals("chr2", 7, 9))
+    }
+    messages <- testthat::capture_messages(install(groot, TRUE))
+    expect_setequal(gintervals.ls(), c("p.tss", "p.exons", "p.other"))
+    expect_equal(gintervals.load("p.tss")$start, 100)
+    expect_true(any(grepl("p.utr3: removed the existing set", messages, fixed = TRUE)))
+
+    # a set without any row
+    suppressMessages(.save_intervals("p.other", gintervals("chr1", 0, 1)[0, ], overwrite = FALSE))
+    expect_true(gintervals.exists("p.other"))
+    suppressMessages(.save_intervals("p.other", gintervals("chr1", 0, 1)[0, ], overwrite = TRUE))
+    expect_false(gintervals.exists("p.other"))
+
+    # without overwrite nothing is removed
+    groot <- make_tiny_groot_for_naming()
+    gdb.init(groot, rescan = TRUE)
+    gdir.create("p", showWarnings = FALSE)
+    gintervals.save("p.utr3", gintervals("chr2", 7, 9))
+    suppressMessages(install(groot, FALSE))
+    expect_setequal(gintervals.ls(), c("p.tss", "p.exons", "p.utr3"))
+})

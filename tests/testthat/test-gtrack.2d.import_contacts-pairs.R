@@ -440,12 +440,14 @@ test_that("fends with a .pairs file give the track of the contacts that sampair2
 test_that("with fends the reads of a .pairs file are assigned to fragment ends", {
     db <- local_fends_db()
     d <- fends_random_pairs(db, 6000)
+    dup <- withr::with_seed(60427, runif(nrow(d)) < 0.1)
+    d$pair_type[dup] <- "DD"
 
     for (min_mapq in c(0, 20)) {
         high <- d$mapq1 >= min_mapq & d$mapq2 >= min_mapq
-        adj <- fends_write_adj(file.path(db$dir, "adj"), db$fends, d[high, ])
+        adj <- fends_write_adj(file.path(db$dir, "adj"), db$fends, d[high & !dup, ])
         expect_gt(min(adj$unassigned, adj$same), 10)
-        expect_gt(adj$imported, 2000)
+        expect_gt(adj$imported, 1500)
         ref <- pairs_md5(adj$path, fends = db$fends)
         for (how in c("plain", "gzip", "bgzf")) {
             pairs <- pairs_write(file.path(db$dir, paste0(how, ".pairs")), pairs_text(d, chromsizes = db$sizes), how)
@@ -460,9 +462,10 @@ test_that("with fends the reads of a .pairs file are assigned to fragment ends",
                     expect_identical(res$messages, sprintf(
                         paste(
                             "%d read pair(s) of %s were assigned to the fragment ends of %s.",
-                            "Skipped: %s%d with a read that has no fragment end within 5,000 bp, %d with both reads in one fragment.\n"
+                            "Skipped: %d marked as duplicates (pair_type DD), %s%d with a read",
+                            "that has no fragment end within 5,000 bp, %d with both reads in one fragment.\n"
                         ),
-                        adj$imported, pairs, db$fends, if (min_mapq) sprintf("%d with a MAPQ below 20, ", sum(!high)) else "",
+                        adj$imported, pairs, db$fends, sum(dup), if (min_mapq) sprintf("%d with a MAPQ below 20, ", sum(!high & !dup)) else "",
                         adj$unassigned, adj$same
                     ))
                 }
@@ -616,7 +619,7 @@ test_that("fends with .pairs files: bad input is an error", {
     d[, c("chrom1", "chrom2")] <- "chr3" # no fragment
     d[, c("pos1", "pos2")] <- 1:100
     pairs <- pairs_write(file.path(db$dir, "0.pairs"), pairs_text(d, chromsizes = db$sizes))
-    expect_pairs_error(pairs, "0 read pair.*Skipped: 50 with a read that has no fragment end", fends = db$fends)
+    expect_pairs_error(pairs, "0 read pair.*Skipped: 0 marked as duplicates .*, 50 with a read that has no fragment end", fends = db$fends)
 })
 
 test_that("an unmapped side is skipped silently, a chromosome the database lacks is reported", {
@@ -739,4 +742,56 @@ test_that("created.by of a .pairs import has min.mapq when it is not 0", {
     suppressMessages(gtrack.2d.import_contacts("pairs_attr", "test", pairs))
     expect_true(endsWith(gtrack.attr.get("pairs_attr", "created.by"), ", NULL, TRUE)"))
     gtrack.rm("pairs_attr", force = TRUE)
+})
+
+test_that("lines marked as duplicates (pair_type DD) are skipped and counted", {
+    dir <- local_pairs_db()
+    d <- pairs_random(3000)
+    # pairtools marks duplicates of every kind of pair as DD, and codes of other pairs share its letters
+    d$pair_type <- withr::with_seed(60427, sample(c("UU", "DD", "UR", "RU", "dd", "D", "DDx", "XX", ""), nrow(d), TRUE))
+    dup <- d$pair_type == "DD"
+    skipped <- function(n, name) sprintf("%d line(s) in %s are marked as duplicates (pair_type DD) and were skipped.", n, name)
+
+    for (min_mapq in c(0, 30)) {
+        ref <- pairs_md5(pairs_write_intervals(file.path(dir, "ref.tsv"), d[!dup, ], min_mapq))
+        for (how in c("plain", "gzip", "bgzip")) {
+            pairs <- pairs_write(file.path(dir, paste0(how, ".pairs")), pairs_text(d), how)
+            for (part_size in c(1e4, 1e9)) {
+                res <- with_part_size(part_size, pairs_import(pairs, min.mapq = min_mapq))
+                expect_identical(res$md5, ref)
+                expect_true(any(grepl(skipped(sum(dup), pairs), res$messages, fixed = TRUE)))
+            }
+        }
+    }
+
+    # pair_type as the last column, with CRLF line ends, and two files
+    last <- d[, c("readID", "chrom1", "pos1", "chrom2", "pos2", "strand1", "strand2", "pair_type")]
+    columns <- paste(names(last), collapse = " ")
+    pairs <- pairs_write(file.path(dir, "last.pairs"), gsub("\n", "\r\n", pairs_text(last, columns), fixed = TRUE))
+    ref <- pairs_md5(pairs_write_intervals(file.path(dir, "ref.tsv"), rbind(d[!dup, ], d[!dup, ])))
+    res <- pairs_import(c(pairs, pairs))
+    expect_identical(res$md5, ref)
+    expect_true(any(grepl(skipped(2 * sum(dup), paste(pairs, "and 1 other file(s)")), res$messages, fixed = TRUE)))
+
+    # a line that ends before its pair_type is not a duplicate
+    lines <- c("a\tchr1\t10\tchr1\t20\t+\t-\tDD", "b\tchr1\t10\tchr1\t30\t+\t-", "")
+    pairs <- pairs_write(file.path(dir, "short.pairs"), paste0(pairs_header(columns), paste(lines, collapse = "\n")))
+    gtrack.2d.import_contacts("short", "", pairs)
+    expect_equal(gextract("short", gintervals.2d("chr1", 0, 15, "chr1", 0, 100))$start2, 29)
+})
+
+test_that("without a pair_type column every line of a .pairs file is a contact", {
+    dir <- local_pairs_db()
+    d <- pairs_random(500, unknown_frac = 0)
+    d$pair_type <- "DD"
+    ref <- pairs_md5(pairs_write_intervals(file.path(dir, "ref.tsv"), d))
+    for (columns in list(NULL, sub("pair_type", "other", pairtools_columns))) {
+        res <- pairs_import(pairs_write(file.path(dir, "c.pairs"), pairs_text(d, columns)))
+        expect_identical(res$md5, ref)
+        expect_length(res$messages, 0)
+    }
+
+    # nothing but duplicates
+    pairs <- pairs_write(file.path(dir, "dd.pairs"), pairs_text(d))
+    expect_pairs_error(pairs, "No contacts were read.*500 line\\(s\\) marked as duplicates")
 })

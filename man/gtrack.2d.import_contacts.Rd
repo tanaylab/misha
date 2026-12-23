@@ -96,7 +96,10 @@ pos2 - 1): 'pos' is 1-based (the 5' end of the read in the files of
 pairtools), so the strand columns are not read, and the track is the one
 that importing the same lines as 1 bp intervals [pos - 1, pos) of value 1
 in "intervals-value" format gives. A line with "!" as a chromosome (an
-unmapped read, as pairtools writes it) is skipped. 'min.mapq' skips the
+unmapped read, as pairtools writes it) is skipped. If the "#columns" line
+names a 'pair_type' column, the lines whose 'pair_type' is exactly "DD" (the
+duplicates that 'pairtools dedup --mark-dups' keeps in the file) are skipped
+and a message gives their number. 'min.mapq' skips the
 lines whose 'mapq1' or 'mapq2' is below it. A chromosome whose size in a
 "#chromsize" line differs from the database's is reported with a warning.
 A plain or bgzipped '.pairs' file is read in parts of about 32 MB, so that
@@ -171,8 +174,9 @@ without a "#columns" line. A message gives the numbers of the pairs imported
 and dropped.
 
 The track differs from that of the script's output in these points. The script
-counts pairs with the same positions and strands once; here duplicates are not
-looked for, so remove them first (with 'pairtools dedup'). It takes only reads
+counts pairs with the same positions and strands once; here only the lines
+marked as duplicates (see above) are left out, so remove or mark the
+duplicates first (with 'pairtools dedup'). It takes only reads
 with a MAPQ of 38 or more by default, 'min.mapq' is 0. It places the end of a
 read with soft-clipped bases or indels up to that many bp off, and it leaves
 out the last pair when the two reads are in two SAM files.

@@ -33,7 +33,7 @@ backgrounds from a standard \code{gsynth.train()} model without retraining.
 
 
 \strong{Seeding caveat.} \code{\link{gsynth.sample}} initializes the first
-\code{k} bases of each sampling interval by uniform random draw, so those
+\code{k} bases of each sampling interval without a context, so those
 seed bases may themselves contain \code{pattern}. If the seed lands on a
 state k-mer that already contains \code{pattern} as a substring, every
 possible next base would extend that occurrence and thus be forbidden; such

@@ -270,4 +270,8 @@ inline void GenomeTrackSparse::calc_vals(const GInterval &interval)
 		m_last_stddev = num_vs > 1 ? sqrt(stddev_m2 / static_cast<double>(num_vs - 1)) : numeric_limits<float>::quiet_NaN();
 }
 
+// Creates the files of the chromosomes of a sparse track that have no intervals, on
+// options(gtrack.create.threads) threads (GenomeTrackCreateSparse.cpp)
+void create_empty_sparse_files(const std::vector<std::string> &paths);
+
 #endif /* GENOMETRACKSPARSE_H_ */

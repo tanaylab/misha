@@ -156,7 +156,7 @@ interval after all modifier adjustments.
   1D intervals \tab distance.center \tab NULL \tab Distance from iterator center to the closest interval center, \code{NA} if outside all intervals. \cr
   1D intervals \tab distance.edge \tab NULL \tab Edge-to-edge distance from iterator interval to closest source interval (like \code{gintervals.neighbors}); see notes below for strand handling. \cr
   1D intervals \tab coverage \tab NULL \tab Fraction of iterator length covered by source intervals (after unifying overlaps). \cr
-  1D intervals \tab neighbor.count \tab Max distance (>= 0) \tab Number of source intervals whose edge-to-edge distance from the iterator interval is within params (no unification). \cr
+  1D intervals \tab neighbor.count \tab Max distance (>= 0) \tab Number of source intervals whose edge-to-edge distance from the iterator interval is at most params, as \code{distance.edge} reports it: 0 for one that overlaps or touches (no unification). \cr
 }
 
 \strong{2D track summarizers}
@@ -288,12 +288,12 @@ the direction:
   \item \code{direction = "above"}: takes the \strong{minimum} across both strands. A motif
     match on \emph{either} strand is sufficient (e.g., for TF binding), so the easier strand
     wins.
-  \item \code{direction = "below"}: takes the \strong{maximum} across both strands. A single
-    genomic substitution changes both strands simultaneously (the forward base and its reverse
-    complement). To truly disrupt a binding site you must bring \emph{both} strands below the
-    threshold, so the harder strand determines the answer. For example, if the forward strand
-    needs 3 edits to go below the threshold and the reverse needs 1, the result is 3 — after
-    just 1 edit the forward strand would still have a match. A strand that cannot be brought
+  \item \code{direction = "below"}: \strong{both} strands must end up below the threshold.
+    A genomic substitution changes both strands simultaneously (the forward base and its reverse
+    complement), so the substitutions are searched for over the two strands at once: the result
+    is the fewest after which neither strand scores above the threshold, which can be more than
+    either strand needs alone. With \code{max_indels > 0} the strands are aligned separately
+    and the larger of their two counts is used. A window that cannot be brought
     below within \code{max_edits} makes the window NA; only a strand that \code{score.min} /
     \code{score.max} leave out (not a current match) is ignored. \code{pwm.n_mutations} likewise
     counts the substitutions that bring both strands below the threshold.

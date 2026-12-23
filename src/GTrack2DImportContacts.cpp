@@ -382,11 +382,14 @@ static vector<int64_t> get_files_sizes(SEXP _files)
 // each read, so the strands are not needed to place a contact. Each line is a contact of value 1 at
 // (pos1 - 1, pos2 - 1): the midpoints of the 1 bp intervals [pos - 1, pos) of the "intervals-value" format.
 // With a fragment ends file it is at the fragment ends that the two reads are assigned to (see Fragments), which
-// needs the strands.
+// needs the strands. A line whose pair_type column is "DD" is a duplicate that "pairtools dedup --mark-dups" kept in the
+// file: it is not a contact.
 // A plain or bgzipped file is cut into parts that stage 1 kids read in parallel (see TextChunkReader.h).
 
-enum { PAIRS_CHROM1, PAIRS_POS1, PAIRS_CHROM2, PAIRS_POS2, PAIRS_MAPQ1, PAIRS_MAPQ2, PAIRS_STRAND1, PAIRS_STRAND2, NUM_PAIRS_COLS };
-static const char *PAIRS_COL_NAMES[NUM_PAIRS_COLS] = { "chrom1", "pos1", "chrom2", "pos2", "mapq1", "mapq2", "strand1", "strand2" };
+enum { PAIRS_CHROM1, PAIRS_POS1, PAIRS_CHROM2, PAIRS_POS2, PAIRS_MAPQ1, PAIRS_MAPQ2, PAIRS_STRAND1, PAIRS_STRAND2, PAIRS_TYPE,
+       NUM_PAIRS_COLS };
+static const char *PAIRS_COL_NAMES[NUM_PAIRS_COLS] = { "chrom1", "pos1", "chrom2", "pos2", "mapq1", "mapq2", "strand1", "strand2",
+                                                       "pair_type" };
 
 // What the parent learns from the header of a .pairs file for the kids that read it
 struct PairsFile {
@@ -397,15 +400,17 @@ struct PairsFile {
 	map<int, uint64_t>           header_sizes;         // chromid -> size in a #chromsize line that differs from the database's
 };
 
-// What a kid counted in the .pairs files it read. Lines with an unmapped side or a chromosome that the database does
-// not have are not counted.
+// What a kid counted in the .pairs files it read: the lines marked as duplicates, and the others. Lines with an
+// unmapped side or a chromosome that the database does not have are not counted.
 struct PairsCounts {
-	uint64_t pairs;         // read pairs
+	uint64_t duplicates;    // lines marked as duplicates
+	uint64_t pairs;         // the other read pairs
 	uint64_t low_mapq;      // of them, those with a MAPQ below min.mapq
 	uint64_t no_fragment;   // then those with a read that has no fragment
 	uint64_t same_fragment; // and those with both reads in one fragment
 
 	PairsCounts &operator+=(const PairsCounts &o) {
+		duplicates += o.duplicates;
 		pairs += o.pairs;
 		low_mapq += o.low_mapq;
 		no_fragment += o.no_fragment;
@@ -562,6 +567,7 @@ static void read_pairs_header(const GenomeChromKey &chromkey, const string &fnam
 
 	pf.num_cols = 0;
 	for (int c = 0; c < NUM_PAIRS_COLS; ++c) {
+		// pair_type is read when a line has it
 		if (c <= PAIRS_POS2 || (min_mapq > 0 && (c == PAIRS_MAPQ1 || c == PAIRS_MAPQ2)) ||
 			(with_strands && (c == PAIRS_STRAND1 || c == PAIRS_STRAND2)))
 			pf.num_cols = max(pf.num_cols, pf.col[c] + 1);
@@ -603,6 +609,7 @@ static void split_pairs_file(int ifile, const PairsFile &pf, int64_t size, int64
 // unless a chromosome is "!" (an unmapped read in pairtools' files), the database does not have a chromosome
 // (noted in kid_chroms), or a MAPQ is below min_mapq. With fragments, the contact is at the fragment ends that the
 // two reads are assigned to, and a pair with a read that has no fragment or with both reads in one is skipped too.
+// The lines that are marked as duplicates (pair_type "DD") are skipped before anything else in them is looked at.
 static void read_pairs_part(const GenomeChromKey &chromkey, const string &dirname, const string &fname, const PairsFile &pf,
                             const InputPart &part, int64_t min_mapq, const Fragments *fragments, Contact_chrom_files &contact_chrom_files,
                             KidChroms &kid_chroms, PairsCounts &counts, Progress_reporter &progress, int kid)
@@ -617,7 +624,8 @@ static void read_pairs_part(const GenomeChromKey &chromkey, const string &dirnam
 	size_t len;
 	const char *field[NUM_PAIRS_COLS];
 	size_t field_len[NUM_PAIRS_COLS];
-	vector<int> col2field(pf.num_cols, -1);
+	const int num_read_cols = max(pf.num_cols, pf.col[PAIRS_TYPE] + 1);
+	vector<int> col2field(num_read_cols, -1);
 	unordered_map<string, int> chromids;
 	ChromCache cache[2];
 	bool in_header = part.begin == 0;   // the part that starts the file starts with the header
@@ -627,7 +635,7 @@ static void read_pairs_part(const GenomeChromKey &chromkey, const string &dirnam
 	char msg[200];
 
 	for (int c = 0; c < NUM_PAIRS_COLS; ++c) {
-		if (pf.col[c] >= 0 && pf.col[c] < pf.num_cols)
+		if (pf.col[c] >= 0 && pf.col[c] < num_read_cols)
 			col2field[pf.col[c]] = c;
 	}
 
@@ -681,7 +689,8 @@ static void read_pairs_part(const GenomeChromKey &chromkey, const string &dirnam
 		const char *end = line + len;
 		int icol = 0;
 
-		while (icol < pf.num_cols) {
+		field_len[PAIRS_TYPE] = 0;
+		while (icol < num_read_cols) {
 			const char *tab = (const char *)memchr(p, '\t', end - p);
 			const char *field_end = tab ? tab : end;
 
@@ -698,6 +707,11 @@ static void read_pairs_part(const GenomeChromKey &chromkey, const string &dirnam
 		if (icol < pf.num_cols) {
 			snprintf(msg, sizeof(msg), "%d columns, fewer than the %d the import reads", icol, pf.num_cols);
 			pairs_line_error(fname, where, line, len, msg);
+		}
+
+		if (field_len[PAIRS_TYPE] == 2 && !memcmp(field[PAIRS_TYPE], "DD", 2)) {
+			++counts.duplicates;
+			continue;
 		}
 
 		// pairtools writes the side of an unmapped read as chromosome "!"
@@ -795,7 +809,8 @@ static void read_pairs_part(const GenomeChromKey &chromkey, const string &dirnam
 static string pairs_counts_message(const PairsCounts &counts, int64_t min_mapq, const string &srcname, const string &fends_fname)
 {
 	uint64_t imported = counts.pairs - counts.low_mapq - counts.no_fragment - counts.same_fragment;
-	string msg = to_string(imported) + " read pair(s) of " + srcname + " were assigned to the fragment ends of " + fends_fname + ". Skipped: ";
+	string msg = to_string(imported) + " read pair(s) of " + srcname + " were assigned to the fragment ends of " + fends_fname + ". Skipped: " +
+		to_string(counts.duplicates) + " marked as duplicates (pair_type DD), ";
 
 	if (min_mapq > 0)
 		msg += to_string(counts.low_mapq) + " with a MAPQ below " + to_string(min_mapq) + ", ";
@@ -1419,13 +1434,16 @@ SEXP gtrack_import_contacts(SEXP _track, SEXP _contacts, SEXP _fends, SEXP _allo
 					verror("No contact of %s could be placed: none was read, or their fragment ends are missing from %s or lie on chromosomes "
 						   "that the genome database does not have. A 2D track needs at least one contact.",
 						   import_src_name(fnames).c_str(), srcname.c_str());
+
+				string duplicates = counts.duplicates ? " (" + to_string(counts.duplicates) + " line(s) marked as duplicates, pair_type DD, were skipped)" : string();
+
 				if (num_matched) {
 					string mapq = min_mapq ? " and a MAPQ of at least " + to_string(min_mapq) + " on both reads" : string();
 
-					verror("No contact of %s has both of its chromosomes in the genome database%s, so nothing is left to import: a 2D track needs at least one contact",
-						   srcname.c_str(), mapq.c_str());
+					verror("No contact of %s has both of its chromosomes in the genome database%s, so nothing is left to import: a 2D track needs at least one contact%s",
+						   srcname.c_str(), mapq.c_str(), duplicates.c_str());
 				}
-				verror("No contacts were read from %s: a 2D track needs at least one", srcname.c_str());
+				verror("No contacts were read from %s: a 2D track needs at least one%s", srcname.c_str(), duplicates.c_str());
 			}
 			check_interrupt();
 		}
@@ -1443,6 +1461,12 @@ SEXP gtrack_import_contacts(SEXP _track, SEXP _contacts, SEXP _fends, SEXP _allo
 
 		if (fends_of_pairs)
 			add_pending_diagnostic(_envir, "message", (counts_msg + ".").c_str());
+		else if (counts.duplicates) {
+			string msg = to_string(counts.duplicates) + " line(s) in " + srcname +
+				" are marked as duplicates (pair_type DD) and were skipped.";
+
+			add_pending_diagnostic(_envir, "message", msg.c_str());
+		}
 
 		for (const auto &mismatch : mismatches) {
 			string msg = "The #chromsize lines of " + mismatch.first + " give other sizes than the genome database for " +
