@@ -65,6 +65,8 @@ GenomeTrackArrays
 GenomeTrackFixedBin
 GenomeTrackInMemory
 GenomeTrackSparse
+hic
+hictk
 HOMER's
 INTERVID
 IUPAC
