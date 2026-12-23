@@ -20,6 +20,19 @@ using std::string;
 
 namespace {
 
+// Calls again a system call on a file that another host replaced meanwhile: an NFS client that looks
+// at the file that is gone gets ESTALE, and finds the new one the next time.
+template <typename Call> int retry_stale(Call call)
+{
+	int err = 0;
+	for (int attempt = 0; attempt < 20; ++attempt) {
+		err = call();
+		if (err != ESTALE)
+			break;
+	}
+	return err;
+}
+
 string dir_prefix(const string &path)
 {
 	size_t slash = path.rfind('/');
@@ -139,16 +152,25 @@ string link_target(const string &path)
 	return target;
 }
 
+int check_writable(const string &path)
+{
+	return retry_stale([&]() { return access(path.c_str(), W_OK) ? errno : 0; });
+}
+
 int replace_file(const string &path, const void *data, size_t size)
 {
 	string target = link_target(path);
 	struct stat old;
-	bool exists = !stat(target.c_str(), &old);
+	int stat_err = retry_stale([&]() { return stat(target.c_str(), &old) ? errno : 0; });
+	bool exists = !stat_err;
 
-	if (!exists && errno != ENOENT)
-		return errno;
-	if (exists && access(target.c_str(), W_OK))
-		return errno;
+	if (stat_err && stat_err != ENOENT)
+		return stat_err;
+	if (exists) {
+		int access_err = check_writable(target);
+		if (access_err)
+			return access_err;
+	}
 
 	string tmp;
 	int fd;
@@ -171,17 +193,13 @@ int replace_file(const string &path, const void *data, size_t size)
 
 int read_file(const string &path, string &data)
 {
-	int err = 0;
-
-	for (int attempt = 0; attempt < 20; ++attempt) {
+	return retry_stale([&]() {
 		int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
-		err = fd < 0 ? errno : read_all(fd, data);
+		int err = fd < 0 ? errno : read_all(fd, data);
 		if (fd >= 0)
 			close(fd);
-		if (err != ESTALE)
-			break;
-	}
-	return err;
+		return err;
+	});
 }
 
 extern "C" {
