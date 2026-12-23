@@ -7,8 +7,8 @@ insulation_db <- function(env = parent.frame()) {
     suppressMessages(gtrack.2d.import_contacts("contacts", "", test_path("fixtures/insulation/contacts.tsv")))
 }
 
-insulation <- function(tracks, scale, res, min_diag_d) {
-    gtrack.2d.gen_insu_track(tracks, scale, res, min_diag_d, "insu_out")
+insulation <- function(tracks, scale, res, min_diag_d, ...) {
+    gtrack.2d.gen_insu_track(tracks, scale, res, min_diag_d, "insu_out", ...)
     on.exit(gtrack.rm("insu_out", force = TRUE))
     r <- gextract("insu_out", gintervals.all(), iterator = res)
     r$chrom <- as.character(r$chrom)
@@ -75,6 +75,110 @@ test_that("the values are log2(ins / (big + 10)) of the objects in the windows",
         expect_equal(is.nan(got$insu_out), is.nan(expected))
         expect_equal(got$insu_out, expected, tolerance = 1e-6)
     }
+})
+
+# scale, res, min_diag_d, ignore_below
+IGNORE_BELOW <- list(
+    c(20000, 20000, 8192, 1024), # the values of the lab's scripts
+    c(20000, 1000, 1000, 500),
+    c(20000, 3000, 1000, 1000),
+    c(20000, 3000, 500, 2500), # nothing is left of the last bin of chr1
+    c(1000, 5000, 0, 1500)
+)
+
+test_that("with ignore_below the values are log2(ins / (big + 10)) of the contacts in the cut windows", {
+    insulation_db()
+    size <- gintervals.all()$end[1]
+    for (tracks in list("contacts", "rects_track", c("contacts", "rects_track"))) {
+        # one row per base pair of x of each object, with its range of y
+        objs <- do.call(rbind, lapply(tracks, function(track) {
+            o <- gextract(track, gintervals.2d("chr1", 0, size, "chr1", 0, size))
+            i <- rep(seq_len(nrow(o)), o$end1 - o$start1)
+            data.frame(x = o$start1[i] + sequence(o$end1 - o$start1) - 1, y1 = o$start2[i], y2 = o$end2[i], v = o[[track]][i])
+        }))
+        for (p in IGNORE_BELOW) {
+            scale <- p[1]
+            got <- insulation(tracks, scale, p[2], p[3], ignore_below = p[4])
+            got <- got[got$chrom == "chr1", ]
+            y1 <- pmax(objs$y1, objs$x + max(p[3], p[4]) + 1)
+            y2 <- pmin(objs$y2, objs$x + 2 * scale + 1)
+            window <- function(x_from, x_to, y_from, y_to) {
+                n <- pmax(pmin(y2, y_to) - pmax(y1, y_from), 0)
+                sum((objs$v * n)[objs$x >= x_from & objs$x < x_to])
+            }
+            expected <- vapply(seq_len(nrow(got)), function(i) {
+                # the bin's square, cut to the band of the copies
+                cell <- gintervals.2d.band_intersect(
+                    gintervals.2d("chr1", got$start[i], got$end[i], "chr1", got$start[i], got$end[i]), c(-2 * scale, -p[4])
+                )
+                if (is.null(cell) || !nrow(cell)) {
+                    return(NaN)
+                }
+                big <- window(cell$start1 - scale, cell$end1 + scale, cell$start2 - scale, cell$end2 + scale)
+                ins <- window(cell$start1 - scale, cell$end1, cell$start2, cell$end2 + scale)
+                if (big == 0 || ins == 0) NaN else log2(ins / (big + 10))
+            }, numeric(1))
+            info <- paste(c(tracks, p), collapse = " ")
+            expect_equal(is.nan(got$insu_out), is.nan(expected), info = info)
+            expect_equal(got$insu_out, expected, tolerance = 1e-6, info = info)
+            expect_gt(sum(!is.nan(expected)), 0)
+        }
+    }
+})
+
+test_that("with ignore_below the values are those of the lab's function", {
+    insulation_db()
+    # the calls of schic2's analysis/data_generation.r
+    copy <- new.env()
+    source(test_path("fixtures/insulation/schic2.R"), local = copy)
+    # whole counts, whose sums the copy's virtual tracks hold exactly
+    contacts <- read.delim(test_path("fixtures/insulation/contacts.tsv"))
+    contacts$value <- ceiling(contacts$value)
+    file <- withr::local_tempfile()
+    write.table(contacts, file, sep = "\t", quote = FALSE, row.names = FALSE)
+    suppressMessages(gtrack.2d.import_contacts("counts", "", file))
+    n <- 0
+    for (p in IGNORE_BELOW) {
+        # the copy warns that ALLGENOME is deprecated
+        suppressWarnings(suppressMessages(copy$gtrack.2d.gen_insu_track("counts", p[1],
+            res = p[2], min_diag_d = p[3], new_track = "insu_copy", ignore_below = p[4]
+        )))
+        got <- insulation("counts", p[1], p[2], p[3], p[4])
+        exp <- gextract("insu_copy", gintervals.all(), iterator = giterator.intervals(intervals = gintervals.all(), iterator = p[2]))
+        exp <- exp[order(match(as.character(exp$chrom), as.character(gintervals.all()$chrom)), exp$start), ]
+        expect_equal(got$start, exp$start)
+        # the copy has no value where no contact lies between ignore_below and min_diag_d
+        ok <- is.finite(exp$insu_copy)
+        if (p[3] <= p[4]) {
+            expect_equal(ok, is.finite(got$insu_out))
+        }
+        expect_identical(got$insu_out[ok], exp$insu_copy[ok], info = paste(p, collapse = " "))
+        n <- n + sum(ok)
+        gtrack.rm("insu_copy", force = TRUE)
+    }
+    expect_gt(n, 200)
+})
+
+test_that("ignore_below is an argument of the lab's calls, and 0 changes nothing", {
+    insulation_db()
+    # by name, and by position after the named ones
+    gtrack.2d.gen_insu_track("contacts", 20000, res = 20000, min_diag_d = 8192, new_track = "by_name", ignore_below = 1024)
+    gtrack.2d.gen_insu_track("contacts", 20000, res = 20000, min_diag_d = 8192, new_track = "by_position", 1024)
+    files <- function(track) unname(tools::md5sum(list.files(.track_dir(track), full.names = TRUE)))
+    expect_identical(files("by_name"), files("by_position"))
+    expect_equal(
+        gtrack.attr.get("by_position", "description"),
+        "Insulation of contacts: scale 20000, res 20000, min_diag_d 8192, ignore_below 1024"
+    )
+    expect_equal(gtrack.attr.get("by_position", "created.by"), paste0(
+        "gtrack.2d.gen_insu_track(\"contacts\", 20000, 20000, min_diag_d = 8192, ",
+        "new_track = \"by_position\", ignore_below = 1024, description)"
+    ))
+    gtrack.2d.gen_insu_track("contacts", 20000, 20000, 8192, "without")
+    gtrack.2d.gen_insu_track("contacts", 20000, 20000, 8192, "zero", ignore_below = 0)
+    expect_identical(files("without"), files("zero"))
+    expect_false(identical(files("without"), files("by_name")))
+    expect_no_match(gtrack.attr.get("zero", "created.by"), "ignore_below")
 })
 
 test_that("one process and several write the same files", {
@@ -153,6 +257,10 @@ test_that("invalid arguments are errors that create no track", {
     expect_error(call(res = 2^32), "too large")
     expect_error(call(min_diag_d = -1), "min_diag_d")
     expect_error(call(min_diag_d = 40000), "2 \\* scale")
+    expect_error(call(ignore_below = -1), "ignore_below")
+    expect_error(call(ignore_below = "joint"), "ignore_below")
+    expect_error(call(ignore_below = 999), "less than res - 1")
+    expect_error(call(res = 50000, ignore_below = 40000), "ignore_below must be less than 2 \\* scale")
     expect_error(call(new_track = "dense_track"), "already exists")
     expect_error(call(new_track = NA), "new_track")
     expect_error(call(description = 5), "description")
