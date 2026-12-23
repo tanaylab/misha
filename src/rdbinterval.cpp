@@ -935,11 +935,16 @@ bool IntervUtils::is_data_size_unlimited() const
 	return get_max_data_size() >= misha::config::MAX_DATA_SIZE_NO_LIMIT;
 }
 
-uint64_t IntervUtils::get_kid_buf_size(unsigned num_kids, uint64_t num_bufs, uint64_t record_size) const
+uint64_t IntervUtils::get_kid_buf_size(unsigned num_kids, uint64_t num_bufs, uint64_t record_size, uint64_t fixed_size) const
 {
-	if (!is_data_size_unlimited())
-		return (uint64_t)ceil(get_max_data_size() / (double)num_kids);
-	return max(get_ram_shm_size() / (max(num_bufs, (uint64_t)1) * record_size), (uint64_t)1);
+	const uint64_t size = is_data_size_unlimited() ? numeric_limits<uint64_t>::max() : (uint64_t)ceil(get_max_data_size() / (double)num_kids);
+	uint64_t ram = get_ram_shm_size();
+	if (process_memory_limit()) {
+		const uint64_t fixed = num_kids * (fixed_size + 2 * sizeof(uint64_t));
+		ram = ram > fixed ? (ram - fixed) / 2 : 0;
+	} else if (!is_data_size_unlimited())
+		return size;
+	return min(size, max(ram / (max(num_bufs, (uint64_t)1) * record_size), (uint64_t)1));
 }
 
 // Original 2-parameter version for backward compatibility

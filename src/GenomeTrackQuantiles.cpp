@@ -17,6 +17,7 @@
 #include "rdbinterval.h"
 #include "rdbutils.h"
 #include "BinsManager.h"
+#include "CpuCount.h"
 #include "GenomeTrack.h"
 #include "GIntervalsBigSet1D.h"
 #include "GIntervalsBigSet2D.h"
@@ -328,7 +329,9 @@ SEXP gquantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 
 		if (num_kids) {
 			// Each kid's sample goes into the shared memory as a fixed-size block
-			uint64_t kid_rnd_sampling_buf_size = iu.get_kid_buf_size(num_kids, num_kids, sizeof(double));
+			uint64_t kid_rnd_sampling_buf_size = iu.get_kid_buf_size(num_kids, num_kids, sizeof(double),
+				4 * sizeof(uint64_t) + 2 * iu.get_quantile_edge_data_size() * sizeof(double));
+			const bool bounded_by_ram = kid_rnd_sampling_buf_size < (uint64_t)ceil(iu.get_max_data_size() / (double)num_kids);
 			uint64_t estimated_bins = iu.estimate_num_bins(_iterator_policy, intervals1d, intervals2d);
 			if (estimated_bins > 0 && estimated_bins < kid_rnd_sampling_buf_size)
 				kid_rnd_sampling_buf_size = estimated_bins;
@@ -598,9 +601,12 @@ SEXP gquantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 					// calculate the percentiles
 					if (calc_medians(sp, percentiles, medians, 0))
 						add_pending_diagnostic(iu.get_env(), "warning",
-								iu.is_data_size_unlimited() ?
+								bounded_by_ram ?
+								(process_memory_limit() ?
 								"The data was sampled to fit the limit and the resulted quantiles are hence approximate.\n"
-								"(gmax.data.size sets no limit, so the samples were bounded by half the RAM or the job's memory limit, at most gmax.mem.usage)" :
+								"(The samples were bounded by the memory limit of the job, at most gmax.mem.usage)" :
+								"The data was sampled to fit the limit and the resulted quantiles are hence approximate.\n"
+								"(gmax.data.size sets no limit, so the samples were bounded by half the RAM, at most gmax.mem.usage)") :
 								"The data was sampled to fit the limit and the resulted quantiles are hence approximate.\n"
 								"(The limit can be controlled by gmax.data.size limit)");
 				}

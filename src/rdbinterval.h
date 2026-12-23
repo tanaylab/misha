@@ -392,8 +392,11 @@ public:
 	// The size, in records of record_size bytes, of a fixed-size buffer a kid hands over through
 	// the shared memory (a quantile or correlation sample), when num_bufs such buffers go into
 	// it: gmax.data.size / num_kids, as it always was, for any finite limit. With no limit that
-	// fits no arena that can be mapped, so the buffers split the RAM-sized one instead.
-	uint64_t get_kid_buf_size(unsigned num_kids, uint64_t num_bufs, uint64_t record_size) const;
+	// fits no arena that can be mapped, so the buffers split the RAM-sized one instead. Under a
+	// memory limit of the process's cgroup, which kills a process that exceeds it, the kids'
+	// buffers, their copy in the arena and its fixed-size part (fixed_size bytes per kid) fit
+	// into get_ram_shm_size() together.
+	uint64_t get_kid_buf_size(unsigned num_kids, uint64_t num_bufs, uint64_t record_size, uint64_t fixed_size = 0) const;
 
 	// Returns the threshold for creating a big intervals set
 	uint64_t get_big_intervals_size() const { return m_config.get_big_intervals_size(); }

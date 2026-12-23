@@ -657,6 +657,9 @@ public:
 	// Whether the parent runs a multitasked call again in one process after this error: the result did
 	// not fit into the shared memory, and that is not because of the memory limit of the job
 	static bool reruns_in_one_process(const char *msg);
+	// The error for results of the kids that do not fit into the shared memory sized from the RAM or
+	// the memory limit
+	[[noreturn]] static void res_over_ram_error();
 
 	// Counts the R evaluations that eval_in_R() is running, one inside the other (see handle_error)
 	struct EvalDepth {

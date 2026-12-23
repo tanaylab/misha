@@ -100,3 +100,17 @@ test_that("a result over half the memory limit is an error, not a kill", {
     # the option is not changed by the limit
     withr::with_options(list(gmax.data.size = 1000), expect_error(large(), "exceeded the maximum allowed \\(1000 "))
 })
+
+test_that("multitasked gquantiles over half the memory limit samples, with a warning", {
+    skip_if(parallel::detectCores() < 2L, "Multitasking test needs at least 2 cores")
+    create_isolated_test_db()
+    withr::local_options(gmax.processes = 2L, gmax.processes2core = 2L, gmin.scope4process = 0L, gmultitasking = TRUE)
+    quantiles <- function() gquantiles("test.fixedbin", c(0.001, 0.5), gintervals(c(1, 2), 0, 1.5e7), iterator = 10) # 3,000,000 values
+    exact <- quantiles()
+    withr::local_envvar(MISHA_TEST_MEMORY_LIMIT = as.character(256L * 2L^20L))
+    expect_identical(expect_no_warning(quantiles()), exact)
+    withr::local_envvar(MISHA_TEST_MEMORY_LIMIT = as.character(32L * 2L^20L))
+    expect_warning(sampled <- quantiles(), "approximate.*memory limit of the job")
+    expect_identical(sampled[[1]], exact[[1]]) # among the lowest 100,000 values
+    expect_equal(sampled[[2]], exact[[2]], tolerance = 0.05)
+})
