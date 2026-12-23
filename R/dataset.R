@@ -475,6 +475,7 @@ gdataset.save <- function(path, description, tracks = NULL, intervals = NULL,
                     .gwith_umask(file.copy(source_path, dirname(dest_path), recursive = TRUE)),
                     sprintf("copy track %s from %s to %s", track, source_path, dirname(dest_path))
                 )
+                .gdataset_rm_writer_files(dest_path)
             }
         }
     }
@@ -506,6 +507,7 @@ gdataset.save <- function(path, description, tracks = NULL, intervals = NULL,
                     .gwith_umask(file.copy(source_file, dirname(dest_path), recursive = TRUE)),
                     sprintf("copy interval set %s from %s to %s", interval, source_file, dirname(dest_path))
                 )
+                .gdataset_rm_writer_files(dest_path)
             }
             # a small set's attributes are in a file next to it (a big set's are inside its directory)
             source_attr <- sub("\\.interv$", ".iattr", source_file)
@@ -816,4 +818,10 @@ gdataset.example_path <- function() {
     result <- .gdb.scan_db_fast(db)
     if (use_cache) assign(cache_key, result, envir = .gdb.scan_cache)
     result
+}
+
+# Removes from a copied track or interval set the lock files and the temporary files of writers
+.gdataset_rm_writer_files <- function(path) {
+    files <- list.files(path, all.files = TRUE, recursive = TRUE, full.names = TRUE)
+    unlink(files[.gdb.is_writer_file(files)])
 }

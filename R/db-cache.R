@@ -10,6 +10,10 @@
 #' working directory. Otherwise 'gdb.reload' attempts to use the cached list
 #' that resides in 'GROOT/.db.cache' file.
 #'
+#' A track that another session created, or that was copied into the database
+#' by hand, after the database was opened is not known to the session until
+#' 'gdb.reload' is called. The errors that name such a track say so.
+#'
 #' @param rescan indicates whether the file structure should be rescanned
 #' @seealso \code{\link{gdb.init}}, \code{\link{gdb.create}},
 #' \code{\link{gdir.cd}},

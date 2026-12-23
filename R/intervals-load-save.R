@@ -333,7 +333,7 @@
     .gcheckroot()
 
     if (is.character(intervals.set) && length(intervals.set) == 1 && is.na(match(intervals.set, get("GINTERVS", envir = .misha))) && is.na(match(intervals.set, get("GTRACKS", envir = .misha)))) {
-        stop(sprintf("Intervals set %s does not exist", intervals.set), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Intervals set %s does not exist", intervals.set), intervals.set), call. = FALSE)
     }
 
     .gintervals.load(intervals.set, chrom, chrom1, chrom2, progress)
