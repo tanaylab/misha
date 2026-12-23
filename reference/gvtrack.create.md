@@ -190,7 +190,7 @@ the start of the iterator interval after all modifier adjustments.
 | 1D intervals | distance.center | NULL | Distance from iterator center to the closest interval center, `NA` if outside all intervals. |
 | 1D intervals | distance.edge | NULL | Edge-to-edge distance from iterator interval to closest source interval (like `gintervals.neighbors`); see notes below for strand handling. |
 | 1D intervals | coverage | NULL | Fraction of iterator length covered by source intervals (after unifying overlaps). |
-| 1D intervals | neighbor.count | Max distance (\>= 0) | Number of source intervals whose edge-to-edge distance from the iterator interval is within params (no unification). |
+| 1D intervals | neighbor.count | Max distance (\>= 0) | Number of source intervals whose edge-to-edge distance from the iterator interval is at most params, as `distance.edge` reports it: 0 for one that overlaps or touches (no unification). |
 
 **2D track summarizers**
 

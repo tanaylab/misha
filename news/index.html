@@ -84,6 +84,8 @@
 <li>
 <strong>Behavior fix:</strong> <code><a href="../reference/gdb.build_genome.html">gdb.build_genome()</a></code> from NCBI names the contigs of a GCA assembly by <code>chrom_naming</code> and writes valid aliases for them.</li>
 <li>Opening a database from many sessions at once no longer leaves its <code>.db.cache</code> marked dirty, which made every later session rescan.</li>
+<li>
+<strong>Behavior fix:</strong> <code>neighbor.count</code> virtual tracks count a source interval at distance exactly <code>params</code>, as <code>distance.edge</code> and <code><a href="../reference/gintervals.neighbors.html">gintervals.neighbors()</a></code> report it.</li>
 <li>A <code>.db.cache</code> lock left by a killed session is recognised as stale also when the file server’s clock differs from the host’s.</li>
 <li>
 <strong>Behavior fix:</strong> <code><a href="../reference/gintervals.annotate.html">gintervals.annotate()</a></code> saves its result to <code>intervals.set.out</code> also when no neighbor is found.</li>

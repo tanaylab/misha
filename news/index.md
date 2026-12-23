@@ -93,6 +93,10 @@
   writes valid aliases for them.
 - Opening a database from many sessions at once no longer leaves its
   `.db.cache` marked dirty, which made every later session rescan.
+- **Behavior fix:** `neighbor.count` virtual tracks count a source
+  interval at distance exactly `params`, as `distance.edge` and
+  [`gintervals.neighbors()`](https://tanaylab.github.io/misha/reference/gintervals.neighbors.md)
+  report it.
 - A `.db.cache` lock left by a killed session is recognised as stale
   also when the file server’s clock differs from the host’s.
 - **Behavior fix:**
