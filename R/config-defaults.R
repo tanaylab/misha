@@ -29,7 +29,7 @@
 
     # Track chunk sizes (for 2D tracks)
     gtrack.chunk.size = 100000, # Chunk size in base pairs
-    gtrack.num.chunks = 0, # Number of chunks (0 = auto)
+    gtrack.num.chunks = 1000, # Max chunks of an open track kept in memory (0 = unlimited)
 
     # Parallelization
     gmax.processes = NULL, # Auto-calculated: min(32, 70% of the cores the session may use)
