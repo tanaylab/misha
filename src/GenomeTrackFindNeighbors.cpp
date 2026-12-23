@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <limits>
 #include <utility>
+#include "DataFrameUtils.h"
 #include "rdbinterval.h"
 #include "rdbprogress.h"
 #include "rdbutils.h"
@@ -298,6 +299,18 @@ static int64_t get_dist_arg(SEXP x, const char *name)
 	return (int64_t)std::max(-1e18, std::min(1e18, v));
 }
 
+// An interval of the second set in the tree of its chromosome that the neighbors are searched in. Measured in 1D: 184
+// bytes while the tree is made.
+static const uint64_t FINDER_INTERVAL_BYTES = 200;
+
+// A row of the result: the vector of the neighbors while it grows, or with the data frame, whose columns are
+// those of both intervals, the distances and the row names
+static void set_neighbors_record_bytes(IntervUtils &iu, SEXP intervs1, SEXP intervs2, uint64_t neighbor_bytes, unsigned num_dists)
+{
+	const uint64_t df_bytes = DataFrameUtils::row_bytes(intervs1) + DataFrameUtils::row_bytes(intervs2) + num_dists * sizeof(double) + sizeof(int);
+	iu.set_record_bytes("gintervals.neighbors", neighbor_bytes + max(neighbor_bytes, df_bytes), "rows", neighbor_bytes);
+}
+
 extern "C" {
 
 SEXP gfind_neighbors(SEXP _intervs1, SEXP _intervs2, SEXP _maxneighbors, SEXP _distrange_start, SEXP _distrange_end,
@@ -310,6 +323,7 @@ SEXP gfind_neighbors(SEXP _intervs1, SEXP _intervs2, SEXP _maxneighbors, SEXP _d
 		GIntervals2D intervals2d[2];
 
 		IntervUtils iu(_envir);
+		iu.set_record_func("gintervals.neighbors");
 		_intervs1 = iu.convert_rintervs(_intervs1, &intervals1d[0], &intervals2d[0]);
 		_intervs2 = iu.convert_rintervs(_intervs2, &intervals1d[1], &intervals2d[1]);
 
@@ -354,6 +368,7 @@ SEXP gfind_neighbors(SEXP _intervs1, SEXP _intervs2, SEXP _maxneighbors, SEXP _d
 				return R_NilValue;
 
 			vector<IntervNeighbor> result;
+			set_neighbors_record_bytes(iu, _intervs1, _intervs2, sizeof(IntervNeighbor), 1);
 
 			intervals1d[0].sort();
 			// Ties do not depend on this order (see IntervNeighbor); stable to keep it the same on
@@ -378,6 +393,7 @@ SEXP gfind_neighbors(SEXP _intervs1, SEXP _intervs2, SEXP _maxneighbors, SEXP _d
 
 				if (iinterv->chromid != chromid) {
 					chromid = iinterv->chromid;
+					iu.verify_memory_now(NULL, intervals1d[1].size(chromid), FINDER_INTERVAL_BYTES, "intervals of a chromosome");
 					segment_finder.reset(0, iu.get_chromkey().get_chrom_size(chromid));
 
 					for (intervals1d[1].begin_chrom_iter(chromid); !intervals1d[1].isend_chrom(); intervals1d[1].next_in_chrom()) {
@@ -528,6 +544,7 @@ SEXP gfind_neighbors(SEXP _intervs1, SEXP _intervs2, SEXP _maxneighbors, SEXP _d
 				return R_NilValue;
 
 			vector<IntervNeighbor2D> result;
+			set_neighbors_record_bytes(iu, _intervs1, _intervs2, sizeof(IntervNeighbor2D), 2);
 
 			intervals2d[0].sort();
 			intervals2d[1].sort();
@@ -546,6 +563,7 @@ SEXP gfind_neighbors(SEXP _intervs1, SEXP _intervs2, SEXP _maxneighbors, SEXP _d
 				if (iinterv->chromid1() != chromid1 || iinterv->chromid2() != chromid2) {
 					chromid1 = iinterv->chromid1();
 					chromid2 = iinterv->chromid2();
+					iu.verify_memory_now(NULL, intervals2d[1].size(chromid1, chromid2), FINDER_INTERVAL_BYTES, "intervals of a chromosome pair");
 					qtree.reset(0, 0, iu.get_chromkey().get_chrom_size(chromid1), iu.get_chromkey().get_chrom_size(chromid2));
 
 					for (intervals2d[1].begin_chrom_iter(chromid1, chromid2); !intervals2d[1].isend_chrom(); intervals2d[1].next_in_chrom()) {

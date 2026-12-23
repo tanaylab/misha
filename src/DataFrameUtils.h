@@ -1,6 +1,7 @@
 #ifndef DATAFRAMEUTILS_H_
 #define DATAFRAMEUTILS_H_
 
+#include <cstdint>
 #include <R.h>
 #include <Rinternals.h>
 
@@ -23,6 +24,9 @@ public:
 	// Creates a data frame with given number or rows and columns. The data frame returned is still half baked.
 	// Column names and the columns themselves must be defined later manually or via define_data_frame_cols.
 	// If attrs_src is not R_NilValue, the attributes of the new data frame are copied from it.
+	// The bytes per row of the columns of a data frame; 0 for anything else
+	static uint64_t row_bytes(SEXP df);
+
 	static SEXP create_data_frame(int numrows, int numcols, SEXP attrs_src = R_NilValue);
 
 	// Copies columns definitions from src (must be a data frame) to tgt starting from column 'tgt_col_offset'.

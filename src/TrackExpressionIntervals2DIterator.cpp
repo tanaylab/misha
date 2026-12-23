@@ -62,9 +62,9 @@ bool TrackExpressionIntervals2DIterator::next()
 					if (m_scope_qtree.get_num_objs() >= m_max_data_size)
 						verror("2D iterator run out of memory limit for storing scope intevals for (%s, %s).\n"
 							   "To reduce memory usage please choose a smaller intervals set.\n"
-							   "Note: the memory limit is controlled via gmax.data.size option (see options, getOptions).",
+							   "Note: the memory limit is controlled via %s option (see options, getOptions).",
 							   m_chromkey->id2chrom(m_scope->cur_interval().chromid1()).c_str(),
-							   m_chromkey->id2chrom(m_scope->cur_interval().chromid2()).c_str());
+							   m_chromkey->id2chrom(m_scope->cur_interval().chromid2()).c_str(), scope_limit_option());
 					m_scope_qtree.insert(m_scope->cur_interval());
 				}
 			}

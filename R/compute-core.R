@@ -233,6 +233,15 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
             if (!is.null(intervals)) {
                 if (.ggetOption("gmultitasking")) {
                     strategy <- .gmultitasking_strategy(tracks, intervals, iterator, file, intervals.set.out, band)
+                    # Each worker of the track strategy makes all the rows, and hands them over serialized. The tile
+                    # strategy checks the rows as they are made: it takes over also when their number is not known.
+                    if (identical(strategy, "tracks") && .process_memory_limit() > 0) {
+                        rows <- .gextract_most_rows(intervals, .iterator)
+                        workers <- min(length(tracks), .ggetOption("gmax.processes"))
+                        if (rows > .gmax_rows(100 * workers + 24 * length(tracks))) {
+                            strategy <- "tiles"
+                        }
+                    }
                     # Track-parallel cbinds per-worker results in R; it can't ask C++ to
                     # attach the input intervals data frame, so intervals_join="intervals"
                     # must force the C++ multitask path. intervals_join="none" stays
@@ -504,6 +513,7 @@ gextract.matrix <- function(..., intervals = NULL, iterator = 1, colnames = NULL
     num_exprs <- length(exprs)
     res_size <- num_intervals * num_bins
 
+    .gverify_memory("gextract.matrix", res_size * num_exprs, 8, "cells")
     res <- array(NaN, dim = c(num_intervals, num_bins, num_exprs))
     intervals <- intervals[, c("chrom", "start", "end")]
     # the intervals given to gextract and the row of the result of each
@@ -524,8 +534,13 @@ gextract.matrix <- function(..., intervals = NULL, iterator = 1, colnames = NULL
             )
         }
     }
-    # about 1e7 values per gextract call, within gmax.data.size rows
-    chunk_rows <- max(1, floor(min(1e7 / num_exprs, .ggetOption("gmax.data.size", 1e7)) / num_bins))
+    # about 1e7 values per gextract call, within gmax.data.size rows. (Under a memory limit of the job the matrix
+    # is filled first, so that what is left for the calls is known.)
+    max_rows <- min(1e7 / num_exprs, .ggetOption("gmax.data.size", 1e7))
+    if (.process_memory_limit() > 0) {
+        max_rows <- min(max_rows, .gmax_rows(80 + 20 * num_exprs + if (relative) 100 else 0))
+    }
+    chunk_rows <- max(1, floor(max_rows / num_bins))
 
     for (first in seq(1, by = chunk_rows, length.out = ceiling(nrow(intervals) / chunk_rows))) {
         rows <- first:min(first + chunk_rows - 1, nrow(intervals))
@@ -598,10 +613,14 @@ gextract.matrix <- function(..., intervals = NULL, iterator = 1, colnames = NULL
     n2 <- height / h
     num_exprs <- length(exprs)
     res_size <- num_intervals * n1 * n2
+    .gverify_memory("gextract.matrix", res_size * num_exprs, 8, "cells")
     res <- array(NaN, dim = c(num_intervals, n1, n2, num_exprs))
 
     # a row of a 2D result, its coordinates and values, takes several hundred bytes at the peak
     chunk_cells <- max(1, floor(min(2e6 / (num_exprs + 1), .ggetOption("gmax.data.size", 1e7))))
+    if (.process_memory_limit() > 0) {
+        chunk_cells <- max(1, floor(min(chunk_cells, .gmax_rows(400 + 24 * num_exprs))))
+    }
     # the blocks of an interval: rows of cells, or parts of one row
     block_cols <- min(n2, chunk_cells)
     block_rows <- max(1, min(n1, chunk_cells %/% block_cols))

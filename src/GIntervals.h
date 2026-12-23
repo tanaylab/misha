@@ -2,6 +2,7 @@
 #define _GINTERVALS_H_INCLUDED_
 
 #include <cstdint>
+#include <functional>
 #include "GIntervalsFetcher1D.h"
 
 //------------------------------------- GIntervals ----------------------------------------------
@@ -24,10 +25,12 @@ public:
 	static void unify(const GIntervals &intervs1, const GIntervals &intervs2, GIntervals &res_intervs);
 
 	// calculates intersection of two sets of intervals
-	static void intersect(const GIntervals &intervs1, const GIntervals &intervs2, GIntervals &res_intervs);
+	static void intersect(const GIntervals &intervs1, const GIntervals &intervs2, GIntervals &res_intervs,
+						  const std::function<void(uint64_t)> &verify_size = nullptr);
 
 	// calculates diff of two sets of intervals (set1-set2)
-	static void diff(const GIntervals &intervs1, const GIntervals &intervs2, GIntervals &res_intervs);
+	static void diff(const GIntervals &intervs1, const GIntervals &intervs2, GIntervals &res_intervs,
+					 const std::function<void(uint64_t)> &verify_size = nullptr);
 
 	void read(const GenomeChromKey &chromkey, std::istream &tab, int nostrand=0); // throws TGLException<GInterval>
     void read_bed(const GenomeChromKey &chromkey, std::istream &bed); // throws TGLException<GInterval>

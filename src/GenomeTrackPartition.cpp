@@ -139,6 +139,7 @@ SEXP C_gpartition(SEXP _intervals, SEXP _track_expr, SEXP _breaks, SEXP _include
 		GIntervals res_intervals;
 		vector<int> res_bins;
 		IntervUtils iu(_envir);
+		iu.set_record_func("gpartition");
 		TrackExprScanner scanner(iu);
 		GIntervalsFetcher1D *intervals1d = NULL;
 		GIntervalsFetcher2D *intervals2d = NULL;
@@ -152,6 +153,11 @@ SEXP C_gpartition(SEXP _intervals, SEXP _track_expr, SEXP _breaks, SEXP _include
 		SEXP answer = R_NilValue;
 
 		scanner.begin(_track_expr, intervals1d, intervals2d, _iterator_policy, _band);
+
+		// The vectors of the intervals and their bins while they grow, or with the data frame. Measured in
+		// 1D: 65 to 67 bytes.
+		const uint64_t interval_bytes = scanner.get_iterator()->is_1d() ? sizeof(GInterval) : sizeof(GInterval2D);
+		iu.set_record_bytes("gpartition", 2 * interval_bytes + sizeof(int), "intervals", interval_bytes + sizeof(int));
 
 		if (scanner.get_iterator()->is_1d()) {
 			int last_bin = -1;

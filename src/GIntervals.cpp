@@ -107,7 +107,7 @@ void GIntervals::unify(const GIntervals &intervs1, const GIntervals &intervs2, G
 	res_intervs.unify_overlaps();
 }
 
-void GIntervals::intersect(const GIntervals &intervs1, const GIntervals &intervs2, GIntervals &res_intervs)
+void GIntervals::intersect(const GIntervals &intervs1, const GIntervals &intervs2, GIntervals &res_intervs, const function<void(uint64_t)> &verify_size)
 {
 	// use local state to track virtual start positions
 	// instead of copying entire input vectors
@@ -139,6 +139,8 @@ void GIntervals::intersect(const GIntervals &intervs1, const GIntervals &intervs
 				int64_t end = min(iintervs[0]->end, iintervs[1]->end);
 
 				res_intervs.push_back(GInterval(iintervs[0]->chromid, start, end, 0));
+				if (verify_size)
+					verify_size(res_intervs.size());
 				for (int i = 0; i < 2; i++) {
 					if (iintervs[i]->end == end) {
 						++iintervs[i];
@@ -162,7 +164,7 @@ void GIntervals::intersect(const GIntervals &intervs1, const GIntervals &intervs
 	}
 }
 
-void GIntervals::diff(const GIntervals &intervs1, const GIntervals &intervs2, GIntervals &res_intervs)
+void GIntervals::diff(const GIntervals &intervs1, const GIntervals &intervs2, GIntervals &res_intervs, const function<void(uint64_t)> &verify_size)
 {
 	// Optimized version: use local state to track virtual start positions
 	// instead of copying entire input vectors
@@ -183,6 +185,8 @@ void GIntervals::diff(const GIntervals &intervs1, const GIntervals &intervs2, GI
 		if (iintervs[0]->chromid == iintervs[1]->chromid) {
 			if (eff_start0 < eff_start1 && iintervs[0]->end <= eff_start1) {
 				res_intervs.push_back(GInterval(iintervs[0]->chromid, eff_start0, iintervs[0]->end, 0));
+				if (verify_size)
+					verify_size(res_intervs.size());
 				++iintervs[0];
 				use_virt[0] = false;
 			}
@@ -194,8 +198,11 @@ void GIntervals::diff(const GIntervals &intervs1, const GIntervals &intervs2, GI
 				int64_t intersect_start = max(eff_start0, eff_start1);
 				int64_t intersect_end = min(iintervs[0]->end, iintervs[1]->end);
 
-				if (eff_start0 < intersect_start)
+				if (eff_start0 < intersect_start) {
 					res_intervs.push_back(GInterval(iintervs[0]->chromid, eff_start0, intersect_start, 0));
+					if (verify_size)
+						verify_size(res_intervs.size());
+				}
 
 				for (int i = 0; i < 2; i++) {
 					if (iintervs[i]->end == intersect_end) {
@@ -216,6 +223,8 @@ void GIntervals::diff(const GIntervals &intervs1, const GIntervals &intervs2, GI
 				if (!idx) {
 					int64_t eff_start = use_virt[0] ? virt_start[0] : iintervs[0]->start;
 					res_intervs.push_back(GInterval(iintervs[0]->chromid, eff_start, iintervs[0]->end, 0));
+					if (verify_size)
+						verify_size(res_intervs.size());
 				}
 				++iintervs[idx];
 				use_virt[idx] = false;
@@ -229,6 +238,8 @@ void GIntervals::diff(const GIntervals &intervs1, const GIntervals &intervs2, GI
 			res_intervs.push_back(GInterval(iintervs[0]->chromid, virt_start[0], iintervs[0]->end, 0));
 			++iintervs[0];
 		}
+		if (verify_size)
+			verify_size(res_intervs.size() + (intervends[0] - iintervs[0]));
 		for (const_iterator iinterv = iintervs[0]; iinterv != intervends[0]; ++iinterv)
 			res_intervs.push_back(*iinterv);
 	}

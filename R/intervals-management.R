@@ -399,6 +399,7 @@ gintervals.save <- function(intervals.set.out = NULL, intervals = NULL) {
     # aliases ("1", "MT") by their canonical names: the big-set path below takes each chromosome's
     # rows by the canonical name, and would drop the others
     if (is.data.frame(intervals)) {
+        .gverify_memory("gintervals.save", nrow(intervals), 150)
         intervals <- .gintervals.canonical_chroms(intervals)
     }
 

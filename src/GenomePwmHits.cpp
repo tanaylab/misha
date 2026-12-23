@@ -26,6 +26,7 @@ SEXP C_gintervals_pwm_hits(SEXP _intervals, SEXP _params, SEXP _envir)
 		RdbInitializer rdb_init;
 
 		IntervUtils iu(_envir);
+		iu.set_record_func("gintervals.pwm_hits");
 		GIntervalsFetcher1D *intervals = NULL;
 		iu.convert_rintervs(_intervals, &intervals, NULL);
 		unique_ptr<GIntervalsFetcher1D> intervals_guard(intervals);
@@ -45,6 +46,11 @@ SEXP C_gintervals_pwm_hits(SEXP _intervals, SEXP _params, SEXP _envir)
 		vector<double> scores;
 		vector<int> ids;
 		vector<PWMScorer::Hit> hits;
+
+		// the vectors of the hits (an interval, the strand, the score and the ID) and the data frame
+		const uint64_t cols_bytes = 2 * sizeof(int) + sizeof(double);
+		iu.set_record_bytes("gintervals.pwm_hits", sizeof(GInterval) + IntervalConverter::INTERV1D_ROW_BYTES + 2 * cols_bytes, "intervals",
+							sizeof(GInterval) + cols_bytes);
 
 		for (intervals->begin_iter(); !intervals->isend(); intervals->next()) {
 			check_interrupt();

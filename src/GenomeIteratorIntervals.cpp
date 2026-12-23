@@ -43,6 +43,7 @@ SEXP giterator_intervals(SEXP _expr, SEXP _intervals, SEXP _iterator_policy, SEX
 		string intervset_out = Rf_isNull(_intervals_set_out) ? "" : CHAR(STRING_ELT(_intervals_set_out, 0));
 
 		IntervUtils iu(_envir);
+		iu.set_record_func("giterator.intervals");
 		SEXP answer = R_NilValue;
 
 		// Handle interval_relative mode separately
@@ -61,6 +62,9 @@ SEXP giterator_intervals(SEXP _expr, SEXP _intervals, SEXP _iterator_policy, SEX
 			// Create and run the interval-relative iterator
 			TrackExpressionIntervalRelativeBinIterator iterator;
 			iterator.begin(src_intervals, binsize, partial_bins_mode, src_intervals);
+
+			// as below, with the vector of the IDs
+			iu.set_record_bytes("giterator.intervals", 2 * sizeof(GInterval) + sizeof(int64_t), "intervals", sizeof(GInterval) + sizeof(int64_t));
 
 			if (intervset_out.empty()) {
 				// Collect results in memory with intervalID
@@ -125,7 +129,16 @@ SEXP giterator_intervals(SEXP _expr, SEXP _intervals, SEXP _iterator_policy, SEX
 		intervals2d->verify_no_overlaps(iu.get_chromkey());
 
 		TrackExprScanner scanner(iu);
+		// (counted before the scan starts: both iterate the intervals)
+		const uint64_t num_bins = iu.memory_budget() ? iu.estimate_num_bins(_iterator_policy, intervals1d, intervals2d) : 0;
 		scanner.begin(_expr, intervals1d, intervals2d, _iterator_policy, _band);
+
+		// The vector of the intervals while it grows; with the data frame it takes less. Measured in 1D: 57
+		// bytes.
+		const uint64_t interval_bytes = scanner.get_iterator()->is_1d() ? sizeof(GInterval) : sizeof(GInterval2D);
+		iu.set_record_bytes("giterator.intervals", 2 * interval_bytes, "intervals", interval_bytes);
+		if (intervset_out.empty() && scanner.get_iterator()->is_1d())
+			iu.verify_memory(num_bins);
 
 		if (intervset_out.empty()) {
 			if (scanner.get_iterator()->is_1d()) {

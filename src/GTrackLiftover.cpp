@@ -1,5 +1,6 @@
 #include <cinttypes>
 #include <cstdint>
+#include "GTrack2DImport.h"
 #include "port.h"
 
 #include <cmath>
@@ -465,6 +466,8 @@ static void write_2d_points(const string &infilename, const char *filename, cons
 	uint64_t max_data_size = max(iu.get_max_data_size(), (uint64_t)1);
 	int64_t num_subtrees = max((int64_t)((uint64_t)num_points / max_data_size), (int64_t)1);
 	num_subtrees = (int64_t)1 << (2 * (int)(log2(num_subtrees) / 2));  // round down to a power of 4
+	if (iu.memory_budget())
+		num_subtrees = max(num_subtrees, pair_num_subtrees(iu, num_points, RECT_MEM));
 
 	GenomeTrackRectsPoints gtrack(iu.get_track_chunk_size(), iu.get_track_num_chunks());
 	PointsQuadTreeCachedSerializer serializer;
@@ -1186,6 +1189,8 @@ SEXP gtrack_liftover(SEXP _track,
 				// Collect the mapped rects, then aggregate overlaps into disjoint
 				// rects before inserting (the quadtree forbids overlapping objects).
 				vector<RectVal2D> rects;
+				// the rectangles, their edges sorted in both directions and the quad tree
+				iu.set_record_bytes("gtrack.liftover", 2 * sizeof(RectVal2D) + 4 * sizeof(int64_t) + RECT_MEM, "rectangles of a chromosome pair", sizeof(RectVal2D));
 				buffered_interv.open(buffer_filename.c_str(), "r", chromid1, chromid2);
 				while (buffered_interv.read_interval()) {
 					const GInterval2D &gi = buffered_interv.last_interval();
@@ -1194,6 +1199,7 @@ SEXP gtrack_liftover(SEXP _track,
 					rv.y1 = gi.start2(); rv.y2 = gi.end2();
 					rv.v = buffered_interv.last_val();
 					rects.push_back(rv);
+					iu.verify_collected(rects.size());
 				}
 				buffered_interv.close();
 				unlink(buffer_filename.c_str());

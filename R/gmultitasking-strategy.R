@@ -107,6 +107,39 @@
     "tracks"
 }
 
+# The most rows that gextract gives over 1D intervals: for a bin size, the bins that each interval overlaps; for
+# iterator intervals (a data frame or the name of a set), one for each of them and of the intervals, whose
+# intersections cannot be more when the intervals do not overlap. Inf when it is not known in advance.
+.gextract_most_rows <- function(intervals, iterator) {
+    if (!is.data.frame(intervals) || !isTRUE(.gintervals.is1d(intervals))) {
+        return(Inf)
+    }
+    if (is.numeric(iterator) && length(iterator) == 1 && isTRUE(iterator >= 1)) {
+        binsize <- floor(iterator)
+        return(sum(pmax(ceiling(intervals$end / binsize) - floor(intervals$start / binsize), 1)))
+    }
+    if (is.character(iterator) && length(iterator) == 1 && iterator %in% get("GINTERVS", envir = .misha)) {
+        sizes <- gintervals.chrom_sizes(iterator)
+        num_iterator <- if ("chrom" %in% names(sizes)) sum(sizes$size) else Inf
+    } else if (is.data.frame(iterator) && isTRUE(.gintervals.is1d(iterator))) {
+        num_iterator <- nrow(iterator)
+    } else {
+        return(Inf)
+    }
+
+    n <- nrow(intervals)
+    if (n > 1) {
+        chroms <- as.character(.gnormalize_chrom_names(intervals)$chrom)
+        ord <- order(chroms, intervals$start)
+        prev <- ord[-n]
+        nxt <- ord[-1]
+        if (any(chroms[prev] == chroms[nxt] & intervals$start[nxt] < intervals$end[prev])) {
+            return(Inf)
+        }
+    }
+    num_iterator + n
+}
+
 #' Track-parallel gextract via mclapply
 #'
 #' Splits \code{tracks} into chunks across at most \code{getOption("gmax.processes")}

@@ -99,8 +99,10 @@
 
 # The most bases a chunk of gsynth.train / gsynth.sample holds: max_chunk_size, by default
 # gmax.data.size times the bin size of the iterator, so that the bins of a chunk fit in one
-# gextract. Without a fixed bin size the default is one chunk.
-.gsynth_max_chunk_bases <- function(max_chunk_size, binsize) {
+# gextract. Without a fixed bin size the default is one chunk. Under a memory limit of the job the
+# bins of total_bases that do not fit together are cut into chunks that num_cores processes hold at
+# once.
+.gsynth_max_chunk_bases <- function(max_chunk_size, binsize, total_bases = 0, num_cores = NULL) {
     if (!is.null(max_chunk_size)) {
         if (!is.numeric(max_chunk_size) || length(max_chunk_size) != 1 || is.na(max_chunk_size) || max_chunk_size < 1) {
             stop("max_chunk_size must be a positive number of bases", call. = FALSE)
@@ -110,7 +112,14 @@
     if (is.null(binsize)) {
         return(Inf)
     }
-    .gmax_data_size() * binsize
+    max_bases <- .gsynth_max_bins() * binsize
+    if (total_bases > max_bases) .gsynth_max_bins(1 / .gsynth_process_budget(num_cores)) * binsize else max_bases
+}
+
+# The bins of a chunk whose values gextract holds, with those it was already made of: gmax.data.size, or
+# as many as fit under a memory limit of the job, at about 150 bytes each
+.gsynth_max_bins <- function(share = 1) {
+    if (.process_memory_limit() > 0) .gmax_rows(150, share) else .gmax_data_size()
 }
 
 # The processes that gsynth.train / gsynth.sample in chunks run at once: num_cores, by default
@@ -325,7 +334,7 @@
         )
     }
 
-    max_bins <- .gmax_data_size()
+    max_bins <- .gsynth_max_bins()
     if (is.null(binsize) || !is.finite(max_bins) || !nrow(intervals) ||
         sum(.gsynth_row_bases(intervals, binsize)) / binsize <= max_bins) {
         data <- gextract(exprs, intervals = intervals, iterator = iterator)
@@ -1516,7 +1525,7 @@ gsynth.train <- function(...,
     # summed counts of the chunks are those of all the intervals at once
     chunks <- .gsynth_chunk_rows(
         .gsynth_row_bases(intervals, binsize),
-        .gsynth_max_chunk_bases(max_chunk_size, binsize)
+        .gsynth_max_chunk_bases(max_chunk_size, binsize, sum(.gsynth_row_bases(intervals, binsize)), num_cores)
     )
     n_workers <- .gsynth_num_workers(allow_parallel, num_cores, length(chunks))
 
@@ -2606,7 +2615,7 @@ gsynth.sample <- function(model,
     # Chunks of whole rows, in genome order, as the C++ sampler outputs them: the chunks then
     # join in its order. A call of one chunk draws from seed as is.
     binsize <- if (n_dims == 0) NULL else .gsynth_binsize(.iterator)
-    max_bases <- .gsynth_max_chunk_bases(max_chunk_size, binsize)
+    max_bases <- .gsynth_max_chunk_bases(max_chunk_size, binsize, sum(.gsynth_row_bases(intervals, binsize)), num_cores)
     chunks <- list(seq_len(nrow(intervals)))
     if (sum(.gsynth_row_bases(intervals, binsize)) > max_bases) {
         chrom_order <- match(as.character(.gnormalize_chrom_names(intervals)$chrom), as.character(gintervals.all()$chrom))

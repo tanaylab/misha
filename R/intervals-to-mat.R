@@ -98,6 +98,7 @@ gintervals.to_mat <- function(df, id_col = NULL, value_cols = NULL, labels = TRU
         stop(sprintf("`id_col` not found in `df`: %s", id_col), call. = FALSE)
     }
 
+    .gverify_memory("gintervals.to_mat", nrow(df), 16 * length(value_cols) + if (labels) 120 else 30, "rows")
     mat <- as.matrix(df[, value_cols, drop = FALSE])
 
     if (labels) {

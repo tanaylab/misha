@@ -915,6 +915,23 @@ uint64_t IntervUtils::estimate_num_bins(SEXP iterator_policy, GIntervalsFetcher1
 	return 0;
 }
 
+vector<double> IntervUtils::get_kids_scope_share() const
+{
+	const size_t num_kids = m_kids_intervals1d.size() + m_kids_intervals2d.size();
+	vector<double> share;
+	double range = 0;
+
+	for (GIntervalsFetcher1D *intervs : m_kids_intervals1d) {
+		share.push_back(intervs->range());
+		range += share.back();
+	}
+	if (!m_kids_intervals2d.empty() || range <= 0)
+		return vector<double>(num_kids, 1. / max(num_kids, (size_t)1));
+	for (double &s : share)
+		s /= range;
+	return share;
+}
+
 uint64_t IntervUtils::get_ram_shm_size() const
 {
 	// Half the physical RAM, or half the memory limit of the process's cgroup (a batch job's, a
@@ -994,7 +1011,13 @@ bool IntervUtils::distribute_task(uint64_t res_const_size,    // data size in by
 	// kernel kills a process that writes too much of it: size it from the limit from the start,
 	// unless the kids' fixed-size blocks do not fit into it. A result that exceeds it fails in
 	// allocate_res().
-	const uint64_t ram_shm_size = get_ram_shm_size();
+	// With set_record_bytes() the records that fit in the memory are counted, and the arena takes them.
+	uint64_t ram_shm_size = get_ram_shm_size();
+	uint64_t records_size;
+	if (res_record_size && max_memory_records() != numeric_limits<uint64_t>::max() &&
+		!__builtin_mul_overflow(max_memory_records() + 1, res_record_size, &records_size) &&
+		!__builtin_add_overflow(records_size, const_size, &records_size))
+		ram_shm_size = max(ram_shm_size, records_size);
 	const bool res_size_from_limit = process_memory_limit() && max_res_size > ram_shm_size && const_size <= ram_shm_size;
 	if (res_size_from_limit)
 		max_res_size = ram_shm_size;
@@ -1018,16 +1041,22 @@ bool IntervUtils::distribute_task(uint64_t res_const_size,    // data size in by
 		rdb::prepare4multitasking(res_const_size, res_record_size, ram_shm_size, get_max_mem_usage(), m_num_planned_kids, true);
 	}
 
+	rdb::set_kids_iu(this);
+
 	rdb::warn_if_forks_are_slow(m_envir, m_kids_intervals1d.size() + m_kids_intervals2d.size());
 
 	for (vector<GIntervalsFetcher1D *>::const_iterator ikid_intervs = m_kids_intervals1d.begin(); ikid_intervs != m_kids_intervals1d.end(); ++ikid_intervs) {
-		if (!launch_process())
+		if (!launch_process()) {
+			m_config.start_kid();
 			return true;
+		}
 	}
 
 	for (vector<GIntervalsFetcher2D *>::const_iterator ikid_intervs = m_kids_intervals2d.begin(); ikid_intervs != m_kids_intervals2d.end(); ++ikid_intervs) {
-		if (!launch_process())
+		if (!launch_process()) {
+			m_config.start_kid();
 			return true;
+		}
 	}
 
 	wait_for_kids(*this, num_results);

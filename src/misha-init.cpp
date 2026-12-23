@@ -110,6 +110,8 @@ extern "C" {
     extern SEXP gtrackinfo(SEXP, SEXP, SEXP);
     extern SEXP gprocess_cpu_count(SEXP, SEXP);
     extern SEXP gprocess_memory_limit(SEXP, SEXP);
+    extern SEXP gverify_memory(SEXP, SEXP, SEXP, SEXP);
+    extern SEXP gmax_rows(SEXP, SEXP);
     extern SEXP gtrack_prefetch(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gredb_write_frags(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gredb_write_map(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -290,6 +292,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"gtrackinfo", (DL_FUNC)&gtrackinfo, 3},
     {"gprocess_cpu_count", (DL_FUNC)&gprocess_cpu_count, 2},
     {"gprocess_memory_limit", (DL_FUNC)&gprocess_memory_limit, 2},
+    {"gverify_memory", (DL_FUNC)&gverify_memory, 4},
+    {"gmax_rows", (DL_FUNC)&gmax_rows, 2},
     {"gtrack_prefetch", (DL_FUNC)&gtrack_prefetch, 4},
     {"gredb_write_frags", (DL_FUNC)&gredb_write_frags, 8},
     {"gredb_write_map", (DL_FUNC)&gredb_write_map, 9},

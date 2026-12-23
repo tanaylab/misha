@@ -668,6 +668,8 @@ gintervals.force_range <- function(intervals = NULL, intervals.set.out = NULL) {
     # Fast path: for plain data frames, process all at once (vectorized)
     # This avoids per-chromosome iteration which is O(n*m) for n rows and m chromosomes
     if (is.data.frame(intervals) && is.null(intervals.set.out)) {
+        # (the coordinates are made again twice, with the names of the chromosomes)
+        .gverify_memory("gintervals.force_range", nrow(intervals), 160)
         intervals <- clip_to_range(intervals)
 
         .gverify_max_data_size(nrow(intervals), arguments = "intervals.set.out")
@@ -737,6 +739,7 @@ gintervals.expand <- function(intervals = NULL, expansion = NULL) {
     if (is.character(intervals)) {
         intervals <- gintervals.load(intervals)
     }
+    .gverify_memory("gintervals.expand", nrow(intervals), 170)
     intervals$start <- intervals$start - expansion
     intervals$end <- intervals$end + expansion
     gintervals.force_range(intervals)
@@ -784,6 +787,7 @@ gintervals.promoters <- function(intervals = NULL, upstream = 500, downstream = 
     if (!"strand" %in% colnames(intervals)) {
         stop("intervals must have a strand column (1, -1 or 0)", call. = FALSE)
     }
+    .gverify_memory("gintervals.promoters", nrow(intervals), 230)
     strand <- intervals$strand
     if (!all(strand %in% c(-1, 0, 1))) {
         stop("strand must be 1, -1 or 0", call. = FALSE)
