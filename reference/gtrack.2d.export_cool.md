@@ -84,6 +84,7 @@ Writing the file needs the `hdf5r` package
 
 ## See also
 
+[`gtrack.2d.import_cool`](https://tanaylab.github.io/misha/reference/gtrack.2d.import_cool.md),
 [`gtrack.2d.import_contacts`](https://tanaylab.github.io/misha/reference/gtrack.2d.import_contacts.md),
 [`gpileup`](https://tanaylab.github.io/misha/reference/gpileup.md),
 [`gtrack.export_bigwig`](https://tanaylab.github.io/misha/reference/gtrack.export_bigwig.md)

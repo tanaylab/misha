@@ -21,6 +21,10 @@
   writes 2D contact tracks to `.cool` and `.mcool` files, for cooler,
   cooltools and HiGlass (needs the hdf5r package).
 - New
+  [`gtrack.2d.import_cool()`](https://tanaylab.github.io/misha/reference/gtrack.2d.import_cool.md)
+  creates a 2D rectangles track from a `.cool` or `.mcool` contact
+  matrix, counts or balanced values (needs the hdf5r package).
+- New
   [`gtrack.prefetch()`](https://tanaylab.github.io/misha/reference/gtrack.prefetch.md)
   reads the files of tracks into the page cache ahead of use, so that
   scans of tracks on a network file system are faster.
