@@ -1085,6 +1085,7 @@ gtrack.copy <- function(src = NULL, dest = NULL, db = NULL, overwrite = FALSE) {
         stop(sprintf("Failed to create %s", dest_dir), call. = FALSE)
     }
     contents <- list.files(src_dir, full.names = TRUE, all.files = TRUE, no.. = TRUE)
+    contents <- contents[!.gdb.is_writer_file(contents)]
     for (item in contents) {
         if (!.gwith_umask(file.copy(item, dest_dir, recursive = TRUE, copy.mode = TRUE))) {
             unlink(dest_dir, recursive = TRUE)
@@ -1095,6 +1096,9 @@ gtrack.copy <- function(src = NULL, dest = NULL, db = NULL, overwrite = FALSE) {
     # file.copy() does not report an error that shows only when the copy is closed (a full disk):
     # every file of the copy has the size of its source
     src_files <- list.files(src_dir, all.files = TRUE, no.. = TRUE, recursive = TRUE)
+    writer_files <- .gdb.is_writer_file(src_files)
+    unlink(file.path(dest_dir, src_files[writer_files])) # (those of vars/ were copied with it)
+    src_files <- src_files[!writer_files]
     differ <- src_files[file.size(file.path(src_dir, src_files)) != file.size(file.path(dest_dir, src_files)) |
         is.na(file.size(file.path(dest_dir, src_files)))]
     if (length(differ)) {

@@ -14,7 +14,7 @@
         readonly_attrs <- gdb.get_readonly_attrs()
     }
 
-    .gcall("gset_tracks_attrs", table, remove.others, readonly_attrs, .misha_env())
+    .gcall("gset_tracks_attrs", table, remove.others, readonly_attrs, .gdb.publish_wait, .misha_env())
 }
 
 

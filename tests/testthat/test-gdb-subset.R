@@ -85,7 +85,8 @@ for (format in c("per-chromosome", "indexed")) {
             rel <- paste0(gsub(".", "/", t, fixed = TRUE), ".track")
             src <- file.path(db$root, "tracks", rel)
             dst <- file.path(dest, "tracks", rel)
-            files <- list.files(src, all.files = TRUE, no.. = TRUE)
+            # (the lock of the attributes is not copied)
+            files <- setdiff(list.files(src, all.files = TRUE, no.. = TRUE), ".attributes.lock")
             expect_setequal(list.files(dst, all.files = TRUE, no.. = TRUE), files)
             for (f in files[!dir.exists(file.path(src, files))]) {
                 expect_equal(tools::md5sum(file.path(dst, f))[[1]], tools::md5sum(file.path(src, f))[[1]])

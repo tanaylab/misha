@@ -22,6 +22,8 @@
 * `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
 * `ggenome.implant()` and `ggenome.transplant()` refuse a `trackdb_path` that is the output directory or one above it; with `overwrite = TRUE` that directory was deleted.
 * A failed write of track or interval set attributes, a track variable, the read-only attributes, the column names of an array track or an updated interval set (`gintervals.update()`) leaves the old file as it was. It was lost or cut off.
+* `gtrack.attr.set()`, `gtrack.attr.import()`, `gintervals.attr.set()`, `gintervals.attr.import()` and updates of small sets by `gintervals.update()` from several processes at once are all kept; most were lost.
+* **Behavior fix:** `gtrack.attr.import()` checks the whole table first: one that changes a read-only attribute, or names a track that cannot be written, changes no track.
 
 ### Performance
 

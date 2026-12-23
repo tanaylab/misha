@@ -475,6 +475,7 @@ gdataset.save <- function(path, description, tracks = NULL, intervals = NULL,
                     .gwith_umask(file.copy(source_path, dirname(dest_path), recursive = TRUE)),
                     sprintf("copy track %s from %s to %s", track, source_path, dirname(dest_path))
                 )
+                unlink(file.path(dest_path, .gdb.attributes_lock_names))
             }
         }
     }
@@ -506,6 +507,7 @@ gdataset.save <- function(path, description, tracks = NULL, intervals = NULL,
                     .gwith_umask(file.copy(source_file, dirname(dest_path), recursive = TRUE)),
                     sprintf("copy interval set %s from %s to %s", interval, source_file, dirname(dest_path))
                 )
+                unlink(file.path(dest_path, .gdb.attributes_lock_names))
             }
             # a small set's attributes are in a file next to it (a big set's are inside its directory)
             source_attr <- sub("\\.interv$", ".iattr", source_file)

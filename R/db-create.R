@@ -683,7 +683,7 @@ gdb.subset <- function(path, tracks = NULL, intervals = NULL, chroms = NULL, lin
 .gdb.subset_copy_dir <- function(src, dst, skip, link) {
     dir.create(dst, recursive = TRUE, showWarnings = FALSE)
     files <- list.files(src, all.files = TRUE, recursive = TRUE, no.. = TRUE)
-    files <- files[!files %in% skip]
+    files <- files[!files %in% skip & !.gdb.is_writer_file(files)]
     for (f in files) {
         dir.create(dirname(file.path(dst, f)), recursive = TRUE, showWarnings = FALSE)
         .gdb.subset_place(file.path(src, f), file.path(dst, f), link)

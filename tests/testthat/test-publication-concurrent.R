@@ -417,7 +417,7 @@ test_that("a tracks directory whose lock cannot be opened fails with a clear err
     expect_equal(misha:::.gdb.publish_lock_path(file.path(dir, "t.track")), file.path(normalizePath(dir), ".pymisha-publish.lock"))
     expect_error(
         misha:::.gdb.with_publish_lock(file.path(dir, "t.track"), TRUE),
-        "Cannot publish into .*ro: Failed to open the publication lock"
+        "Cannot publish into .*ro: Failed to open the lock file"
     )
 })
 
