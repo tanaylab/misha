@@ -142,6 +142,7 @@ extern "C" {
     extern SEXP C_gvariants_reach(SEXP, SEXP);
     extern SEXP C_gextract_variants(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_gpileup(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP C_gen_insu_track(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_gseq_edited(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_potts_score_codes_cmp(SEXP, SEXP);
     extern SEXP C_split_by_range_shares(SEXP, SEXP, SEXP);
@@ -309,6 +310,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_gvariants_reach", (DL_FUNC)&C_gvariants_reach, 2},
     {"C_gextract_variants", (DL_FUNC)&C_gextract_variants, 7},
     {"C_gpileup", (DL_FUNC)&C_gpileup, 8},
+    {"C_gen_insu_track", (DL_FUNC)&C_gen_insu_track, 8},
     {"C_gseq_edited", (DL_FUNC)&C_gseq_edited, 9},
     {"C_potts_score_codes_cmp", (DL_FUNC)&C_potts_score_codes_cmp, 2},
     {"C_split_by_range_shares", (DL_FUNC)&C_split_by_range_shares, 3},
