@@ -145,6 +145,13 @@ test_that("under a memory limit of the job the memory decides, and gmax.data.siz
         expect_no_warning(res <- gintervals.quantiles("dense", p, iv, iterator = 1))
     })
     expect_equal(res, exact_iv, tolerance = 1e-12)
+    # without an iterator, whose bins are the track's, and without a limit on the number of values
+    withr::with_options(list(gmax.data.size = Inf), {
+        quantile_kids(expect_no_warning(res <- gintervals.quantiles("dense", p, iv)))
+        quantile_kids(expect_no_warning(all <- gquantiles("dense", p)))
+    })
+    expect_equal(res, gintervals.quantiles("dense", p, iv), tolerance = 1e-12)
+    expect_equal(all, exact, tolerance = 1e-12)
     # and with a gmax.data.size it does not fit in, a sample
     withr::local_options(gmax.data.size = 1e6)
     quantile_kids(expect_warning(gintervals.quantiles("dense", p, iv, iterator = 1), "exceeds the limit \\(1000000\\)"))

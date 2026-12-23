@@ -1078,21 +1078,22 @@ SEXP gintervals_quantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentil
 
 		// a kid holds the values of one interval at a time, up to gmax.data.size of them, as one process does
 		uint64_t kid_rnd_sampling_buf_size = iu.get_max_data_size();
+		// (under a memory limit also the bins of the track, when no iterator is given)
+		const uint64_t estimated_bins = estimate_num_values(iu, _expr, intervals1d, intervals2d, _iterator_policy, _band);
 		bool bounded_by_memory = false;
 		if (iu.memory_budget()) {
 			set_interv_quantiles_record_bytes(iu, is_1d_iterator, num_percentiles, true);
 			if (!do_big_intervset_out)
 				iu.verify_memory(num_intervals);
 			// (together, the kids hold at most the values of all the intervals)
-			const uint64_t num_bins = estimate_num_values(iu, _expr, intervals1d, intervals2d, _iterator_policy, _band);
 			const uint64_t one_fits = max_interv_sample_size(iu, num_intervals, num_percentiles, 1);
-			if (!num_bins || num_bins > one_fits) {
+			if (!estimated_bins || estimated_bins > one_fits) {
 				const uint64_t fits = max_interv_sample_size(iu, num_intervals, num_percentiles, num_kids);
 				bounded_by_memory = fits < kid_rnd_sampling_buf_size;
 				kid_rnd_sampling_buf_size = min(kid_rnd_sampling_buf_size, fits);
 
 				// an interval whose values fit in the memory of one process only
-				if (num_bins && bounded_by_memory && is_1d_iterator) {
+				if (estimated_bins && bounded_by_memory && is_1d_iterator) {
 					GIntervals largest(1);
 					for (intervals1d->begin_iter(); !intervals1d->isend(); intervals1d->next()) {
 						if (intervals1d->cur_interval().range() > largest.front().range())
@@ -1104,7 +1105,6 @@ SEXP gintervals_quantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentil
 				}
 			}
 		}
-		uint64_t estimated_bins = iu.estimate_num_bins(_iterator_policy, intervals1d, intervals2d);
 		if (estimated_bins > 0 && estimated_bins < kid_rnd_sampling_buf_size)
 			kid_rnd_sampling_buf_size = estimated_bins;
 		StreamPercentiler<double> sp(kid_rnd_sampling_buf_size, iu.get_quantile_edge_data_size(), iu.get_quantile_edge_data_size());
