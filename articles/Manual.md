@@ -87,13 +87,13 @@ gdataset.load(shared_annotations)
 
 # List all sources (working db + loaded datasets)
 gdataset.ls()
-#> [1] "/tmp/Rtmpeibmu0/trackdb/test"       "/tmp/Rtmpeibmu0/shared_annotations"
+#> [1] "/tmp/RtmplnPwaF/trackdb/test"       "/tmp/RtmplnPwaF/shared_annotations"
 
 # Get detailed information
 gdataset.ls(dataframe = TRUE)
 #>                                 path tracks_total tracks_visible
-#> 1       /tmp/Rtmpeibmu0/trackdb/test            5              5
-#> 2 /tmp/Rtmpeibmu0/shared_annotations            1              1
+#> 1       /tmp/RtmplnPwaF/trackdb/test            5              5
+#> 2 /tmp/RtmplnPwaF/shared_annotations            1              1
 #>   intervals_total intervals_visible has_metadata writable
 #> 1               1                 1        FALSE     TRUE
 #> 2               0                 0        FALSE    FALSE
@@ -119,8 +119,8 @@ gtrack.copy("dense_track", db = other_dataset)
 
 gdataset.load(other_dataset)
 #> Error:
-#> ! Cannot load dataset '/tmp/Rtmpeibmu0/other_dataset':
-#>   - tracks 'dense_track' already exist in working database '/tmp/Rtmpeibmu0/trackdb/test'
+#> ! Cannot load dataset '/tmp/RtmplnPwaF/other_dataset':
+#>   - tracks 'dense_track' already exist in working database '/tmp/RtmplnPwaF/trackdb/test'
 #> Use force=TRUE to override.
 ```
 
@@ -134,12 +134,12 @@ gdataset.load(other_dataset, force = TRUE)
 
 # Check which source provides a track
 gtrack.dataset("dense_track")
-#> [1] "/tmp/Rtmpeibmu0/trackdb/test"
+#> [1] "/tmp/RtmplnPwaF/trackdb/test"
 
 # See all sources where a track exists (for debugging)
 gtrack.dbs("dense_track")
 #>                     dense_track                     dense_track 
-#>  "/tmp/Rtmpeibmu0/trackdb/test" "/tmp/Rtmpeibmu0/other_dataset"
+#>  "/tmp/RtmplnPwaF/trackdb/test" "/tmp/RtmplnPwaF/other_dataset"
 
 gdataset.unload(other_dataset)
 ```
@@ -214,24 +214,24 @@ to find which source contains a track or interval set:
 
 # Single track - returns source path
 gtrack.dataset("annotation_track")
-#> [1] "/tmp/Rtmpeibmu0/shared_annotations"
+#> [1] "/tmp/RtmplnPwaF/shared_annotations"
 
 # All sources containing a track (useful for debugging shadowed tracks)
 gtrack.dbs("dense_track")
 #>                    dense_track 
-#> "/tmp/Rtmpeibmu0/trackdb/test"
+#> "/tmp/RtmplnPwaF/trackdb/test"
 
 # Multiple tracks (vectorized)
 gtrack.dataset(c("dense_track", "sparse_track", "annotation_track"))
-#> [1] "/tmp/Rtmpeibmu0/trackdb/test"       "/tmp/Rtmpeibmu0/trackdb/test"      
-#> [3] "/tmp/Rtmpeibmu0/shared_annotations"
+#> [1] "/tmp/RtmplnPwaF/trackdb/test"       "/tmp/RtmplnPwaF/trackdb/test"      
+#> [3] "/tmp/RtmplnPwaF/shared_annotations"
 
 # Intervals
 gintervals.dataset("annotations")
-#> [1] "/tmp/Rtmpeibmu0/trackdb/test"
+#> [1] "/tmp/RtmplnPwaF/trackdb/test"
 gintervals.dbs("annotations")
 #>                    annotations 
-#> "/tmp/Rtmpeibmu0/trackdb/test"
+#> "/tmp/RtmplnPwaF/trackdb/test"
 ```
 
 Filter track and interval listings by source:
@@ -284,10 +284,10 @@ gdataset.info(chipseq_dataset)
 #> [1] "runner"
 #> 
 #> $created
-#> [1] "2026-12-23T16:33:12Z"
+#> [1] "2026-12-23T16:56:36Z"
 #> 
 #> $original_db
-#> [1] "/tmp/Rtmpeibmu0/trackdb/test"
+#> [1] "/tmp/RtmplnPwaF/trackdb/test"
 #> 
 #> $misha_version
 #> [1] "5.24.0"
@@ -319,7 +319,7 @@ to create a lightweight database that links to a parent database’s
 my_db <- file.path(tempdir(), "my_db")
 unlink(my_db, recursive = TRUE)
 gdb.create_linked(my_db, parent = my_project)
-#> Created linked database at /tmp/Rtmpeibmu0/my_db (linked to /tmp/Rtmpeibmu0/trackdb/test)
+#> Created linked database at /tmp/RtmplnPwaF/my_db (linked to /tmp/RtmplnPwaF/trackdb/test)
 
 # Use as your working database
 gsetroot(my_db)
@@ -404,7 +404,7 @@ gsetroot(my_project)
 gdataset.load(shared_annotations)
 gtrack.copy("annotation_track", "my_local_copy") # Copy to working db
 gtrack.dataset("my_local_copy")
-#> [1] "/tmp/Rtmpeibmu0/trackdb/test"
+#> [1] "/tmp/RtmplnPwaF/trackdb/test"
 gtrack.rm("my_local_copy", force = TRUE)
 ```
 
@@ -452,7 +452,7 @@ Single-database usage works exactly as before:
 gsetroot(my_project) # Works unchanged
 gdb.init(my_project) # Equivalent, also works
 gdataset.ls()
-#> [1] "/tmp/Rtmpeibmu0/trackdb/test"
+#> [1] "/tmp/RtmplnPwaF/trackdb/test"
 ```
 
 An example of a Genomic Database file structure:
@@ -1565,12 +1565,14 @@ a 4-core, 8GB laptop: `gmax.data.size = 2.8e9` records - On a 16-core,
 When the memory of the session is limited by its cgroup, as a batch
 job’s or a container’s is, `gmax.data.size` is at most
 `limit * 0.7 / processes` (the processes are the default of
-`gmax.processes` before the maximum of 32), `gmax.mem.usage` is 80% of
-the limit, and the child processes of a call can return at most half the
-limit: a larger result is an error, and `gquantiles` samples.
-`gmax.data.size` stays a count of records, so a large result, above all
-one computed in one process, may still need more memory than the session
-has: write it to a file.
+`gmax.processes` before the maximum of 32), and `gmax.mem.usage` is 80%
+of the limit. The kernel kills a session that exceeds its limit, so each
+function then also compares the number of records times the bytes that a
+record takes while the result is made with what `gmax.mem.usage` leaves
+beside what the session already holds. A call that needs more is an
+error, raised before the work where the size of the result is known in
+advance; `gquantiles` and `gintervals.quantiles` sample, with a warning.
+`options(gmax.mem.usage = Inf)` switches this check off.
 
 A record takes more than one byte (a row of `gextract` holds its
 coordinates and one double per expression), so this bounds memory only

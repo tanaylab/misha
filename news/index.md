@@ -127,6 +127,10 @@
   container) the default `gmax.data.size` and `gmax.mem.usage` and the
   memory for the results of child processes follow the limit, not the
   RAM of the node.
+- **Behavior fix:** in such a session a call that needs more memory than
+  the limit leaves fails with an error, or samples in
+  [`gquantiles()`](https://tanaylab.github.io/misha/reference/gquantiles.md),
+  instead of the session being killed.
 - **Behavior fix:** a session that may use fewer CPUs than the node has
   (a batch job, a container) defaults to `gmax.processes` of all of
   them, at most 32, not 70%. With more than 70% of the node’s CPUs, the

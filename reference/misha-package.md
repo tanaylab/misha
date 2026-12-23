@@ -35,6 +35,9 @@ function to alter the value of the options.
 |  |  | NA or a negative value is an error. When gmax.data.size sets no |
 |  |  | limit, it also bounds the shared memory for the results of |
 |  |  | child processes (half the RAM or the memory limit at most) and gquantiles' samples. |
+|  |  | Under a memory limit of the session's cgroup it is also what the session and |
+|  |  | the call may hold together: a call whose result needs more is an error |
+|  |  | (gquantiles samples). Inf switches this check off. |
 | gmax.processes | AUTO | Auto-configured to 70% of the CPU cores, or to all the |
 |  |  | cores the R session may use (its affinity mask and cgroup limit) |
 |  |  | when they are fewer than the machine's; at most 32. |
