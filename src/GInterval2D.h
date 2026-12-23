@@ -8,6 +8,7 @@
 #ifndef GINTERVAL2D_H_
 #define GINTERVAL2D_H_
 
+#include <cinttypes>
 #include <cstdint>
 #include <inttypes.h>
 
@@ -127,15 +128,15 @@ inline bool GInterval2D::intersects_diagonal() const
 inline void GInterval2D::verify(const GenomeChromKey &chromkey) const
 {
 	if (start1() < 0 || start2() < 0)
-		TGLError<GInterval2D>(BAD_INTERVAL, "Interval (%s, %ld, %ld, %s, %ld, %ld): coordinate must be greater or equal than zero",
+		TGLError<GInterval2D>(BAD_INTERVAL, "Interval (%s, %" PRId64 ", %" PRId64 ", %s, %" PRId64 ", %" PRId64 "): coordinate must be greater or equal than zero",
 				chromkey.id2chrom(chromid1()).c_str(), start1(), end1(), chromkey.id2chrom(chromid2()).c_str(), start2(), end2());
 
 	if (start1() >= end1() || start2() >= end2())
-		TGLError<GInterval2D>(BAD_INTERVAL, "Interval (%s, %ld, %ld, %s, %ld, %ld): start coordinate must be lesser than end coordinate",
+		TGLError<GInterval2D>(BAD_INTERVAL, "Interval (%s, %" PRId64 ", %" PRId64 ", %s, %" PRId64 ", %" PRId64 "): start coordinate must be lesser than end coordinate",
 				chromkey.id2chrom(chromid1()).c_str(), start1(), end1(), chromkey.id2chrom(chromid2()).c_str(), start2(), end2());
 
 	if ((uint64_t)end1() > chromkey.get_chrom_size(chromid1()) || (uint64_t)end2() > chromkey.get_chrom_size(chromid2()))
-		TGLError<GInterval2D>(BAD_INTERVAL, "Interval (%s, %ld, %ld, %s, %ld, %ld): coordinate exceeds the chromosome boundaries",
+		TGLError<GInterval2D>(BAD_INTERVAL, "Interval (%s, %" PRId64 ", %" PRId64 ", %s, %" PRId64 ", %" PRId64 "): coordinate exceeds the chromosome boundaries",
 				chromkey.id2chrom(chromid1()).c_str(), start1(), end1(), chromkey.id2chrom(chromid2()).c_str(), start2(), end2());
 }
 
