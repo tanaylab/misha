@@ -1,5 +1,5 @@
 # gtrack.2d.gen_insu_prof and gtrack.2d.gen_insu_track of map3c/TG3C/analyzeHiC.r (lines 239-295) of
-# https://github.com/tanaylab/schic2, as they are there
+# https://github.com/tanaylab/schic2, only their layout changed by styler
 gtrack.2d.gen_insu_prof <- function(track_nm, scale, res, min_diag_d = 1000, ignore_below = 0) {
     # extract - using an iter on
 
