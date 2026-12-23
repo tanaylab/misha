@@ -1,3 +1,4 @@
+#include <cinttypes>
 #include <cstdint>
 #include <algorithm>
 
@@ -24,7 +25,7 @@ void GIntervals::verify_no_overlaps(const GenomeChromKey &chromkey, const char *
 			TGLError<GIntervalsFetcher1D>(UNSORTED_INTERVALS, "%sTo verify overlaps intervals must be sorted", error_prefix);
 
 		if (iinterv->chromid == (iinterv - 1)->chromid && ((iinterv - 1)->end > iinterv->start))
-			TGLError<GIntervalsFetcher1D>(OVERLAPPING_INTERVAL, "%sIntervals (%s, %ld, %ld) and (%s, %ld, %ld) overlap",
+			TGLError<GIntervalsFetcher1D>(OVERLAPPING_INTERVAL, "%sIntervals (%s, %" PRId64 ", %" PRId64 ") and (%s, %" PRId64 ", %" PRId64 ") overlap",
 										  error_prefix,
 										  chromkey.id2chrom((iinterv - 1)->chromid).c_str(), (iinterv - 1)->start, (iinterv - 1)->end,
 										  chromkey.id2chrom(iinterv->chromid).c_str(), iinterv->start, iinterv->end);
@@ -293,7 +294,7 @@ void GIntervals::read_bed(const GenomeChromKey &chromkey, istream &bed)
 		try {
 			strand = GInterval::char2strand(strandcode);
 		} catch (TGLException &e) {
-			TGLError<GInterval>(GInterval::BAD_STRAND, "Reading interval (%s, %ld, %ld, %c): %s", chrom.c_str(), start, end, strandcode, e.msg());
+			TGLError<GInterval>(GInterval::BAD_STRAND, "Reading interval (%s, %" PRId64 ", %" PRId64 ", %c): %s", chrom.c_str(), start, end, strandcode, e.msg());
 		}
 		GInterval interval(chromkey.chrom2id(chrom.c_str()), start, end, (char)strand);
 		interval.verify(chromkey);

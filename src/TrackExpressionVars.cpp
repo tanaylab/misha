@@ -1,3 +1,4 @@
+#include <cinttypes>
 #include <cstdint>
 #include <cmath>
 #include <algorithm>
@@ -1660,7 +1661,7 @@ TrackExpressionVars::Interv_var &TrackExpressionVars::add_vtrack_var_src_interv(
 TrackExpressionVars::Value_var &TrackExpressionVars::add_vtrack_var_src_value(SEXP rvtrack, const string &vtrack, GIntervals &intervs, vector<float> &vals)
 {
 	if (intervs.size() != vals.size())
-		verror("Virtual track %s: number of intervals (%zu) does not match number of values (%zu)", vtrack.c_str(), intervs.size(), vals.size());
+		verror("Virtual track %s: number of intervals (%" PRIu64 ") does not match number of values (%zu)", vtrack.c_str(), intervs.size(), vals.size());
 
 	m_value_vars.push_back(Value_var());
 	Value_var &var = m_value_vars.back();
@@ -1740,7 +1741,7 @@ TrackExpressionVars::Value_var &TrackExpressionVars::add_vtrack_var_src_value(SE
 	for (size_t i = 1; i < sorted_intervals.size(); i++) {
 		if (sorted_intervals[i-1].chromid == sorted_intervals[i].chromid &&
 		    sorted_intervals[i-1].end > sorted_intervals[i].start) {
-			verror("Virtual track %s: overlapping intervals detected. Interval at position %zu [%s:%ld-%ld] overlaps with previous interval [%s:%ld-%ld]. "
+			verror("Virtual track %s: overlapping intervals detected. Interval at position %zu [%s:%" PRId64 "-%" PRId64 "] overlaps with previous interval [%s:%" PRId64 "-%" PRId64 "]. "
 			       "Value-based virtual tracks do not support overlapping intervals.",
 			       vtrack.c_str(), i,
 			       m_iu.get_chromkey().id2chrom(sorted_intervals[i].chromid).c_str(),

@@ -1,3 +1,4 @@
+#include <cinttypes>
 #include "rdbinterval.h"
 #include "rdbprogress.h"
 #include "rdbutils.h"
@@ -28,7 +29,7 @@ SEXP gtrack_create_track2d(SEXP _track, SEXP _intervs, SEXP _values, SEXP _envir
 			verror("Values argument is not numeric");
 
 		if (Rf_length(_values) != (int)intervs.size())
-			verror("Number of intervals (%ld) does not match the number of values (%d)", intervs.size(), (int)Rf_length(_values));
+			verror("Number of intervals (%" PRId64 ") does not match the number of values (%d)", intervs.size(), (int)Rf_length(_values));
 
 		const char *track = CHAR(STRING_ELT(_track, 0));
 
