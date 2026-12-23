@@ -40,18 +40,12 @@ calculate_optimal_gmax_data_size <- function(sys_mem) {
 
     # Estimate max processes that will be used.
     #
-    # Deliberately NOT getOption("gmax.processes"): this stays at the uncapped 70%
-    # of all the node's cores even though .onLoad caps gmax.processes at 32 and counts only
-    # the cores this process may use. Reading the capped
-    # value here would raise gmax.data.size on high-core hosts and change which calls
-    # start sub-sampling, which is a separate decision. Keeping the old divisor leaves
-    # gmax.data.size byte-for-byte what it was and makes the memory budget
-    # (gmax.processes * gmax.data.size <= 70% of RAM) strictly more conservative,
-    # since the real process count is now lower.
-    estimated_processes <- as.integer(num_cores * 0.7)
-    if (estimated_processes < 1) {
-        estimated_processes <- 1
-    }
+    # Not getOption("gmax.processes"): 70% of all the node's cores, uncapped, although .onLoad
+    # caps gmax.processes at 32 and counts only the cores this process may use, so that
+    # gmax.data.size stays what it was on whole nodes and small shares of one. The exception
+    # is a session given more than 70% of the node's cores but not all of them: it uses all
+    # its cores, and the budget is divided by that count (a smaller gmax.data.size there).
+    estimated_processes <- max(as.integer(num_cores * 0.7), .default_max_processes(cpus = min(.process_cpu_count(), num_cores), node_cpus = num_cores), 1L)
 
     # Calculate buffer size:
     # - Total memory budget: 70% of RAM
@@ -87,18 +81,20 @@ calculate_optimal_gmax_data_size <- function(sys_mem) {
     .Call("gprocess_cpu_count", proc_dir, sys_root)
 }
 
-# The default of gmax.processes, from the cores this process may use:
-# - Use 70% of them for parallelism while leaving headroom for the system
+# The default of gmax.processes, from the cores this process may use (cpus) and those of the node (NA: not
+# known):
+# - Fewer than the node's cores (a batch job's or a container's share, which nobody else uses): all of them
+# - The whole node: use 70% of them for parallelism while leaving headroom for the system
 # - Cap at 32. Past that the fork + shared-memory + result-merge cost per worker
 #   outweighs the extra parallelism: on a 128-core host, 70% of cores (89 workers)
 #   measured slower than 32 on every workload tried, and up to 3x slower on
 #   medium-sized scans. Cold-NFS whole-genome scans, where multitasking helps most,
-#   saturate at ~32 workers too. The cap only binds above 46 cores, so smaller hosts
-#   keep the 70% rule unchanged. Raise the option by hand for workloads that scale
+#   saturate at ~32 workers too. On a whole node the cap only binds above 46 cores. Raise the option by hand for workloads that scale
 #   further.
 # - Floor at 1 so that a single core does not give 0.
-.default_max_processes <- function() {
-    max(1L, min(32L, as.integer(.process_cpu_count() * 0.7)))
+.default_max_processes <- function(cpus = .process_cpu_count(), node_cpus = parallel::detectCores(logical = TRUE)) {
+    n <- if (!is.na(node_cpus) && cpus < node_cpus) cpus else cpus * 0.7
+    max(1L, min(32L, as.integer(n)))
 }
 
 #' Format bytes as human-readable string

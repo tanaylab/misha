@@ -2,6 +2,8 @@
 # These tests verify edge cases and stress scenarios
 
 test_that("low RAM systems respect total memory budget", {
+    # the session has the whole (mocked) node
+    local_mocked_bindings(.process_cpu_count = function(...) 1024L)
     # Edge case: 2GB RAM, 4 cores
     # Per-process: (2GB * 0.7) / 2 = 0.7GB
     # Minimum: 1GB
@@ -28,6 +30,8 @@ test_that("low RAM systems respect total memory budget", {
 })
 
 test_that("very low RAM systems stay within budget", {
+    # the session has the whole (mocked) node
+    local_mocked_bindings(.process_cpu_count = function(...) 1024L)
     # Extreme edge case: 1GB RAM, 8 cores
     with_mocked_bindings(
         detectCores = function(...) 8,
@@ -50,6 +54,8 @@ test_that("very low RAM systems stay within budget", {
 })
 
 test_that("budget constraint holds for various system configurations", {
+    # the session has the whole (mocked) node
+    local_mocked_bindings(.process_cpu_count = function(...) 1024L)
     # Test many different RAM/core combinations
     test_configs <- expand.grid(
         ram_gb = c(1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024),
@@ -121,6 +127,8 @@ test_that("parallel execution respects buffer size on real database", {
 })
 
 test_that("single-core systems get reasonable configuration", {
+    # the session has the whole (mocked) node
+    local_mocked_bindings(.process_cpu_count = function(...) 1024L)
     with_mocked_bindings(
         detectCores = function(...) 1,
         .package = "parallel",
@@ -142,6 +150,8 @@ test_that("single-core systems get reasonable configuration", {
 })
 
 test_that("high-core low-RAM systems are handled correctly", {
+    # the session has the whole (mocked) node
+    local_mocked_bindings(.process_cpu_count = function(...) 1024L)
     # Pathological case: 128 cores, 16GB RAM
     with_mocked_bindings(
         detectCores = function(...) 128,
