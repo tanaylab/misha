@@ -137,6 +137,20 @@ private:
     float m_S_max;                           // sum of column maxima
     float m_S_min;                           // sum of column minima (for BELOW direction)
     std::vector<float> m_max_suffix_score;   // m_max_suffix_score[i] = sum of col maxima from i to L-1
+    // Reusable buffers of compute_window_edits_both (pairs of one substitution count each,
+    // the window's two readings, and the bounds the search cuts with)
+    std::vector<std::vector<std::pair<double, double>>> m_both_cur;
+    std::vector<std::vector<std::pair<double, double>>> m_both_next;
+    std::vector<std::pair<double, double>> m_both_merged;
+    std::vector<double> m_both_fwd_fixed;
+    std::vector<double> m_both_rev_fixed;
+    std::vector<double> m_both_fwd_drop;
+    std::vector<double> m_both_rev_drop;
+    std::vector<double> m_both_suf_fwd;
+    std::vector<double> m_both_suf_rev;
+    std::vector<double> m_both_best_fwd;
+    std::vector<double> m_both_best_rev;
+    std::vector<int> m_both_order;
     std::vector<float> m_max_gain_budget;    // m_max_gain_budget[k] = max total gain/loss from k substitutions (per-PSSM)
 
     // Flat precomputed PSSM lookup tables for cache-friendly access
@@ -238,6 +252,10 @@ private:
     float compute_n_mutations(const int* bidx, bool reverse);
     // n_mutations of one window over both strands: substitutions after which both strands satisfy the threshold
     float compute_n_mutations_both(const int* fwd_bidx, const int* rev_bidx);
+    // BELOW with bidirect: the fewest substitutions after which both readings of one window are
+    // at or below the threshold. A substitution changes both readings, so the two strands cannot
+    // be minimised apart. cap = most substitutions worth looking for (-1: motif length).
+    float compute_window_edits_both(const int* bidx, int cap);
 
     /**
      * Get the effective PSSM score and gain for a motif position aligned with a sequence base.

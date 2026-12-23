@@ -6,11 +6,20 @@ test_that("gextract iterators", {
     expect_regression(gextract("test.rects", gintervals.2d(c(2, 3), 10000000, 50000000, c(2, 4), 30000000, 80000000)), "gextract.62")
     expect_error(gextract("test.rects", intervals = gintervals.2d(c(1), c(0, 50), c(100, 200), c(3), c(0, 50), c(400, 600))))
     expect_error(gextract("test.rects", .misha$ALLGENOME, iterator = gintervals.2d(c(1), c(0, 50), c(100, 200), c(3), c(0, 50), c(400, 600))))
-    expect_regression(gextract("test.rects_big_rects", gintervals.2d(c(1:20)), band = c(-1874356, 234560)), "gextract.59")
+    band <- c(-1874356, 234560)
+    expect_equal(gextract("test.rects_big_rects", gintervals.2d(c(1:20)), band = band), cut_band_edge(load_regression_file("gextract.59"), band), tolerance = 1e-10)
     expect_regression(gextract("test.computed2d", gintervals.2d(c(6, 8), 10000000, 50000000, c(1, 3), 30000000, 80000000)), "gextract.58")
     expect_error(gextract("test.computed2d", intervals = gintervals.2d(c(1), c(0, 50), c(100, 200), c(3), c(0, 50), c(400, 600))))
     expect_error(gextract("test.computed2d", .misha$ALLGENOME, iterator = gintervals.2d(c(1), c(0, 50), c(100, 200), c(3), c(0, 50), c(400, 600))))
-    expect_regression(gextract("test.computed2d", gintervals.2d(c(1:20)), band = c(-1874356, 234560)), "gextract.55")
+    # the value of this computed track is the sum of the coordinates of the cut rectangle, and of the band's if
+    # the band crosses the rectangle, modulo 1e7
+    old <- load_regression_file("gextract.55")
+    expected <- cut_band_edge(old, band)
+    crossed <- expected$start1 - expected$end2 + 1 < band[1] | expected$end1 - expected$start2 > band[2]
+    total <- expected$start1 + expected$end1 + expected$start2 + expected$end2 + ifelse(crossed, sum(band), 0)
+    expected$test.computed2d <- total - trunc(total / 1e7) * 1e7
+    expect_gt(sum(expected$start2 != old$start2), 0)
+    expect_equal(gextract("test.computed2d", gintervals.2d(c(1:20)), band = band), expected, tolerance = 1e-10)
     expect_regression(gextract("2 * test.fixedbin + 17", gintervals(c(1, 2), 0, 1000000)), "gextract.54")
     expect_regression(gextract("2 * test.sparse + 17", gintervals(c(1, 2), 0, 1000000)), "gextract.53")
     expect_regression(gextract("2 * test.array + 17", gintervals(c(1, 2), 0, 1000000)), "gextract.52")

@@ -1,3 +1,9 @@
+# The process count gmax.data.size is divided by in this session: 70% of the node's cores, or all the
+# session's cores when it has more than that and not the whole node
+data_size_processes <- function(num_cores) {
+    max(1L, as.integer(num_cores * 0.7), misha:::.default_max_processes(min(misha:::.process_cpu_count(), num_cores), num_cores))
+}
+
 test_that("get_system_memory detects memory correctly", {
     mem <- misha:::get_system_memory()
 
@@ -31,6 +37,8 @@ test_that("get_system_memory fallback works when ps fails", {
 })
 
 test_that("calculate_optimal_gmax_data_size respects budget constraint", {
+    # the session has the whole (mocked) node
+    local_mocked_bindings(.process_cpu_count = function(...) 1024L)
     # Very low RAM system (500MB), 8 cores -> 5 processes
     # Budget: 500MB * 0.7 = 350MB
     # Per-process: 350MB / 5 = 70MB
@@ -65,7 +73,7 @@ test_that("calculate_optimal_gmax_data_size uses per-process formula", {
     # Get actual system cores to calculate expected values
     num_cores <- parallel::detectCores(logical = TRUE)
     if (is.na(num_cores) || num_cores < 1) num_cores <- 1
-    estimated_procs <- as.integer(num_cores * 0.7)
+    estimated_procs <- data_size_processes(num_cores)
     if (estimated_procs < 1) estimated_procs <- 1
 
     # Test with various RAM sizes
@@ -102,7 +110,7 @@ test_that("package initializes with correct auto-configuration", {
     # Verify budget constraint, for the 70% of the node's cores gmax.data.size is computed with
     sys_mem <- misha:::get_system_memory()
     budget <- sys_mem * 0.7
-    total_usage <- max(1, as.integer(parallel::detectCores() * 0.7)) * gmax_data
+    total_usage <- data_size_processes(parallel::detectCores()) * gmax_data
     expect_true(total_usage <= budget * 1.01) # Allow 1% tolerance for rounding
 })
 
@@ -133,7 +141,7 @@ test_that("gmax.data.size is within reasonable range", {
     # Verify budget constraint
     num_cores <- parallel::detectCores(logical = TRUE)
     if (is.na(num_cores) || num_cores < 1) num_cores <- 1
-    gmax_procs <- as.integer(num_cores * 0.7)
+    gmax_procs <- data_size_processes(num_cores)
     if (gmax_procs < 1) gmax_procs <- 1
 
     budget <- sys_mem * 0.7
@@ -150,6 +158,8 @@ test_that("format_bytes produces human-readable output", {
 })
 
 test_that("auto-configuration works across different system sizes", {
+    # the session has the whole (mocked) node
+    local_mocked_bindings(.process_cpu_count = function(...) 1024L)
     # Simulate different system configurations
     # Formula: gmax.processes = cores * 0.7
     #          gmax.data.size = min((ram * 0.7) / gmax.processes, 10GB)
@@ -194,6 +204,8 @@ test_that("auto-configuration works across different system sizes", {
 })
 
 test_that("auto-configuration handles edge cases", {
+    # the session has the whole (mocked) node
+    local_mocked_bindings(.process_cpu_count = function(...) 1024L)
     # NA cores
     with_mocked_bindings(
         detectCores = function(...) NA,
@@ -293,6 +305,8 @@ test_that("gmultitasking can be disabled", {
 })
 
 test_that("buffer size caps at 10GB even with large RAM and few processes", {
+    # the session has the whole (mocked) node
+    local_mocked_bindings(.process_cpu_count = function(...) 1024L)
     # With 2 cores (1 process), very large RAM should hit the 10GB cap
     with_mocked_bindings(
         detectCores = function(...) 2,
@@ -310,6 +324,8 @@ test_that("buffer size caps at 10GB even with large RAM and few processes", {
 })
 
 test_that("buffer size respects per-process formula", {
+    # the session has the whole (mocked) node
+    local_mocked_bindings(.process_cpu_count = function(...) 1024L)
     # With 4 cores (2 processes), test various RAM sizes
     with_mocked_bindings(
         detectCores = function(...) 4,
@@ -331,6 +347,8 @@ test_that("buffer size respects per-process formula", {
 })
 
 test_that("buffer size respects budget on low RAM systems", {
+    # the session has the whole (mocked) node
+    local_mocked_bindings(.process_cpu_count = function(...) 1024L)
     # Budget constraint must be respected even on low RAM systems
     # No minimum buffer size is enforced if it would violate the constraint
     with_mocked_bindings(
@@ -441,6 +459,27 @@ test_that("auto-config values are reasonable", {
 
     # Verify budget constraint
     budget <- sys_mem * 0.7
-    total_usage <- max(1, as.integer(num_cores * 0.7)) * actual_size
+    total_usage <- data_size_processes(num_cores) * actual_size
     expect_true(total_usage <= budget * 1.01) # Allow 1% tolerance for rounding
+})
+
+test_that("gmax.data.size is divided by the processes of a session given most of the node's cores", {
+    # 3 of 4 cores: 3 processes by default, where 70% of the node's cores is 2
+    local_mocked_bindings(.process_cpu_count = function(...) 3L)
+    with_mocked_bindings(
+        detectCores = function(...) 4,
+        .package = "parallel",
+        {
+            expect_equal(misha:::calculate_optimal_gmax_data_size(8e9), 8e9 * 0.7 / 3)
+        }
+    )
+    # 4 of 128 cores: the estimate stays 70% of the node's cores
+    local_mocked_bindings(.process_cpu_count = function(...) 4L)
+    with_mocked_bindings(
+        detectCores = function(...) 128,
+        .package = "parallel",
+        {
+            expect_equal(misha:::calculate_optimal_gmax_data_size(256e9), 256e9 * 0.7 / 89)
+        }
+    )
 })

@@ -40,17 +40,12 @@ calculate_optimal_gmax_data_size <- function(sys_mem) {
 
     # Estimate max processes that will be used.
     #
-    # Deliberately NOT getOption("gmax.processes"): this stays at the uncapped 70%
-    # of all the node's cores even though .onLoad caps gmax.processes at 32 and counts only
-    # the cores this process may use. Reading the capped
-    # value here would raise gmax.data.size on high-core hosts and change which calls
-    # start sub-sampling, which is a separate decision. Keeping the old divisor leaves
-    # gmax.data.size byte-for-byte what it was. A session given more than 70% of the node's
-    # cores, but not all of them, may have more processes than this estimate.
-    estimated_processes <- as.integer(num_cores * 0.7)
-    if (estimated_processes < 1) {
-        estimated_processes <- 1
-    }
+    # Not getOption("gmax.processes"): 70% of all the node's cores, uncapped, although .onLoad
+    # caps gmax.processes at 32 and counts only the cores this process may use, so that
+    # gmax.data.size stays what it was on whole nodes and small shares of one. The exception
+    # is a session given more than 70% of the node's cores but not all of them: it uses all
+    # its cores, and the budget is divided by that count (a smaller gmax.data.size there).
+    estimated_processes <- max(as.integer(num_cores * 0.7), .default_max_processes(cpus = min(.process_cpu_count(), num_cores), node_cpus = num_cores), 1L)
 
     # Calculate buffer size:
     # - Total memory budget: 70% of RAM
