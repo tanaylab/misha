@@ -75,6 +75,17 @@ pair_mat <- gextract("obs", intervals = it, iterator = it,
 
 `band = c(-1e8, -1e3)` keeps only contacts at least 1kb off-diagonal. The `band =` arg is a 2D-specific feature of `gextract` / `gscreen` / `gdist`.
 
+**A region, or many windows, as matrices (`gextract.matrix`).** For a heatmap of a region or a stack of equal-size windows (loops, pile-ups), take the cells as an array instead of pivoting `gextract` rows:
+
+```r
+gvtrack.create("obs", src = "hic.es.contacts", func = "area")
+region <- gintervals.2d("chr1", 10e6, 12e6, "chr1", 10e6, 12e6)
+m      <- gextract.matrix("obs", intervals = region, iterator = c(5000, 5000))[1, , ]    # 400 x 400: m[i, j] is bin i of axis 1, bin j of axis 2
+stack  <- gextract.matrix("obs", intervals = loop_windows, iterator = c(5000, 5000))     # N x n1 x n2, every window of one size
+```
+
+Values are `gextract`'s with `iterator = c(w, h)`, cell by cell; cells start at each window's corner, so windows off the `c(w, h)` grid work too. `band =` as in `gextract`; cells outside the band are NaN. A cell without data is 0 for `area`, NaN for `weighted.sum`, `avg`, `min`, `max` and the bare track. Windows may be cis or trans, rectangular, unsorted or overlapping. Width and height must be multiples of `w` and `h`: for a whole chromosome, round its end down.
+
 **Per-axis distance binning** (asymmetric feature pile-up). Use the explicit-pair iterator (two different intervals sets, no band filter):
 
 ```r
