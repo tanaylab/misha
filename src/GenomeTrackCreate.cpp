@@ -17,6 +17,7 @@
 #include "rdbinterval.h"
 #include "rdbutils.h"
 
+#include "GTrack2DImport.h"
 #include "GenomeTrack.h"
 #include "GenomeTrackFixedBin.h"
 #include "GenomeTrackIndexedWriter.h"
@@ -33,6 +34,18 @@ using namespace rdb;
 // We re-check indexed-ness from C++ via rdb::is_db_indexed() rather than
 // passing a flag from R so the writer's behaviour stays tied to actual
 // on-disk state.
+
+// The quad tree of a chromosome pair is made in memory: RECT_MEM bytes a rectangle at its peak
+static void set_rects_record_bytes(IntervUtils &iu)
+{
+	iu.set_record_bytes("gtrack.create", RECT_MEM, "rectangles of the chromosome pairs");
+}
+
+static void verify_rects_memory(IntervUtils &iu, const RectsQuadTree &qtree)
+{
+	update_res_data_size(qtree.get_num_objs());
+	iu.verify_collected(qtree.get_num_objs());
+}
 
 extern "C" {
 
@@ -186,6 +199,7 @@ SEXP gtrackcreate(SEXP track, SEXP expr, SEXP _iterator_policy, SEXP _band, SEXP
 				}
 			}
 		} else if (itr_type == TrackExpressionIteratorBase::INTERVALS2D) {
+			set_rects_record_bytes(iu);
 			int cur_chromid1 = -1;
 			int cur_chromid2 = -1;
 			GenomeTrackRectsRects gtrack(iu.get_track_chunk_size(), iu.get_track_num_chunks());
@@ -207,6 +221,7 @@ SEXP gtrackcreate(SEXP track, SEXP expr, SEXP _iterator_policy, SEXP _band, SEXP
 				}
 
 				qtree.insert(RectsQuadTree::ValueType(interv, scanner.last_real(0)));
+				verify_rects_memory(iu, qtree);
 			}
 
 			if (gtrack.opened())
@@ -345,6 +360,7 @@ SEXP gtrackcreate_multitask(SEXP track, SEXP expr, SEXP _iterator_policy, SEXP _
 				rreturn(R_NilValue);
 			}
 			if (itr_type == TrackExpressionIteratorBase::INTERVALS2D) {
+				set_rects_record_bytes(iu);
 				int cur_chromid1 = -1;
 				int cur_chromid2 = -1;
 				GenomeTrackRectsRects gtrack(iu.get_track_chunk_size(), iu.get_track_num_chunks());
@@ -366,6 +382,7 @@ SEXP gtrackcreate_multitask(SEXP track, SEXP expr, SEXP _iterator_policy, SEXP _
 					}
 
 					qtree.insert(RectsQuadTree::ValueType(interv, scanner.last_real(0)));
+					verify_rects_memory(iu, qtree);
 				}
 
 				if (gtrack.opened())
@@ -380,6 +397,7 @@ SEXP gtrackcreate_multitask(SEXP track, SEXP expr, SEXP _iterator_policy, SEXP _
 		}
 
 		int num_kids = iu.prepare4multitasking(expr, &all_genome_intervs1d, &all_genome_intervs2d, _iterator_policy, _band);
+		set_rects_record_bytes(iu);
 
 		if (!num_kids)
 			rreturn(R_NilValue);
@@ -452,6 +470,7 @@ SEXP gtrackcreate_multitask(SEXP track, SEXP expr, SEXP _iterator_policy, SEXP _
 					}
 
 					qtree.insert(RectsQuadTree::ValueType(interv, scanner.last_real(0)));
+					verify_rects_memory(iu, qtree);
 				}
 
 				if (gtrack.opened())

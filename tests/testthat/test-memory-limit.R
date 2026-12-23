@@ -75,42 +75,155 @@ test_that("the defaults under a memory limit", {
     expect_identical(.default_max_mem_usage(1e12, 1), 1)
 })
 
-test_that("a result over half the memory limit is an error, not a kill", {
-    skip_if(parallel::detectCores() < 2L, "Multitasking test needs at least 2 cores")
-    create_isolated_test_db()
-    withr::local_options(gmax.processes = 2L, gmax.processes2core = 2L, gmin.scope4process = 0L, gmultitasking = TRUE)
-    scope <- gintervals(c(1, 2), 0, 5e6)
-    large <- function() gextract("test.fixedbin", scope, iterator = 10) # 1,000,000 rows
-    small <- function() gextract("test.fixedbin", scope, iterator = 1000)
-    screen <- function() gscreen("test.fixedbin > 0.2", scope)
-    whole <- large()
-    expect_equal(nrow(whole), 1e6)
-    small_whole <- small()
-    screen_whole <- screen()
+# Runs code as in a job of limit bytes whose session started under that limit. This session holds more than
+# such a job has, so a call may add 16 MiB, the least that is left for one: 262,144 intervals of gscreen, at 64
+# bytes each.
+with_memory_limit <- function(code, limit = 64 * 2^20) {
+    withr::with_envvar(
+        c(MISHA_TEST_MEMORY_LIMIT = format(limit, scientific = FALSE)),
+        withr::with_options(list(gmax.mem.usage = .default_max_mem_usage(NA, limit)), code)
+    )
+}
 
-    withr::local_envvar(MISHA_TEST_MEMORY_LIMIT = as.character(32L * 2L^20L))
-    expect_error(large(), "Result size exceeded the maximal allowed.*the memory limit of this session")
-    # not when gmax.mem.usage is what bounds the shared memory: one process computes the result
-    withr::with_options(list(gmax.mem.usage = 10000), expect_identical(large(), whole))
-    # results that fit are the same
-    expect_identical(small(), small_whole)
-    expect_identical(screen(), screen_whole)
-    withr::local_envvar(MISHA_TEST_MEMORY_LIMIT = as.character(256L * 2L^20L))
-    expect_identical(large(), whole)
-    # the option is not changed by the limit
-    withr::with_options(list(gmax.data.size = 1000), expect_error(large(), "exceeded the maximum allowed \\(1000 "))
+over_memory <- function(func, unit) {
+    sprintf("^%s: the result \\(at least [0-9]+ %s, which take about [0-9]+ bytes each.*memory limit of the job", func, unit)
+}
+
+test_that("a call whose result needs more memory than the job has left is an error, in one process and in several", {
+    create_isolated_test_db()
+    withr::local_options(gmax.processes = 2L, gmax.processes2core = 2L, gmin.scope4process = 0L)
+    scope <- function(rows) gintervals(c(1, 2), 0, rows / 2 * 10) # of 10 bp
+    calls <- list(
+        gextract = list(func = "gextract", unit = "rows", over = 1e6, under = 2e5, rows = 2e5, run = function(n) gextract("test.fixedbin", scope(n), iterator = 10)),
+        extract_exprs = list(func = "gextract", unit = "rows", over = 3e5, under = 1e5, run = function(n) gextract("test.fixedbin", "test.fixedbin * 2", "test.fixedbin + 1", scope(n), iterator = 10)),
+        gscreen = list(func = "gscreen", unit = "intervals", over = 3e6, under = 1e5, rows = 5e4, run = function(n) gscreen("start %% 20 == 0", scope(n), iterator = 10)),
+        giterator = list(func = "giterator.intervals", unit = "intervals", over = 1e6, under = 2e5, rows = 2e5, run = function(n) giterator.intervals(intervals = scope(n), iterator = 10)),
+        glookup = list(func = "glookup", unit = "rows", over = 1e6, under = 1.5e5, rows = 1.5e5, run = function(n) glookup(1:2, "test.fixedbin", c(0, 0.2, 1), intervals = scope(n), iterator = 10)),
+        gdist = list(func = "gdist", unit = "bins", over = 3e6, under = 1e5, run = function(n) gdist("test.fixedbin", seq(0, 1, length.out = n + 1), intervals = gintervals(c(1, 2), 0, 1e6)))
+    )
+    # (every other bin is an interval of the screen)
+    gvtrack.create("start", function(intervals) intervals$start)
+    withr::defer(gvtrack.rm("start"))
+
+    for (multitasking in c(FALSE, TRUE)) {
+        if (multitasking && parallel::detectCores() < 2L) next
+        withr::local_options(gmultitasking = multitasking)
+        for (name in names(calls)) {
+            x <- calls[[name]]
+            expect_error(with_memory_limit(x$run(x$over)), over_memory(x$func, x$unit), info = name)
+            under <- with_memory_limit(x$run(x$under))
+            expect_identical(under, x$run(x$under), info = name)
+            if (!is.null(x$rows)) expect_equal(nrow(under), x$rows, info = name)
+        }
+    }
 })
 
-test_that("multitasked gquantiles over half the memory limit samples, with a warning", {
+test_that("functions that make their result of intervals are errors where it does not fit the job's memory", {
+    create_isolated_test_db()
+    n <- 5e5
+    many <- data.frame(chrom = "chr1", start = seq(0, by = 40, length.out = n), end = seq(20, by = 40, length.out = n))
+    shifted <- transform(many, start = start + 5, end = end + 5)
+    shifted$v <- 1
+    few <- 1:5000
+    calls <- list(
+        function(i) gintervals.union(many[i, ], shifted[i, ]),
+        function(i) gintervals.intersect(many[i, ], shifted[i, ]),
+        function(i) gintervals.diff(many[i, ], shifted[i, ]),
+        function(i) gintervals.canonic(many[i, ]),
+        function(i) gintervals.normalize(many[i, ], 50),
+        function(i) gintervals.neighbors(many[i, ], shifted[i, ]),
+        function(i) gintervals.annotate(many[i, ], shifted[i, ]),
+        function(i) gintervals.force_range(many[i, ]),
+        function(i) gintervals.expand(many[i, ], 5),
+        function(i) gintervals.rbind(many[i, ], many[i, ]),
+        function(i) gintervals.summary("test.fixedbin", many[i, ]),
+        function(i) gintervals.quantiles("test.fixedbin", 0.5, many[i, ]),
+        function(i) gseq.extract(many[i, ]),
+        function(i) gextract("test.fixedbin", many[i, ], iterator = many[i, ])
+    )
+    for (call in calls) {
+        expect_error(with_memory_limit(call(seq_len(n))), "needs more memory than is left under the memory limit of the job")
+        expect_identical(with_memory_limit(call(few)), call(few))
+    }
+    expect_error(with_memory_limit(gseq.extract(gintervals(1, 0, 2e7))), over_memory("gseq.extract", "sequences"))
+    expect_error(with_memory_limit(gextract.matrix("test.fixedbin", gintervals(1, 0, 2.4e8), iterator = 10)), over_memory("gextract.matrix", "cells"))
+    windows <- gintervals(1, seq(0, 9e5, 1000), seq(0, 9e5, 1000) + 1000)
+    expect_identical(with_memory_limit(gextract.matrix("test.fixedbin", windows, iterator = 10)), gextract.matrix("test.fixedbin", windows, iterator = 10))
+})
+
+test_that("gmax.mem.usage = Inf switches the check of the job's memory off", {
+    create_isolated_test_db()
+    withr::local_options(gmultitasking = FALSE)
+    large <- function() gextract("test.fixedbin", gintervals(c(1, 2), 0, 5e6), iterator = 10)
+    whole <- large()
+    withr::local_envvar(MISHA_TEST_MEMORY_LIMIT = as.character(64 * 2^20))
+    withr::with_options(list(gmax.mem.usage = Inf), expect_identical(large(), whole))
+    expect_error(withr::with_options(list(gmax.mem.usage = 10000), large()), over_memory("gextract", "rows"))
+    # the count of records is checked as before
+    withr::with_options(list(gmax.mem.usage = Inf, gmax.data.size = 1000), expect_error(large(), "exceeded the maximum allowed \\(1000 "))
+
+    skip_if(parallel::detectCores() < 2L, "Multitasking test needs at least 2 cores")
+    withr::local_options(gmultitasking = TRUE, gmax.processes = 2L, gmax.processes2core = 2L, gmin.scope4process = 0L, gmax.mem.usage = Inf)
+    withr::local_envvar(MISHA_TEST_MEMORY_LIMIT = as.character(32 * 2^20))
+    expect_error(large(), "Result size exceeded the maximal allowed.*the memory limit of this session")
+})
+
+test_that("gquantiles samples what does not fit the job's memory, with a warning, and is exact below it", {
+    create_isolated_test_db()
+    withr::local_options(gmax.processes = 2L, gmax.processes2core = 2L, gmin.scope4process = 0L)
+    quantiles <- function(n) gquantiles("test.fixedbin", c(0.001, 0.5), gintervals(c(1, 2), 0, n / 2 * 10), iterator = 10)
+    exact <- quantiles(5e6)
+    for (multitasking in c(FALSE, TRUE)) {
+        if (multitasking && parallel::detectCores() < 2L) next
+        withr::local_options(gmultitasking = multitasking)
+        # 16 MiB hold 2,097,152 values in one process, 1,048,576 in several: a call of 1.9M values is made in one
+        expect_identical(expect_no_warning(with_memory_limit(quantiles(1.9e6))), quantiles(1.9e6))
+        expect_warning(sampled <- with_memory_limit(quantiles(5e6)), "approximate.*memory limit of the job")
+        expect_identical(sampled[[1]], exact[[1]]) # among the lowest 100,000 values
+        expect_equal(sampled[[2]], exact[[2]], tolerance = 0.05)
+
+        # one interval with more values than fit
+        iv <- gintervals(1, 0, c(5e7, 1e6))
+        expect_warning(q <- with_memory_limit(gintervals.quantiles("test.fixedbin", c(0.001, 0.5), iv, iterator = 10)), "approximate.*memory limit of the job")
+        expect_equal(q, gintervals.quantiles("test.fixedbin", c(0.001, 0.5), iv, iterator = 10), tolerance = 0.05)
+    }
+})
+
+test_that("a call that a virtual track's function makes in a child process counts its own records only", {
     skip_if(parallel::detectCores() < 2L, "Multitasking test needs at least 2 cores")
     create_isolated_test_db()
     withr::local_options(gmax.processes = 2L, gmax.processes2core = 2L, gmin.scope4process = 0L, gmultitasking = TRUE)
-    quantiles <- function() gquantiles("test.fixedbin", c(0.001, 0.5), gintervals(c(1, 2), 0, 1.5e7), iterator = 10) # 3,000,000 values
-    exact <- quantiles()
-    withr::local_envvar(MISHA_TEST_MEMORY_LIMIT = as.character(256L * 2L^20L))
-    expect_identical(expect_no_warning(quantiles()), exact)
-    withr::local_envvar(MISHA_TEST_MEMORY_LIMIT = as.character(32L * 2L^20L))
-    expect_warning(sampled <- quantiles(), "approximate.*memory limit of the job")
-    expect_identical(sampled[[1]], exact[[1]]) # among the lowest 100,000 values
-    expect_equal(sampled[[2]], exact[[2]], tolerance = 0.05)
+    gvtrack.create("nested", function(intervals) gextract("test.fixedbin", intervals, iterator = intervals)$test.fixedbin)
+    withr::defer(gvtrack.rm("nested"))
+    screen <- function() gscreen("is.na(nested) | nested >= 0", gintervals(c(1, 2), 0, 1e6), iterator = 100)
+    expect_identical(with_memory_limit(screen()), screen())
+})
+
+test_that("gextract of many tracks over an intervals iterator divides the scope where its workers' copies do not fit", {
+    skip_if(parallel::detectCores() < 2L, "Multitasking test needs at least 2 cores")
+    create_isolated_test_db()
+    withr::local_options(gmax.processes = 2L, gmax.processes2core = 2L, gmin.scope4process = 0L, gmultitasking = TRUE)
+    n <- 5e4
+    bins <- data.frame(chrom = rep(c("chr1", "chr2"), each = n / 2), start = rep(seq(0, by = 20, length.out = n / 2), 2))
+    bins$end <- bins$start + 20
+    many <- function() do.call(gextract, c(as.list(paste0("test.fixedbin + ", 1:8)), list(intervals = bins, iterator = bins)))
+    local_mocked_bindings(.gextract_track_parallel = function(...) stop("track-parallel"))
+    expect_error(many(), "track-parallel")
+    under <- with_memory_limit(many())
+    expect_equal(dim(under), c(n, 12))
+    expect_identical(under, withr::with_options(list(gmultitasking.strategy = "tiles"), many()))
+})
+
+test_that("2D tracks give the same values when the memory limit bounds the part of them that is held", {
+    create_isolated_test_db()
+    withr::local_options(gmultitasking = FALSE)
+    scope <- gintervals.2d.all()
+    calls <- list(
+        function() gsummary("test.rects", scope),
+        function() gextract("test.rects", gintervals.2d(1, 0, 1e7, 1, 0, 1e7)),
+        function() gextract("test.rects", scope, iterator = c(2e7, 2e7))
+    )
+    for (call in calls) {
+        expect_identical(with_memory_limit(call()), call())
+    }
 })

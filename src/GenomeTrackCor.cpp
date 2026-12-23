@@ -504,6 +504,13 @@ SEXP gtrackcor_multitask(SEXP _track_exprs, SEXP _intervals, SEXP _iterator_poli
     rreturn(R_NilValue);
 }
 
+// What the exact Spearman correlation of a pair of expressions takes per value beside the pairs of values: x
+// and y, their ranks, and the values with their positions while they are sorted
+static const uint64_t SPEARMAN_RANKS_BYTES = 44;
+
+// The samples that the approximate one takes of a value: the pair, x and y
+static const uint64_t SPEARMAN_SAMPLE_BYTES = sizeof(ValuePair) + 2 * sizeof(double);
+
 // ============================================================================
 // Exact Spearman correlation (two-pass, collects all values)
 // ============================================================================
@@ -528,6 +535,10 @@ SEXP gtrackcor_spearman_exact(SEXP _track_exprs, SEXP _intervals, SEXP _iterator
         intervals1d->unify_overlaps();
         intervals2d->sort();
         intervals2d->verify_no_overlaps(iu.get_chromkey());
+
+        // The pairs of values of all the pairs of expressions and, for one pair of expressions at a time,
+        // their values and ranks. Measured: 58 to 60 bytes with one pair.
+        iu.set_record_bytes("gcor", num_pairs * sizeof(ValuePair) + SPEARMAN_RANKS_BYTES, "values", num_pairs * sizeof(ValuePair));
 
         // Collect all (x, y) pairs for each track pair
         vector<vector<ValuePair>> all_pairs(num_pairs);
@@ -634,6 +645,10 @@ SEXP gtrackcor_spearman_exact_multitask(SEXP _track_exprs, SEXP _intervals, SEXP
             estimated_records > iu.get_max_data_size())
             estimated_records = 0;
 
+        // The pairs of values are in the memory of the kids and in the shared memory, and then there and in the
+        // parent's, with what it makes of them. Measured: 72 bytes with one pair of expressions.
+        iu.set_record_bytes("gcor", 2 * sizeof(ValuePair) + (SPEARMAN_RANKS_BYTES + num_pairs - 1) / num_pairs, "values", sizeof(ValuePair));
+
         // gmax.data.size limits the values of each pair on its own, as in one process
         if (iu.distribute_task(header_size, record_size, rdb::MT_MODE_MMAP, estimated_records, num_pairs)) {
             // Child process: collect all pairs
@@ -649,9 +664,11 @@ SEXP gtrackcor_spearman_exact_multitask(SEXP _track_exprs, SEXP _intervals, SEXP
                     ++total_bins[i];
                     if (!std::isnan(x) && !std::isnan(y)) {
                         all_pairs[i].push_back({x, y});
-                        iu.verify_max_data_size(all_pairs[i].size(), "Result", false);
+                        if (all_pairs[i].size() > iu.get_max_data_size())
+                            iu.verify_max_data_size(all_pairs[i].size(), "Result", false);
                         // the parent checks the values of all the pairs together
                         update_res_data_size(++num_records);
+                        iu.verify_collected(num_records);
                     }
                 }
             }
@@ -689,8 +706,10 @@ SEXP gtrackcor_spearman_exact_multitask(SEXP _track_exprs, SEXP _intervals, SEXP
                         uint64_t old_size = all_pairs[i].size();
                         uint64_t new_size = old_size + nv;
                         iu.verify_max_data_size(new_size, "Result");
+                        const void *kid_vals = ptr;
                         all_pairs[i].resize(new_size);
                         unpack_data(ptr, all_pairs[i][old_size], nv);
+                        free_kid_res(kid_vals, ptr);
                     }
                 }
             }
@@ -774,7 +793,9 @@ SEXP gtrackcor_spearman(SEXP _track_exprs, SEXP _intervals, SEXP _iterator_polic
         intervals2d->sort();
         intervals2d->verify_no_overlaps(iu.get_chromkey());
 
-        uint64_t sample_size = iu.get_max_data_size();
+        // Under the memory limit of a job, as many values as fit: the samples, in vectors of their size from the
+        // start, and for one pair of expressions at a time the ranks
+        uint64_t sample_size = iu.max_sample_size(num_pairs * SPEARMAN_SAMPLE_BYTES + 2 * sizeof(double));
         uint64_t estimated_bins = iu.estimate_num_bins(_iterator_policy, intervals1d, intervals2d);
         if (estimated_bins > 0 && estimated_bins < sample_size)
             sample_size = estimated_bins;
@@ -787,9 +808,9 @@ SEXP gtrackcor_spearman(SEXP _track_exprs, SEXP _intervals, SEXP _iterator_polic
         vector<uint64_t> non_nan_counts(num_pairs, 0);
 
         for (unsigned i = 0; i < num_pairs; ++i) {
-            pair_samplers[i].init(sample_size);
-            x_samplers[i].init(sample_size);
-            y_samplers[i].init(sample_size);
+            pair_samplers[i].init(sample_size, iu.memory_budget());
+            x_samplers[i].init(sample_size, iu.memory_budget());
+            y_samplers[i].init(sample_size, iu.memory_budget());
         }
 
         for (scanner.begin(_track_exprs, intervals1d, intervals2d, _iterator_policy, _band); !scanner.isend(); scanner.next()) {
@@ -883,6 +904,18 @@ SEXP gtrackcor_spearman_multitask(SEXP _track_exprs, SEXP _intervals, SEXP _iter
         // Each kid hands over a fixed-size sample per pair through the shared memory
         uint64_t sample_size = iu.get_kid_buf_size(num_kids, (uint64_t)num_kids * num_pairs, sizeof(ValuePair) + 2 * sizeof(double));
         uint64_t estimated_bins = iu.estimate_num_bins(_iterator_policy, intervals1d, intervals2d);
+        if (iu.memory_budget()) {
+            // The samples in the shared memory, in the parent and merged there while the merged ones grow. Values
+            // that all fit are all kept; those that fit in one process only are read in one.
+            const uint64_t parent_bytes = 4 * num_pairs * SPEARMAN_SAMPLE_BYTES + 2 * sizeof(double);
+            const uint64_t fits = iu.max_sample_size(parent_bytes);
+            if (estimated_bins > 0 && estimated_bins <= fits)
+                sample_size = estimated_bins;
+            else if (estimated_bins > 0 && estimated_bins <= iu.max_sample_size(num_pairs * SPEARMAN_SAMPLE_BYTES + 2 * sizeof(double)))
+                throw rdb::SingleShard();
+            else
+                sample_size = iu.max_sample_size(parent_bytes, num_kids);
+        }
         if (estimated_bins > 0 && estimated_bins < sample_size)
             sample_size = estimated_bins;
 

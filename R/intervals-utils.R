@@ -137,6 +137,8 @@ gintervals.random <- function(size, n, dist_from_edge = 3e6, chromosomes = NULL,
         all_genome <- all_genome[valid_chroms, , drop = FALSE]
     }
 
+    .gverify_memory("gintervals.random", n, 184)
+
     # Call C++ function
     result <- .Call("C_grandom_genome",
         as.integer(size),

@@ -19,6 +19,14 @@
 using namespace std;
 using namespace rdb;
 
+// The values of one interval that gintervals.mapply hands over to the function, held by each of the processes: the
+// vectors while they grow, or with the R vectors made of them
+static void set_apply_record_bytes(IntervUtils &iu, uint64_t num_track_exprs, bool with_intervals, uint64_t num_processes)
+{
+	const uint64_t value_bytes = num_track_exprs * sizeof(double) + (with_intervals ? sizeof(GInterval) : 0);
+	iu.set_record_bytes("gintervals.mapply", 2 * value_bytes * num_processes, "values of an interval", value_bytes);
+}
+
 extern "C" {
 
 SEXP gmapply(SEXP _intervals, SEXP _fn, SEXP _track_exprs, SEXP _enable_gapply_intervals, SEXP _iterator_policy, SEXP _band,
@@ -44,6 +52,7 @@ SEXP gmapply(SEXP _intervals, SEXP _fn, SEXP _track_exprs, SEXP _enable_gapply_i
 		unsigned num_track_exprs = (unsigned)Rf_length(_track_exprs);
 		vector<SEXP> rvars(num_track_exprs, R_NilValue);
 		IntervUtils iu(_envir);
+		iu.set_record_func("gintervals.mapply");
 		GIntervals intervals1d;
 		GIntervals2D intervals2d;
 		_intervals = iu.convert_rintervs(_intervals, &intervals1d, &intervals2d);
@@ -76,6 +85,7 @@ SEXP gmapply(SEXP _intervals, SEXP _fn, SEXP _track_exprs, SEXP _enable_gapply_i
 			dynamic_cast<const TrackExpressionTrackRectsIterator *>(scanner.get_iterator()))
 			verror("The type of iterator is currently not supported by the function");
 
+		set_apply_record_bytes(iu, num_track_exprs, enable_gapply_intervals, 1);
 		vector<double> result(scanner.get_iterator()->is_1d() ? intervals1d.size() : intervals2d.size(), numeric_limits<double>::quiet_NaN());
 
 		while (!scanner.isend()) {
@@ -91,6 +101,7 @@ SEXP gmapply(SEXP _intervals, SEXP _fn, SEXP _track_exprs, SEXP _enable_gapply_i
 
 			for (unsigned iexpr = 0; iexpr < num_track_exprs; ++iexpr)
 				vals[iexpr].push_back(scanner.last_real(iexpr));
+			iu.verify_collected(vals.front().size());
 
 			if (enable_gapply_intervals) {
 				if (scanner.get_iterator()->is_1d())
@@ -204,6 +215,7 @@ SEXP gmapply_multitask(SEXP _intervals, SEXP _fn, SEXP _track_exprs, SEXP _enabl
 		bool enable_gapply_intervals = LOGICAL(_enable_gapply_intervals)[0];
 		unsigned num_track_exprs = (unsigned)Rf_length(_track_exprs);
 		IntervUtils iu(_envir);
+		iu.set_record_func("gintervals.mapply");
 
 		GIntervals intervals1d;
 		GIntervals2D intervals2d;
@@ -223,6 +235,7 @@ SEXP gmapply_multitask(SEXP _intervals, SEXP _fn, SEXP _track_exprs, SEXP _enabl
 		uint64_t estimated_records = iu.estimate_num_bins(_iterator_policy, &intervals1d, &intervals2d);
 
 		if (iu.distribute_task(0, sizeof(double), rdb::MT_MODE_MMAP, estimated_records)) {  // child process
+			set_apply_record_bytes(iu, num_track_exprs, enable_gapply_intervals, get_num_planned_kids());
 			GIntervalsFetcher1D *kid_intervals1d = iu.get_kid_intervals1d();
 			GIntervalsFetcher2D *kid_intervals2d = iu.get_kid_intervals2d();
 			vector<SEXP> rvars(num_track_exprs, R_NilValue);
@@ -271,6 +284,7 @@ SEXP gmapply_multitask(SEXP _intervals, SEXP _fn, SEXP _track_exprs, SEXP _enabl
 
 				for (unsigned iexpr = 0; iexpr < num_track_exprs; ++iexpr)
 					vals[iexpr].push_back(scanner.last_real(iexpr));
+				iu.verify_collected(vals.front().size());
 
 				if (enable_gapply_intervals) {
 					if (scanner.get_iterator()->is_1d())

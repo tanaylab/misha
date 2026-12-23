@@ -36,7 +36,10 @@ processes in KB before the limiting algorithm is invoked. \cr \tab \tab
 0 runs the child processes one at a time; Inf means no limit; \cr \tab \tab
 NA or a negative value is an error. When gmax.data.size sets no \cr \tab \tab
 limit, it also bounds the shared memory for the results of \cr \tab \tab
-child processes (half the RAM or the memory limit at most) and gquantiles' samples. \cr
+child processes (half the RAM or the memory limit at most) and gquantiles' samples. \cr \tab \tab
+Under a memory limit of the session's cgroup it is also what the session and \cr \tab \tab
+the call may hold together: a call whose result needs more is an error \cr \tab \tab
+(gquantiles samples). Inf switches this check off. \cr
 gmax.processes \tab AUTO \tab Auto-configured to 70\% of the CPU cores, or to all the \cr \tab \tab
 cores the R session may use (its affinity mask and cgroup limit) \cr \tab \tab
 when they are fewer than the machine's; at most 32. \cr \tab

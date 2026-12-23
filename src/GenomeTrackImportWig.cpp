@@ -543,6 +543,9 @@ SEXP gintervals_import_bigwig(SEXP _file, SEXP _intervals, SEXP _envir)
 
 		GIntervals::const_iterator iquery = query.begin();
 
+		// the vector of the records while it grows, or with the data frame
+		iu.set_record_bytes("gintervals.import_bigwig", 2 * sizeof(GInterval), "intervals", sizeof(GInterval));
+
 		for (int chromid = 0; chromid < (int)chromkey.get_num_chroms(); ++chromid) {
 			if (all) {
 				for (uint64_t iblock = 0; bigwig.get_data(chromid, iblock, data); ++iblock) {
@@ -607,7 +610,17 @@ SEXP gintervals_import_bigbed(SEXP _file, SEXP _envir)
 		BigWig::BedRecords records;
 
 		bigbed.init(iu.get_chromkey(), fname, true);
-		bigbed.read_bed(records);
+		{
+			// The vectors of the intervals and the fields while they grow, or with the data frame. A string takes
+			// 32 bytes in the vector and 64 in R; what is longer is counted as it is read.
+			uint64_t num_strings = 0;
+			for (const BigWig::Field &field : bigbed.get_fields())
+				num_strings += !field.numeric;
+			const uint64_t num_values = bigbed.get_fields().size() - num_strings;
+			iu.set_record_bytes("gintervals.import_bed", 2 * (sizeof(GInterval) + num_values * sizeof(double)) + num_strings * 104, "intervals",
+								sizeof(GInterval) + num_values * sizeof(double) + num_strings * sizeof(string));
+		}
+		bigbed.read_bed(records, [&iu](uint64_t size) { iu.verify_collected(size); });
 		verify_chroms_matched(iu.get_chromkey(), fname, bigbed.get_unknown_chroms(), bigbed.get_num_matched_chroms(), _envir);
 		iu.verify_max_data_size(records.intervals.size(), "Result");
 

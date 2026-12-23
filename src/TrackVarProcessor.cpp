@@ -485,7 +485,7 @@ double TrackVarProcessor::aggregate_quantile_with_filter(GenomeTrack1D &track, c
 {
 	// Create a combined percentiler and add all samples from all parts
 	StreamPercentiler<float> combined_sp;
-	combined_sp.init(iu.get_max_data_size(),
+	combined_sp.init(iu.max_window_sample(),
 	                 iu.get_quantile_edge_data_size(),
 	                 iu.get_quantile_edge_data_size());
 

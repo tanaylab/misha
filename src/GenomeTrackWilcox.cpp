@@ -298,6 +298,10 @@ SEXP C_gwilcox(SEXP _expr, SEXP _intervals, SEXP _winsize1, SEXP _winsize2, SEXP
 
 		unsigned bin_size = ((TrackExpressionFixedBinIterator *)scanner.get_iterator())->get_bin_size();
 
+		// the vector of the intervals, its copy without the p-values and the data frame
+		iu.set_record_bytes("gwilcox", sizeof(IntervalPval) + sizeof(GInterval) + IntervalConverter::INTERV1D_ROW_BYTES + sizeof(double), "intervals",
+							sizeof(IntervalPval));
+
 		if (!intervset_out.empty())
 			GIntervalsBigSet1D::begin_save(intervset_out.c_str(), iu, chromstats);
 

@@ -339,6 +339,14 @@
     .gintervals.load(intervals.set, chrom, chrom1, chrom2, progress)
 }
 
+# .gverify_memory() for the chromosomes of a big intervals set in meta$stats: their data frames, and the one
+# they are put together in
+.gverify_big_load <- function(meta) {
+    columns <- meta$zeroline
+    row_bytes <- 4 + sum(ifelse(vapply(columns, is.integer, logical(1)) | vapply(columns, is.factor, logical(1)), 4, 8))
+    .gverify_memory("gintervals.load", sum(meta$stats$size), row_bytes * min(nrow(meta$stats), 2))
+}
+
 .gintervals.load <- function(intervals.set = NULL, chrom = NULL, chrom1 = NULL, chrom2 = NULL, progress = FALSE) {
     # A list of interval sets passes the 1D test below (no column names), and failed later with
     # "argument is of length zero". The usual one is the whole-genome scope, .misha$ALLGENOME (also what
@@ -408,6 +416,8 @@
                     ), call. = FALSE)
                 }
             }
+
+            .gverify_big_load(meta)
 
             # Fast path: for indexed bigsets loading all chromosomes, use single C++ call
             # This avoids O(m) R-to-C++ calls where m = number of chromosomes
@@ -489,6 +499,8 @@
                     ), call. = FALSE)
                 }
             }
+
+            .gverify_big_load(meta)
 
             # Fast path: for indexed bigsets loading all chromosome pairs, use single C++ call
             # This avoids O(m^2) R-to-C++ calls where m = number of chromosomes
@@ -601,6 +613,8 @@
         .gcall("gtrack_intervals_load", intervals.set, chrom, chrom1, chrom2, .misha_env())
     } else {
         if (file.exists(intervfname) || (is.null(chrom) && is.null(chrom1) && is.null(chrom2))) {
+            # (the set is as large in memory as in the file, which is not compressed)
+            .gverify_memory("gintervals.load", file.size(intervfname), 1, "bytes")
             f <- file(intervfname, "rb")
             intervals.set <- unserialize(f)
             close(f)

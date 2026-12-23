@@ -128,6 +128,19 @@ calculate_optimal_gmax_data_size <- function(sys_mem) {
     if (limit > 0) max(1, floor(limit * 0.8 / 1024)) else max(10000000, floor(sys_mem * 0.8 / 1024))
 }
 
+# Under a memory limit of the job, stops with an error when num_records records (unit: what they are) of the
+# result of func, which take record_bytes bytes each while it is made in R, need more memory than is left:
+# ConfigurationManager::verify_memory_now() in C++. Nothing without a limit.
+.gverify_memory <- function(func, num_records, record_bytes, unit = "intervals") {
+    invisible(.Call("gverify_memory", func, as.numeric(num_records), as.numeric(record_bytes), unit))
+}
+
+# The most rows of record_bytes bytes that a call may hold: options(gmax.data.size), or fewer under a memory
+# limit of the job, as many as fit into share of what is left of it
+.gmax_rows <- function(record_bytes, share = 1) {
+    .Call("gmax_rows", as.numeric(record_bytes), as.numeric(share))
+}
+
 #' Format bytes as human-readable string
 #'
 #' @param bytes Number of bytes

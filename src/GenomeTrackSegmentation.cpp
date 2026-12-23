@@ -111,6 +111,7 @@ SEXP C_gsegment(SEXP _expr, SEXP _intervals, SEXP _minsegment, SEXP _maxz, SEXP 
 		SEXP answer = R_NilValue;
 
 		scanner.begin(_expr, intervals, NULL, _iterator_policy);
+		iu.set_record_bytes("gsegment", 2 * sizeof(GInterval), "intervals", sizeof(GInterval));
 
 		if (scanner.get_iterator()->get_type() != TrackExpressionIteratorBase::FIXED_BIN)
 			verror("gsegment() requires the iterator policy to be a fixed bin size.\n");

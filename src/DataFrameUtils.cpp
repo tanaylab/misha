@@ -6,6 +6,17 @@
 using namespace std;
 using namespace rdb;
 
+uint64_t DataFrameUtils::row_bytes(SEXP df)
+{
+	uint64_t bytes = 0;
+
+	for (int i = 0; TYPEOF(df) == VECSXP && i < Rf_length(df); ++i) {
+		const int type = TYPEOF(VECTOR_ELT(df, i));
+		bytes += type == INTSXP || type == LGLSXP ? sizeof(int) : sizeof(double);
+	}
+	return bytes;
+}
+
 SEXP DataFrameUtils::create_data_frame(int numrows, int numcols, SEXP attrs_src)
 {
 	SEXP answer, row_names, col_names;

@@ -35,6 +35,8 @@ SEXP gtrackdist(SEXP _intervals, SEXP _track_exprs, SEXP _breaks, SEXP _include_
 		TrackExprScanner scanner(iu);
 		unsigned totalbins = bins_manager.get_total_bins();
 		iu.verify_max_data_size(totalbins, "Result");
+		iu.set_record_bytes("gdist", sizeof(uint64_t) + sizeof(double), "bins");
+		iu.verify_memory(totalbins);
 		vector<uint64_t> distribution(totalbins, 0);
 		vector<double> vals(bins_manager.get_num_bin_finders());
 		GIntervalsFetcher1D *intervals1d = NULL;
@@ -117,6 +119,12 @@ SEXP gtrackdist_multitask(SEXP _intervals, SEXP _track_exprs, SEXP _breaks, SEXP
 			rreturn(R_NilValue);
 
 		if (num_kids == 1)
+			throw rdb::SingleShard();
+
+		// Each kid has the bins of its own in the shared memory. The bins that fit in one process only are
+		// counted in one.
+		iu.set_record_bytes("gdist", (num_kids + 1) * sizeof(uint64_t) + sizeof(double), "bins");
+		if (totalbins > iu.max_memory_records())
 			throw rdb::SingleShard();
 
 		if (iu.distribute_task(totalbins * sizeof(uint64_t), 0)) { // child process

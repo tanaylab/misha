@@ -152,8 +152,9 @@ struct SharedMem {
 std::vector<char> run_kids(rdb::IntervUtils &iu, int num_kids, const std::function<char(int)> &work, bool throttle = true);
 
 // Number of subtrees of the quad tree of a chromosome pair of num_records records: num_records / gmax.data.size
-// rounded down to a power of 4, at least 1
-int64_t pair_num_subtrees(const rdb::IntervUtils &iu, int64_t num_records);
+// rounded down to a power of 4, at least 1; under the memory limit of a job also as many as let the pair, of
+// bytes_per_record bytes a record (see pair_mem), be built within half of gmax.mem.usage
+int64_t pair_num_subtrees(const rdb::IntervUtils &iu, int64_t num_records, uint64_t bytes_per_record);
 
 // Name of the file that holds the records of subtree isubtree of a chromosome pair (stage 2)
 std::string subtree_file_name(const std::string &dirname, int chromid1, int chromid2, int64_t isubtree);

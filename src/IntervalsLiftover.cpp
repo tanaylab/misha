@@ -73,6 +73,7 @@ SEXP gintervs_liftover(SEXP _src_intervs, SEXP _chain, SEXP _src_overlap_policy,
 		}
 
 		IntervUtils iu(_envir);
+		iu.set_record_func("gintervals.liftover");
 		const char *src_overlap_policy = CHAR(STRING_ELT(_src_overlap_policy, 0));
 		const char *tgt_overlap_policy = CHAR(STRING_ELT(_tgt_overlap_policy, 0));
 		std::string effective_tgt_policy = tgt_overlap_policy;
@@ -185,6 +186,10 @@ SEXP gintervs_liftover(SEXP _src_intervs, SEXP _chain, SEXP _src_overlap_policy,
 		vector<int64_t> chain_ids;
 		vector<double> scores;
 		vector<double> values;  // Track values for aggregation
+		// the vectors of the intervals, IDs, chains, scores and values, and the data frame made of them; with
+		// aggregation, the entries it sorts too
+		iu.set_record_bytes("gintervals.liftover", src_intervs2d.empty() ? (use_aggregation ? 180 : 112) : 2 * (sizeof(GInterval2D) + sizeof(int)), "intervals",
+							src_intervs2d.empty() ? (use_aggregation ? 60 : 52) : sizeof(GInterval2D) + sizeof(int));
 		GIntervals tgt_intervs1d;
 		GIntervals2D tgt_intervs2d;
 

@@ -389,6 +389,11 @@ SEXP IntervalConverter::convert_rintervs(SEXP rintervals, GIntervals *intervals,
 
 		unsigned zero_length_bumped = 0;
 
+		if (m_iu.memory_budget()) {
+			m_iu.verify_memory_now(NULL, num_intervals, sizeof(GInterval), "intervals");
+			intervals->reserve(num_intervals);
+		}
+
 		// A numeric chrom column comes in runs of one value: print and look up each run once
 		bool num_chroms = is_num_vector(chroms);
 		double last_num_chrom = std::numeric_limits<double>::quiet_NaN();
@@ -510,6 +515,11 @@ SEXP IntervalConverter::convert_rintervs(SEXP rintervals, GIntervals *intervals,
 		SEXP ends2 = VECTOR_ELT(rintervals, GInterval2D::END2);
 		unsigned num_intervals = (unsigned)Rf_length(starts1);
 
+		if (m_iu.memory_budget()) {
+			m_iu.verify_memory_now(NULL, num_intervals, sizeof(GInterval2D), "intervals");
+			intervals2d->reserve(num_intervals);
+		}
+
 		for (unsigned i = 0; i < num_intervals; i++) {
 			// num_elt: an integer NA is NaN, as a double NA; INTEGER() read it as -2147483648
 			double start1_val = num_elt(starts1, i);
@@ -554,6 +564,8 @@ SEXP IntervalConverter::convert_intervs(GIntervalsFetcher1D *intervals, unsigned
 
 	if (null_if_empty && !intervals->size())
 		return R_NilValue;
+
+	m_iu.verify_memory_now(NULL, intervals->size(), INTERV1D_ROW_BYTES, "intervals");
 
 	unsigned num_chroms = m_iu.get_chromkey().get_num_chroms();
 
@@ -619,6 +631,8 @@ SEXP IntervalConverter::convert_intervs(GIntervalsFetcher2D *intervals, unsigned
 
 	if (null_if_empty && !intervals->size())
 		return R_NilValue;
+
+	m_iu.verify_memory_now(NULL, intervals->size(), INTERV2D_ROW_BYTES, "intervals");
 
 	unsigned num_chroms = m_iu.get_chromkey().get_num_chroms();
 

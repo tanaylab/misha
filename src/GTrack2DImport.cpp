@@ -241,12 +241,23 @@ uint64_t pair_mem(uint64_t num_records, uint64_t bytes_per_record)
 	return PAIR_MEM_OVERHEAD + num_records * bytes_per_record;
 }
 
-int64_t pair_num_subtrees(const IntervUtils &iu, int64_t num_records)
+// Each subtree is a file while the pair is split
+static const int64_t MAX_MEM_SUBTREES = 256;
+
+int64_t pair_num_subtrees(const IntervUtils &iu, int64_t num_records, uint64_t bytes_per_record)
 {
 	// get_max_data_size() is between 1 and 2^53 (no limit); the min() and max() only guard the cast
 	int64_t num_subtrees = max(num_records / max((int64_t)min(iu.get_max_data_size(), (uint64_t)INT64_MAX), (int64_t)1), (int64_t)1);
 
-	return (int64_t)1 << (2 * (int)(log2(num_subtrees) / 2));  // round the number of subtrees to the lowest power of 4
+	num_subtrees = (int64_t)1 << (2 * (int)(log2(num_subtrees) / 2));  // round the number of subtrees to the lowest power of 4
+
+	// (gmax.mem.usage, not memory_budget(): the processes and stages of an import must all find the same number.
+	// The records are not spread evenly over the subtrees.)
+	if (iu.memory_budget()) {
+		while (num_subtrees < MAX_MEM_SUBTREES && pair_mem(num_records, bytes_per_record) / num_subtrees > iu.get_max_mem_usage() / 2)
+			num_subtrees *= 4;
+	}
+	return num_subtrees;
 }
 
 string subtree_file_name(const string &dirname, int chromid1, int chromid2, int64_t isubtree)
@@ -339,11 +350,22 @@ static int first_untaken(int *next, int i)
 	return i;
 }
 
+// The pages of the session that a kid writes to, its stack and its buffers
+static const uint64_t KID_PRIVATE_BYTES = 12 << 20;
+
 void build_pairs(IntervUtils &iu, const vector<PairFiles> &pairs, const vector<uint64_t> &mem, int num_kids,
 				 const function<void(const PairFiles &)> &build)
 {
 	int num_pairs = pairs.size();
 	uint64_t budget = max(iu.get_max_mem_usage(), (uint64_t)1);
+	// Under the memory limit of a job: two thirds of what the session leaves, less what each kid makes its own of
+	// it. The limit also counts the pages of the files the kids write until the file system has them; with all of
+	// it given to the pairs, an import of 40M contacts at 1 GB, which left 800 MB of such pages at 4 GB, was killed
+	// in 1 of 15 runs.
+	if (iu.memory_budget()) {
+		const uint64_t for_pairs = iu.memory_budget() / 3 * 2, for_kids = num_kids * KID_PRIVATE_BYTES;
+		budget = for_pairs > for_kids + KID_PRIVATE_BYTES ? for_pairs - for_kids : KID_PRIVATE_BYTES;
+	}
 	uint64_t total_size = 0;
 	vector<int> order(num_pairs);
 	vector<uint64_t> cost(num_pairs);   // estimated memory in build order, capped at the budget
@@ -599,7 +621,7 @@ static uint64_t split_pair(IntervUtils &iu, const string &dirname, const PairFil
 {
 	int chromid1 = pair_files.chromid1;
 	int chromid2 = pair_files.chromid2;
-	int64_t num_subtrees = pair_num_subtrees(iu, pair_files.size / INTERVAL_RECORD_SIZE);
+	int64_t num_subtrees = pair_num_subtrees(iu, pair_files.size / INTERVAL_RECORD_SIZE, RECT_MEM);
 	Rectangles subarenas = RectsQuadTreeCachedSerializer::split_arena(0, 0, iu.get_chromkey().get_chrom_size(chromid1),
 																	   iu.get_chromkey().get_chrom_size(chromid2), num_subtrees);
 	BufferedFiles subtrees_files(num_subtrees);
@@ -640,7 +662,7 @@ static void write_pair(IntervUtils &iu, const string &dirname, const PairFiles &
 {
 	int chromid1 = pair_files.chromid1;
 	int chromid2 = pair_files.chromid2;
-	int64_t num_subtrees = pair_num_subtrees(iu, pair_files.size / INTERVAL_RECORD_SIZE);
+	int64_t num_subtrees = pair_num_subtrees(iu, pair_files.size / INTERVAL_RECORD_SIZE, RECT_MEM);
 
 	GenomeTrackRectsPoints gtrack_points(iu.get_track_chunk_size(), iu.get_track_num_chunks());
 	GenomeTrackRectsRects gtrack_rects(iu.get_track_chunk_size(), iu.get_track_num_chunks());
@@ -757,7 +779,7 @@ SEXP gtrack_2d_import(SEXP _track, SEXP _files, SEXP _envir)
 		}
 
 		split_and_build(_envir, pairs, INTERVAL_RECORD_SIZE,
-			[](IntervUtils &iu, const PairFiles &pair_files) { return pair_num_subtrees(iu, pair_files.size / INTERVAL_RECORD_SIZE); },
+			[](IntervUtils &iu, const PairFiles &pair_files) { return pair_num_subtrees(iu, pair_files.size / INTERVAL_RECORD_SIZE, RECT_MEM); },
 			[&](IntervUtils &iu, const PairFiles &pair_files) { return split_pair(iu, dirname, pair_files); },
 			are_all_points ? POINT_MEM : RECT_MEM,
 			[&](IntervUtils &iu, const PairFiles &pair_files) { write_pair(iu, dirname, pair_files, are_all_points); });

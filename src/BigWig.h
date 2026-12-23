@@ -1,6 +1,7 @@
 #ifndef BIGWIG_H_
 #define BIGWIG_H_
 
+#include <functional>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -67,7 +68,7 @@ public:
 
 	// bigBed: reads all the records, in file order. Records on chromosomes the database lacks are
 	// skipped (get_unknown_chroms()).
-	void read_bed(BedRecords &records);
+	void read_bed(BedRecords &records, const std::function<void(uint64_t)> &verify_size = nullptr);
 
 	// Chromosome names that carry data in the file but do not exist in the genome database.
 	const UnknownChroms &get_unknown_chroms() const { return m_unknown_chroms; }

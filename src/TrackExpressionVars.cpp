@@ -1918,9 +1918,9 @@ void TrackExpressionVars::register_track_functions()
 			break;
 		case Track_var::QUANTILE:
 			if (track1d)
-				track1d->register_quantile(m_iu.get_max_data_size(), m_iu.get_quantile_edge_data_size(), m_iu.get_quantile_edge_data_size());
+				track1d->register_quantile(m_iu.max_window_sample(), m_iu.get_quantile_edge_data_size(), m_iu.get_quantile_edge_data_size());
 			else
-				track2d->register_quantile(m_iu.get_max_data_size(), m_iu.get_quantile_edge_data_size(), m_iu.get_quantile_edge_data_size());
+				track2d->register_quantile(m_iu.max_window_sample(), m_iu.get_quantile_edge_data_size(), m_iu.get_quantile_edge_data_size());
 			break;
 		case Track_var::WEIGHTED_SUM:
 			if (track1d)
@@ -1995,7 +1995,7 @@ void TrackExpressionVars::register_track_functions()
 			if (ivar->track_n_imdf->type == GenomeTrack::ARRAYS) {
 				GenomeTrackArrays *track = (GenomeTrackArrays *)ivar->track_n_imdf->track.get();
 				if (ivar->track_n_imdf->slice_func == GenomeTrackArrays::S_QUANTILE) 
-					track->set_slice_quantile(ivar->track_n_imdf->slice_percentile, m_iu.get_max_data_size(), m_iu.get_quantile_edge_data_size(), m_iu.get_quantile_edge_data_size(),
+					track->set_slice_quantile(ivar->track_n_imdf->slice_percentile, m_iu.max_window_sample(), m_iu.get_quantile_edge_data_size(), m_iu.get_quantile_edge_data_size(),
 											  ivar->track_n_imdf->slice);
 			else 
 				track->set_slice_function(ivar->track_n_imdf->slice_func, ivar->track_n_imdf->slice);
