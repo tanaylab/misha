@@ -218,6 +218,10 @@ test_that("copies leave out the lock files and temporary files", {
         grep("[.]lock$|[.]tmp[.]", list.files(dir, all.files = TRUE, recursive = TRUE), value = TRUE)
     }
     expect_length(writers_files(track), 3)
+    track2 <- file.path(db, "tracks/sp2.track")
+    gtrack.attr.set("sp2", "note", "a")
+    file.create(file.path(track2, misha:::.gdb.staging_name(".attributes")))
+    expect_length(writers_files(track2), 2)
 
     gtrack.copy("sp", "copied")
     sub <- file.path(dirname(db), "sub")
