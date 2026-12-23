@@ -28,15 +28,13 @@
     # if vars directory does not exist, create it
     trackdir <- .track_dir(trackname)
     dirname <- paste(trackdir, "vars", sep = "/")
-    .gwith_umask({
-        if (!file.exists(dirname)) {
-            dir.create(dirname, mode = "0777")
-        }
+    if (!file.exists(dirname)) {
+        .gwith_umask(dir.create(dirname, mode = "0777"))
+    }
 
-        # save the variable
-        filename <- paste(dirname, varname, sep = "/")
-        .gserialize_file(value, filename)
-    })
+    # save the variable
+    .greplace_file(paste(dirname, varname, sep = "/"), serialize(value, NULL))
+    invisible()
 }
 
 
