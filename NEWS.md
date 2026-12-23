@@ -26,6 +26,7 @@
 * `gtrack.array.extract(intervals.set.out = )` no longer fails on an empty result.
 * `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
 * `ggenome.implant()` and `ggenome.transplant()` refuse a `trackdb_path` that is the output directory or one above it; with `overwrite = TRUE` that directory was deleted.
+* **Behavior fix:** `pwm.edit_distance`, `pwm.edit_distance.pos`, `pwm.max.edit_distance` and `gseq.pwm_edits()` with `direction = "below"` and `bidirect = TRUE` count the substitutions that bring both strands below the threshold together; they could return too few.
 
 ### Performance
 
