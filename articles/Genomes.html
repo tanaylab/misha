@@ -236,6 +236,62 @@ Workaround:</p>
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Sys.setenv.html" class="external-link">Sys.setenv</a></span><span class="op">(</span>MISHA_GFF3_TO_GENEPRED <span class="op">=</span> <span class="st">"/path/to/env/bin/gff3ToGenePred"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/Sys.setenv.html" class="external-link">Sys.setenv</a></span><span class="op">(</span>MISHA_GTF_TO_GENEPRED <span class="op">=</span> <span class="st">"/path/to/env/bin/gtfToGenePred"</span><span class="op">)</span></span></code></pre></div>
 </div>
+<div class="section level3">
+<h3 id="restriction-fragments-for-a-new-genome">Restriction fragments for a new genome<a class="anchor" aria-label="anchor" href="#restriction-fragments-for-a-new-genome"></a>
+</h3>
+<p>4C, UMI-4C and Hi-C pipelines that work with restriction fragments
+need a list of the fragments of the genome and tracks of their length,
+GC content and mappability. <code><a href="../reference/gdb.install_redb.html">gdb.install_redb()</a></code> finds the
+sites of the enzyme in the sequence of a database and writes both:</p>
+<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="../reference/gdb.build_genome.html">gdb.build_genome</a></span><span class="op">(</span><span class="st">"mm39"</span>, path <span class="op">=</span> <span class="st">"/genomes/mm39"</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># DpnII or MboI (GATC); HindIII is AAGCTT and NlaIII is CATG</span></span>
+<span><span class="fu"><a href="../reference/gdb.install_redb.html">gdb.install_redb</a></span><span class="op">(</span><span class="st">"/genomes/mm39"</span>, <span class="st">"GATC"</span>, mapab_track <span class="op">=</span> <span class="st">"mapab.umap_k50"</span><span class="op">)</span></span></code></pre></div>
+<p>This creates</p>
+<ul>
+<li>text files in <code>/genomes/mm39/seq/redb</code>:
+<code>GATC.frags</code>, <code>GATC.fends</code>,
+<code>GATC.frags_cont</code>, <code>GATC_flen</code>,
+<code>GATC_gc</code>, <code>GATC_map</code>, <code>feGATC_flen</code>,
+<code>feGATC_gc</code> and <code>feGATC_map</code>
+</li>
+<li>Sparse tracks: <code>redb.GATC_flen</code>,
+<code>redb.GATC_gc</code> and <code>redb.GATC_map</code> with a value
+per fragment, and <code>redb.feGATC_flen</code>,
+<code>redb.feGATC_gc</code> and <code>redb.feGATC_map</code> with the
+same values at the two ends of each fragment</li>
+</ul>
+<p>They are what <code>gtrack.create_redb_tracks()</code> of
+umi4cPackage and its Perl scripts write, without the per-chromosome
+FASTA files, the chromosome key file and the configuration file these
+need. <code><a href="../reference/gdb.install_redb.html">?gdb.install_redb</a></code> describes the columns.</p>
+<p><code>mapab_track</code> is a track or a track expression, and the
+mappability of a fragment is its average over the fragment. umi4cPackage
+keeps the fragment ends whose mappability is above its
+<code>TG3C.map_thresh</code> and needs the <code>_map</code> tracks; its
+mappability goes from 0 to 5. To scale a track of 0 to 1, or to take the
+whole genome as mappable:</p>
+<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="../reference/gdb.install_redb.html">gdb.install_redb</a></span><span class="op">(</span><span class="st">"/genomes/mm39"</span>, <span class="st">"GATC"</span>, mapab_track <span class="op">=</span> <span class="st">"mapab.umap_k50 * 5"</span><span class="op">)</span></span>
+<span><span class="fu"><a href="../reference/gdb.install_redb.html">gdb.install_redb</a></span><span class="op">(</span><span class="st">"/genomes/mm39"</span>, <span class="st">"CATG"</span>, mapab_track <span class="op">=</span> <span class="fl">5</span><span class="op">)</span></span></code></pre></div>
+<p>Without <code>mapab_track</code> the <code>_map</code> files and
+tracks are not created.</p>
+<p>Contacts between fragment ends are imported with the
+<code>.fends</code> file:</p>
+<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="co"># contacts.adj: tab-separated columns fend1, fend2 and count</span></span>
+<span><span class="fu"><a href="../reference/gtrack.2d.import_contacts.html">gtrack.2d.import_contacts</a></span><span class="op">(</span><span class="st">"hic.my_sample"</span>, <span class="st">"My sample"</span>,</span>
+<span>    contacts <span class="op">=</span> <span class="st">"contacts.adj"</span>,</span>
+<span>    fends <span class="op">=</span> <span class="st">"/genomes/mm39/seq/redb/GATC.fends"</span></span>
+<span><span class="op">)</span></span></code></pre></div>
+<p>The numbers of the fragment ends follow the order of the chromosomes
+in the database, so contacts must be imported with the
+<code>.fends</code> file their numbers were taken from.</p>
+<p>The enzyme must have one site of the bases A, C, G and T that is its
+own reverse complement. Mixtures of enzymes and sites such as GANTC are
+not supported.</p>
+</div>
 </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
     </nav></aside>

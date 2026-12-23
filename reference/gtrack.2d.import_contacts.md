@@ -31,7 +31,8 @@ gtrack.2d.import_contacts(
 
 - fends:
 
-  name of fragment ends file
+  name of fragment ends file, such as the '.fends' file of
+  [`gdb.install_redb`](https://tanaylab.github.io/misha/reference/gdb.install_redb.md)
 
 - allow.duplicates:
 

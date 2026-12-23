@@ -199,6 +199,19 @@ the start of the iterator interval after all modifier adjustments.
 | Source | func | params | Description |
 | 2D track | area | NULL | Area covered by intersections of track rectangles with the iterator interval, rectangles whose value is NaN included. |
 | 2D track | weighted.sum | NULL | Weighted sum of values where each weight equals the intersection area. NaN values are skipped; `NaN` when no value overlaps the interval. |
+| 2D track | exists | NULL | 1 if any object of the track (a rectangle or a point) intersects the iterator interval, 0 otherwise. |
+| 2D track | size | NULL | Number of objects that intersect the iterator interval. |
+| 2D track | first | NULL | Value of the first of these objects, in the order the track file stores them; `NaN` if there is none. |
+| 2D track | last | NULL | Value of the last of these objects, in the same order; `NaN` if there is none. |
+| 2D track | sample | NULL | Value of one of these objects, drawn uniformly; `NaN` if there is none. The draw follows `set.seed`. |
+
+`exists`, `size`, `first`, `last` and `sample` of a 2D track treat each
+object as one, however small its part inside the iterator interval, and
+unlike their 1D versions count objects whose value is NaN as well. With
+a `band` an object counts if a part of it lies both in the interval and
+in the band. These functions read every object of the interval; on a
+points track `area` gives the same number as `size`, to about 7 digits,
+and is much faster on large intervals.
 
 On a 2D track `avg`, `min`, `max` and `weighted.sum` skip NaN values, as
 the 1D summarizers do, and give `NaN` when no value overlaps the

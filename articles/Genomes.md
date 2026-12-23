@@ -197,3 +197,69 @@ Then point misha at the env’s binaries:
 Sys.setenv(MISHA_GFF3_TO_GENEPRED = "/path/to/env/bin/gff3ToGenePred")
 Sys.setenv(MISHA_GTF_TO_GENEPRED = "/path/to/env/bin/gtfToGenePred")
 ```
+
+### Restriction fragments for a new genome
+
+4C, UMI-4C and Hi-C pipelines that work with restriction fragments need
+a list of the fragments of the genome and tracks of their length, GC
+content and mappability.
+[`gdb.install_redb()`](https://tanaylab.github.io/misha/reference/gdb.install_redb.md)
+finds the sites of the enzyme in the sequence of a database and writes
+both:
+
+``` r
+
+gdb.build_genome("mm39", path = "/genomes/mm39")
+
+# DpnII or MboI (GATC); HindIII is AAGCTT and NlaIII is CATG
+gdb.install_redb("/genomes/mm39", "GATC", mapab_track = "mapab.umap_k50")
+```
+
+This creates
+
+- text files in `/genomes/mm39/seq/redb`: `GATC.frags`, `GATC.fends`,
+  `GATC.frags_cont`, `GATC_flen`, `GATC_gc`, `GATC_map`, `feGATC_flen`,
+  `feGATC_gc` and `feGATC_map`
+- Sparse tracks: `redb.GATC_flen`, `redb.GATC_gc` and `redb.GATC_map`
+  with a value per fragment, and `redb.feGATC_flen`, `redb.feGATC_gc`
+  and `redb.feGATC_map` with the same values at the two ends of each
+  fragment
+
+They are what `gtrack.create_redb_tracks()` of umi4cPackage and its Perl
+scripts write, without the per-chromosome FASTA files, the chromosome
+key file and the configuration file these need.
+[`?gdb.install_redb`](https://tanaylab.github.io/misha/reference/gdb.install_redb.md)
+describes the columns.
+
+`mapab_track` is a track or a track expression, and the mappability of a
+fragment is its average over the fragment. umi4cPackage keeps the
+fragment ends whose mappability is above its `TG3C.map_thresh` and needs
+the `_map` tracks; its mappability goes from 0 to 5. To scale a track of
+0 to 1, or to take the whole genome as mappable:
+
+``` r
+
+gdb.install_redb("/genomes/mm39", "GATC", mapab_track = "mapab.umap_k50 * 5")
+gdb.install_redb("/genomes/mm39", "CATG", mapab_track = 5)
+```
+
+Without `mapab_track` the `_map` files and tracks are not created.
+
+Contacts between fragment ends are imported with the `.fends` file:
+
+``` r
+
+# contacts.adj: tab-separated columns fend1, fend2 and count
+gtrack.2d.import_contacts("hic.my_sample", "My sample",
+    contacts = "contacts.adj",
+    fends = "/genomes/mm39/seq/redb/GATC.fends"
+)
+```
+
+The numbers of the fragment ends follow the order of the chromosomes in
+the database, so contacts must be imported with the `.fends` file their
+numbers were taken from.
+
+The enzyme must have one site of the bases A, C, G and T that is its own
+reverse complement. Mixtures of enzymes and sites such as GANTC are not
+supported.

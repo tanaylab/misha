@@ -439,6 +439,8 @@ Database functions
   : Create the G or C track of a database from its sequence
 - [`gdb.install_intervals()`](https://tanaylab.github.io/misha/reference/gdb.install_intervals.md)
   : Install interval sets onto an existing groot
+- [`gdb.install_redb()`](https://tanaylab.github.io/misha/reference/gdb.install_redb.md)
+  : Create the restriction fragment files and tracks of a genome
 - [`gdb.list_genomes()`](https://tanaylab.github.io/misha/reference/gdb.list_genomes.md)
   : List resolvable genome names
 - [`gdb.mark_cache_dirty()`](https://tanaylab.github.io/misha/reference/gdb.mark_cache_dirty.md)

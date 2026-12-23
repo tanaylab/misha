@@ -21,6 +21,10 @@
   writes 2D contact tracks to `.cool` and `.mcool` files, for cooler,
   cooltools and HiGlass (needs the hdf5r package).
 - New
+  [`gdb.install_redb()`](https://tanaylab.github.io/misha/reference/gdb.install_redb.md)
+  creates the restriction fragment files and tracks of a genome and an
+  enzyme, as umi4cPackage’s Perl scripts do.
+- New
   [`gtrack.2d.import_cool()`](https://tanaylab.github.io/misha/reference/gtrack.2d.import_cool.md)
   creates a 2D rectangles track from a `.cool` or `.mcool` contact
   matrix, counts or balanced values (needs the hdf5r package).
@@ -37,6 +41,8 @@
 - [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md)
   gains `keep_order`, which returns the rows in the order of the input
   intervals.
+- [`gvtrack.create()`](https://tanaylab.github.io/misha/reference/gvtrack.create.md)
+  accepts `exists`, `size`, `first`, `last` and `sample` for 2D tracks.
 
 #### Fixes
 
