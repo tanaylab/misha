@@ -132,6 +132,7 @@
 #' @export gextract
 gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, band = NULL, file = NULL, intervals.set.out = NULL,
                      intervals_join = c("id", "intervals", "none")) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     args <- as.list(substitute(list(...)))[-1L]
     if (is.null(intervals) && length(args) < 2 || !is.null(intervals) && length(args) < 1) {
         stop("Usage: gextract([expr]+, intervals, colnames = NULL, iterator = NULL, band = NULL, file = NULL, intervals.set.out = NULL, intervals_join = 'id')", call. = FALSE)
@@ -152,10 +153,8 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
     }
     .gcheckroot()
 
-    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
-
     if (is.null(intervals)) {
-        intervals <- eval.parent(args[[length(args)]])
+        intervals <- rescue_ALLGENOME(eval.parent(args[[length(args)]]), args[[length(args)]])
         args <- args[1:(length(args) - 1)]
     }
 

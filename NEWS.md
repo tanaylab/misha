@@ -18,6 +18,7 @@
 * A `.db.cache` lock left by a killed session is recognised as stale also when the file server's clock differs from the host's.
 * **Behavior fix:** `gintervals.annotate()` saves its result to `intervals.set.out` also when no neighbor is found.
 * `gtrack.array.extract(intervals.set.out = )` no longer fails on an empty result.
+* Scripts written for misha before 4.2.0 that pass `ALLGENOME`, `ALLGENOME[[1]]` or `ALLGENOME[[2]]` as the intervals of a function run again, with a deprecation warning; many functions failed with "object 'ALLGENOME' not found".
 * `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
 * `ggenome.implant()` and `ggenome.transplant()` refuse a `trackdb_path` that is the output directory or one above it; with `overwrite = TRUE` that directory was deleted.
 

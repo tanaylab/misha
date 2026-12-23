@@ -76,6 +76,7 @@
 #'
 #' @export gintervals.mapply
 gintervals.mapply <- function(FUN = NULL, ..., intervals = NULL, enable.gapply.intervals = FALSE, iterator = NULL, band = NULL, intervals.set.out = NULL, colnames = "value") {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     assign("GINTERVID", -1, envir = .misha)
     args <- as.list(substitute(list(...)))[-1L]
     if (is.null(intervals) && length(args) < 2 || !is.null(intervals) && length(args) < 1) {
@@ -83,10 +84,8 @@ gintervals.mapply <- function(FUN = NULL, ..., intervals = NULL, enable.gapply.i
     }
     .gcheckroot()
 
-    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
-
     if (is.null(intervals)) {
-        intervals <- eval.parent(args[[length(args)]])
+        intervals <- rescue_ALLGENOME(eval.parent(args[[length(args)]]), args[[length(args)]])
         args <- args[1:(length(args) - 1)]
     }
 
@@ -187,12 +186,11 @@ gintervals.mapply <- function(FUN = NULL, ..., intervals = NULL, enable.gapply.i
 #'
 #' @export gintervals.quantiles
 gintervals.quantiles <- function(expr = NULL, percentiles = 0.5, intervals = NULL, iterator = NULL, band = NULL, intervals.set.out = NULL) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(substitute(expr)) || is.null(intervals)) {
         stop("Usage: gintervals.quantiles(expr, percentiles = 0.5, intervals, iterator = NULL, band = NULL, intervals.set.out = NULL)", call. = FALSE)
     }
     .gcheckroot()
-
-    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
 
     exprstr <- do.call(.gexpr2str, list(substitute(expr)), envir = parent.frame())
     .iterator <- do.call(.giterator, list(substitute(iterator)), envir = parent.frame())
@@ -271,12 +269,11 @@ gintervals.quantiles <- function(expr = NULL, percentiles = 0.5, intervals = NUL
 #'
 #' @export gintervals.summary
 gintervals.summary <- function(expr = NULL, intervals = NULL, iterator = NULL, band = NULL, intervals.set.out = NULL) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(substitute(expr)) || is.null(intervals)) {
         stop("Usage: gintervals.summary(expr, intervals, iterator = NULL, band = NULL, intervals.set.out = NULL)", call. = FALSE)
     }
     .gcheckroot()
-
-    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
 
     exprstr <- do.call(.gexpr2str, list(substitute(expr)), envir = parent.frame())
     .iterator <- do.call(.giterator, list(substitute(iterator)), envir = parent.frame())

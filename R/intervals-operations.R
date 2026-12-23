@@ -30,11 +30,12 @@
 #'
 #' @export gintervals.2d.band_intersect
 gintervals.2d.band_intersect <- function(intervals = NULL, band = NULL, intervals.set.out = NULL) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(intervals)) {
         stop("Usage: gintervals.2d.band_intersect(intervals, band = NULL, intervals.set.out = NULL)", call. = FALSE)
     }
 
-    intervals <- .gscope_expand_2d(rescue_ALLGENOME(intervals, substitute(intervals)))
+    intervals <- .gscope_expand_2d(intervals)
 
     intervals.set.out <- do.call(.gexpr2str, list(substitute(intervals.set.out)), envir = parent.frame())
 
@@ -328,11 +329,12 @@ gintervals.2d.union <- function(intervals1 = NULL, intervals2 = NULL) {
 #'
 #' @export gintervals.canonic
 gintervals.canonic <- function(intervals = NULL, unify_touching_intervals = TRUE) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(intervals)) {
         stop("Usage: gintervals.canonic(intervals, unify_touching_intervals = TRUE)", call. = FALSE)
     }
 
-    intervals <- .gscope_expand_2d(rescue_ALLGENOME(intervals, substitute(intervals)))
+    intervals <- .gscope_expand_2d(intervals)
 
     res <- .gcall("gintervcanonic", intervals, unify_touching_intervals, .misha_env())
     res
@@ -1213,12 +1215,13 @@ gintervals.intersect <- function(intervals1 = NULL, intervals2 = NULL, intervals
 #'
 #' @export gintervals.chrom_sizes
 gintervals.chrom_sizes <- function(intervals = NULL) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(intervals)) {
         stop("Usage: gintervals.chrom_sizes(intervals)", call. = FALSE)
     }
     .gcheckroot()
 
-    intervals <- .gscope_expand_2d(rescue_ALLGENOME(intervals, substitute(intervals)))
+    intervals <- .gscope_expand_2d(intervals)
 
     if (.gintervals.is_bigset(intervals)) {
         if (.gintervals.big.is1d(intervals)) {

@@ -76,6 +76,7 @@
 #'
 #' @export glookup
 glookup <- function(lookup_table = NULL, ..., intervals = NULL, include.lowest = FALSE, force.binning = TRUE, iterator = NULL, band = NULL, intervals.set.out = NULL) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     args <- as.list(substitute(list(...)))[-1L]
     if (is.null(lookup_table) || length(args) < 2 || (!is.null(intervals) && length(args) %% 2 != 0) || (is.null(intervals) && length(args) %% 2 == 0)) {
         stop("Usage: glookup(lookup_table, [expr, breaks]+, intervals, include.lowest = FALSE, force.binning = TRUE, iterator = NULL, band = NULL, intervals.set.out = NULL)", call. = FALSE)
@@ -83,10 +84,8 @@ glookup <- function(lookup_table = NULL, ..., intervals = NULL, include.lowest =
     .gcheckroot()
 
     if (length(args) %% 2 != 0) {
-        intervals <- eval.parent(args[[length(args)]])
+        intervals <- rescue_ALLGENOME(eval.parent(args[[length(args)]]), args[[length(args)]])
     }
-
-    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
 
     exprs <- c()
     breaks <- list()
