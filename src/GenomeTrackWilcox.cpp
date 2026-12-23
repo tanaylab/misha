@@ -60,6 +60,7 @@ private:
 	vector<double> m_queue;             // queue of values (cyclic vector) - used for debugging only
 
 	unsigned          m_binsize;
+	int64_t           m_scope_start;
 	int64_t           m_start_coord;
 	int64_t           m_center_coord;
 	double            m_maxz;
@@ -73,16 +74,18 @@ private:
 
 public:
 	GenomeTrackSlidingWilcox(bool one_tailed, What2find what2find,
-			unsigned winsize_in_coord1, unsigned winsize_in_coord2, unsigned binsize, int chromid, vector<IntervalPval> &res_intervals, double maxz);
-
-	~GenomeTrackSlidingWilcox();
+			unsigned winsize_in_coord1, unsigned winsize_in_coord2, unsigned binsize, int chromid, int64_t scope_start,
+			vector<IntervalPval> &res_intervals, double maxz);
 
 	void set_next_sample(double v);
+
+	// To be called after the last sample: tests the windows centered at the last bins of the scope
+	void finish(int64_t scope_end);
 };
 
 GenomeTrackSlidingWilcox::GenomeTrackSlidingWilcox(bool one_tailed, What2find what2find, unsigned winsize_in_coord1, unsigned winsize_in_coord2,
-		unsigned binsize, int chromid, vector<IntervalPval> &res_intervals, double maxz) :
-			m_what2find(what2find), m_binsize(binsize), m_maxz(maxz), m_chromid(chromid), m_intervals(res_intervals), m_wilcox(one_tailed)
+		unsigned binsize, int chromid, int64_t scope_start, vector<IntervalPval> &res_intervals, double maxz) :
+			m_what2find(what2find), m_binsize(binsize), m_scope_start(scope_start), m_maxz(maxz), m_chromid(chromid), m_intervals(res_intervals), m_wilcox(one_tailed)
 {
 	unsigned winsize_in_coord[NUM_WINS];
 
@@ -111,15 +114,18 @@ GenomeTrackSlidingWilcox::GenomeTrackSlidingWilcox(bool one_tailed, What2find wh
 	m_tail[SMALL] = (m_winsize_aside[LARGE] + m_winsize_aside[SMALL] + 1) % m_winsize[LARGE];
 
 	m_start_coord = -1;
-	// An attempt to write "-m_binsize * m_winsize_aside[LARGE]" produces a huge positive number rather
-	// than a negative number. This happens because both arguments are unsigned.
-	m_center_coord = -1 * int64_t(m_binsize * m_winsize_aside[LARGE]);
+	// the first sample is of the bin that holds the scope's start, which may begin before it
+	m_center_coord = scope_start / m_binsize * m_binsize - (int64_t)m_binsize * m_winsize_aside[LARGE];
 }
 
-GenomeTrackSlidingWilcox::~GenomeTrackSlidingWilcox()
+void GenomeTrackSlidingWilcox::finish(int64_t scope_end)
 {
 	for (unsigned i = 0; i <= m_winsize_aside[LARGE]; i++)
 		set_next_sample(numeric_limits<double>::quiet_NaN());
+
+	// the small window of a center near the scope's end goes beyond it (only the last hit can: two would overlap)
+	if (!m_intervals.empty() && m_intervals.back().chromid == m_chromid)
+		m_intervals.back().end = min(m_intervals.back().end, scope_end);
 }
 
 void GenomeTrackSlidingWilcox::set_next_sample(double v)
@@ -159,7 +165,7 @@ void GenomeTrackSlidingWilcox::set_next_sample(double v)
 
 	if (std::isnan(m_queue[m_center]) || z > m_maxz) {
 		if (m_start_coord != -1) {
-			int64_t start = max((int64_t)0, m_start_coord - m_winsize_aside[SMALL] * m_binsize);
+			int64_t start = max(m_scope_start, m_start_coord - m_winsize_aside[SMALL] * m_binsize);
 			int64_t end = m_center_coord + m_winsize_aside[SMALL] * m_binsize;
 
 			if (m_intervals.empty() || m_intervals.back().chromid != m_chromid || m_intervals.back().end < start)
@@ -281,7 +287,7 @@ SEXP C_gwilcox(SEXP _expr, SEXP _intervals, SEXP _winsize1, SEXP _winsize2, SEXP
 		vector<IntervalPval> res_intervals;
 		GIntervals out_intervals;
 		TrackExprScanner scanner(iu);
-		GenomeTrackSlidingWilcox *wilcox = NULL;
+		unique_ptr<GenomeTrackSlidingWilcox> wilcox;
 		GInterval last_interval(-1, -1, -1, -1);
 		vector<GIntervalsBigSet1D::ChromStat> chromstats;
 
@@ -299,10 +305,11 @@ SEXP C_gwilcox(SEXP _expr, SEXP _intervals, SEXP _winsize1, SEXP _winsize2, SEXP
 			const GInterval &cur_interval = scanner.last_interval1d();
 
 			if (last_interval.chromid != cur_interval.chromid || last_interval.end != cur_interval.start) {
-				delete wilcox;
-				wilcox = NULL;
+				if (wilcox)
+					wilcox->finish(last_interval.end);
 
-				if (!intervset_out.empty() && !res_intervals.empty()) {
+				// a chromosome is saved whole, with the hits of all its scope intervals
+				if (!intervset_out.empty() && last_interval.chromid != cur_interval.chromid && !res_intervals.empty()) {
 					SEXP answer = build_rintervals_wilcox(res_intervals, out_intervals, iu);
 					GIntervalsBigSet1D::save_chrom(intervset_out.c_str(), &out_intervals, answer, iu, chromstats);
 					runprotect(answer); // one contig's worth of protect slots; the loop runs per contig
@@ -310,15 +317,17 @@ SEXP C_gwilcox(SEXP _expr, SEXP _intervals, SEXP _winsize1, SEXP _winsize2, SEXP
 					out_intervals.clear();
 				}
 
-				wilcox = new GenomeTrackSlidingWilcox(one_tailed, what2find, (unsigned)winsize[0], (unsigned)winsize[1], bin_size, cur_interval.chromid, res_intervals, maxz);
+				wilcox.reset(new GenomeTrackSlidingWilcox(one_tailed, what2find, (unsigned)winsize[0], (unsigned)winsize[1], bin_size,
+						cur_interval.chromid, cur_interval.start, res_intervals, maxz));
 			}
 			wilcox->set_next_sample(scanner.last_real(0));
 			iu.verify_max_data_size(res_intervals.size(), "Result");
 			last_interval = cur_interval;
 		}
-		delete wilcox;
+		if (wilcox)
+			wilcox->finish(last_interval.end);
 
-		if (res_intervals.empty())
+		if (res_intervals.empty() && intervset_out.empty())
 			return R_NilValue;
 
 		SEXP answer = R_NilValue;
