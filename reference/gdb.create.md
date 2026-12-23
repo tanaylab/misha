@@ -74,7 +74,8 @@ Two database formats are supported:
   header as in the indexed format.
 
 If 'genes.file' is not 'NULL' four sets of intervals are created in the
-database: `tss`, `exons`, `utr3` and `utr5`. See
+database: `tss`, `exons`, `utr3` and `utr5`. A set without intervals is
+not created. See
 [gintervals.import_genes](https://tanaylab.github.io/misha/reference/gintervals.import_genes.md)
 for more details about importing genes intervals.
 

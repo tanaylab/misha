@@ -66,6 +66,10 @@
   [`gintervals.annotate()`](https://tanaylab.github.io/misha/reference/gintervals.annotate.md)
   saves its result to `intervals.set.out` also when no neighbor is
   found.
+- **Behavior fix:** the `utr5` and `utr3` sets of
+  [`gintervals.import_genes()`](https://tanaylab.github.io/misha/reference/gintervals.import_genes.md)
+  are the parts of the exons outside the coding region (they were 1 bp);
+  sets created earlier need to be imported again.
 - `gtrack.array.extract(intervals.set.out = )` no longer fails on an
   empty result.
 - `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
