@@ -53,7 +53,7 @@ the values of track expression in the two sliding windows having an
 identical center. The sizes of the windows are specified by 'winsize1' and
 'winsize2'. 'gwilcox' returns intervals where the smaller window tested
 against a larger window gives a P-value below 'maxpval'. The test can be one
-or two tailed.
+or two tailed. The intervals do not extend beyond the scope.
 
 'what2find' argument controls what should be searched: peaks, lows or both.
 

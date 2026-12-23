@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <unistd.h>
 
 #include "TrackExpressionTrackRectsIterator.h"
@@ -107,14 +109,11 @@ bool TrackExpressionTrackRectsIterator::next()
 			continue;
 		}
 
-		if (m_track->begin_interval()) {
-			m_scope->begin_chrom_iter(m_chromid1, m_chromid2);
-			m_scope_started = true;
-		}
-		else {
-			m_track = NULL;
-			continue;
-		}
+		m_scope->begin_chrom_iter(m_chromid1, m_chromid2);
+		m_scope_started = true;
+
+		// only the objects around the scope intervals of the pair are read
+		Rectangle box(numeric_limits<int64_t>::max(), numeric_limits<int64_t>::max(), 0, 0);
 
 		m_scope_qtree.reset(0, 0, m_chromkey->get_chrom_size(m_chromid1), m_chromkey->get_chrom_size(m_chromid2));
 		for (; !m_scope->isend_chrom(); m_scope->next_in_chrom()) {
@@ -124,8 +123,17 @@ bool TrackExpressionTrackRectsIterator::next()
 					   "Note: the memory limit is controlled via gmax.data.size option (see options, getOptions).",
 					   m_chromkey->id2chrom(m_scope->cur_interval().chromid1()).c_str(),
 					   m_chromkey->id2chrom(m_scope->cur_interval().chromid2()).c_str());
-			m_scope_qtree.insert(m_scope->cur_interval());
+
+			const GInterval2D &interval = m_scope->cur_interval();
+			box.x1 = min(box.x1, interval.start1());
+			box.y1 = min(box.y1, interval.start2());
+			box.x2 = max(box.x2, interval.end1());
+			box.y2 = max(box.y2, interval.end2());
+			m_scope_qtree.insert(interval);
 		}
+
+		if (!m_track->begin_interval(box))
+			m_track = NULL;
 	}
 
 	end();

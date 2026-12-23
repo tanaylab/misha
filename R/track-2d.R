@@ -432,6 +432,187 @@ gtrack.2d.import_contacts <- function(track = NULL, description = NULL, contacts
     invisible(0)
 }
 
+#' Creates an insulation track from 2D contact tracks
+#'
+#' Creates a 'Dense' track of the insulation of 2D contact tracks.
+#'
+#' For each bin \code{[s, e)} of 'res' bp the insulation is
+#' \code{log2(ins / (big + 10))}: \code{ins} sums the contacts across the bin,
+#' those in \code{[s - scale, e) x [s, e + scale)}, and \code{big} the contacts
+#' in the square \code{[s - scale, e + scale) x [s - scale, e + scale)} around
+#' it. Both count only cis contacts \code{(x, y)} with
+#' \code{min_diag_d < y - x <= 2 * scale}, each by its value; a rectangle of a
+#' 'Rectangles' track counts by its value times its area in the window, as a
+#' \code{weighted.sum} virtual track counts it. A bin is \code{NaN} where
+#' either sum is 0. Low values mark the borders between domains: pass the track
+#' to \code{\link{gtrack.2d.get_insu_borders}} or
+#' \code{\link{gtrack.2d.get_insu_doms}}.
+#'
+#' The arguments and the values are those of the
+#' \code{gtrack.2d.gen_insu_track} function of the lab's Hi-C code that analysis
+#' scripts copy, with the copies' patch for missing values and their sum of
+#' several tracks (\code{gtrack.2d.gen_joint_insu_prof}), except that a bin with
+#' no contact across it is \code{NaN} where a patched one-track copy writes
+#' \code{-Inf}. The copies write a 'Sparse' track of the same bins. They read
+#' each window sum as a float, so where the values are not whole numbers theirs
+#' differ from these in the last digits.
+#'
+#' Chromosomes are split across up to \code{getOption("gmax.processes")}
+#' worker processes when \code{gmultitasking} is on. The contacts of a
+#' chromosome are read once, and only the sums of its bins are held in memory.
+#'
+#' @param track_nm names of 'Rectangles' or 'Points' tracks; with several, their
+#' contacts are summed
+#' @param scale how far the windows reach on each side of the bin, in bp
+#' @param res bin size of the new track, in bp
+#' @param min_diag_d contacts with \code{y - x <= min_diag_d} (near the
+#' diagonal) are not counted. Less than \code{2 * scale}
+#' @param new_track name of the new track (a character string)
+#' @param description description of the new track; by default (\code{NULL}) one
+#' that names the tracks and the parameters
+#' @return None.
+#' @seealso \code{\link{gtrack.2d.get_insu_borders}},
+#' \code{\link{gtrack.2d.get_insu_doms}}, \code{\link{gquantiles}},
+#' \code{\link{gtrack.2d.import_contacts}}
+#' @keywords ~insulation ~domains ~contacts
+#' @examples
+#' \dontshow{
+#' options(gmax.processes = 2)
+#' }
+#'
+#' gdb.init_examples()
+#' gtrack.2d.gen_insu_track("rects_track", 20000, 1000, new_track = "rects_insu")
+#' thresh <- gquantiles("rects_insu", percentiles = 0.1)
+#' gtrack.2d.get_insu_borders("rects_insu", thresh, iterator = 1000)
+#' gtrack.2d.get_insu_doms("rects_insu", thresh, iterator = 1000)
+#' gtrack.rm("rects_insu", force = TRUE)
+#'
+#' @export gtrack.2d.gen_insu_track
+gtrack.2d.gen_insu_track <- function(track_nm, scale, res, min_diag_d = 1000, new_track, description = NULL) {
+    if (missing(track_nm) || missing(scale) || missing(res) || missing(new_track)) {
+        stop("Usage: gtrack.2d.gen_insu_track(track_nm, scale, res, min_diag_d = 1000, new_track, description = NULL)", call. = FALSE)
+    }
+    .gcheckroot()
+
+    if (!is.character(track_nm) || !length(track_nm) || anyNA(track_nm)) {
+        stop("track_nm must be a character vector of track names", call. = FALSE)
+    }
+    unknown <- setdiff(track_nm, get("GTRACKS", envir = .misha))
+    if (length(unknown)) {
+        stop(sprintf("Track %s does not exist", unknown[1]), call. = FALSE)
+    }
+    for (track in unique(track_nm)) {
+        if (!(gtrack.info(track)$type %in% c("rectangles", "points"))) {
+            stop(sprintf("Track %s is not a 2D rectangles or points track", track), call. = FALSE)
+        }
+    }
+    whole <- function(x, name, min) {
+        if (!is.numeric(x) || length(x) != 1 || !is.finite(x) || x != floor(x) || x < min) {
+            stop(sprintf("%s must be a whole number, at least %d", name, min), call. = FALSE)
+        }
+        as.numeric(x)
+    }
+    scale <- whole(scale, "scale", 1)
+    res <- whole(res, "res", 1)
+    min_diag_d <- whole(min_diag_d, "min_diag_d", 0)
+    if (scale > 2^40 || res >= 2^32) {
+        stop("scale or res is too large", call. = FALSE)
+    }
+    if (min_diag_d >= 2 * scale) {
+        stop("min_diag_d must be less than 2 * scale", call. = FALSE)
+    }
+    if (!is.character(new_track) || length(new_track) != 1 || is.na(new_track)) {
+        stop("new_track must be a track name", call. = FALSE)
+    }
+    num <- function(x) format(x, scientific = FALSE, trim = TRUE)
+    if (is.null(description)) {
+        description <- sprintf(
+            "Insulation of %s: scale %s, res %s, min_diag_d %s",
+            paste(track_nm, collapse = ", "), num(scale), num(res), num(min_diag_d)
+        )
+    } else if (!is.character(description) || length(description) != 1 || is.na(description)) {
+        stop("description must be a character string", call. = FALSE)
+    }
+    .gconfirmtrackcreate(new_track)
+
+    .gtrack.create_atomic(new_track, function() {
+        dir <- get(".create_dir_override", envir = .misha)
+        assign(".create_dir_override", NULL, envir = .misha)
+        if (!.gwith_umask(dir.create(dir, mode = "0777"))) {
+            stop(sprintf("Failed to create a directory %s", dir), call. = FALSE)
+        }
+        .gtrack.2d.insu_files(track_nm, dir, scale, res, min_diag_d)
+    })
+
+    final_dir <- .track_dir(new_track)
+    success <- FALSE
+    tryCatch(
+        {
+            .gdb.add_track(new_track)
+            names_str <- paste0("\"", track_nm, "\"", collapse = ", ")
+            if (length(track_nm) > 1) {
+                names_str <- sprintf("c(%s)", names_str)
+            }
+            .gtrack_set_created_attrs(new_track, description, sprintf(
+                "gtrack.2d.gen_insu_track(%s, %s, %s, min_diag_d = %s, new_track = \"%s\", description)",
+                names_str, num(scale), num(res), num(min_diag_d), new_track
+            ), NULL)
+
+            # If database is indexed, automatically convert the track to indexed format
+            if (.gdb.is_indexed()) {
+                gtrack.convert_to_indexed(new_track)
+            }
+            success <- TRUE
+        },
+        finally = {
+            if (!success) {
+                if (!.gdb.trash(final_dir) && dir.exists(final_dir)) {
+                    warning(sprintf(
+                        "Track %s post-create cleanup left residue at %s; manual cleanup required",
+                        new_track, final_dir
+                    ), call. = FALSE)
+                }
+                try(.gdb.rm_track(new_track), silent = TRUE)
+            }
+        }
+    )
+    invisible(0)
+}
+
+# Writes the files of an insulation track into 'dir', the chromosomes split among forked jobs
+.gtrack.2d.insu_files <- function(tracks, dir, scale, res, min_diag_d) {
+    # 10 is k_reg, the regularization of the ratio in the copies
+    write <- function(chroms) {
+        .gcall("C_gen_insu_track", tracks, dir, chroms, scale, res, min_diag_d, 10, .misha_env())
+        TRUE
+    }
+    sizes <- gintervals.all()
+    chroms <- as.character(sizes$chrom)[order(-sizes$end)]
+    n_workers <- min(length(chroms), as.integer(.ggetOption("gmax.processes")))
+    if (!isTRUE(.ggetOption("gmultitasking")) || is.na(n_workers) || n_workers < 2) {
+        write(chroms)
+        return(invisible())
+    }
+    # the chromosomes by size, dealt to the jobs 1, 2, ..., n, n, ..., 2, 1, 1, 2, ...
+    jobs <- split(chroms, rep_len(c(seq_len(n_workers), rev(seq_len(n_workers))), length(chroms)))
+    done <- parallel::mclapply(jobs, function(chroms) {
+        options(gmultitasking = FALSE)
+        write(chroms)
+    }, mc.cores = n_workers, mc.preschedule = FALSE)
+    for (k in seq_along(done)) {
+        if (inherits(done[[k]], "try-error")) {
+            stop(conditionMessage(attr(done[[k]], "condition")), call. = FALSE)
+        }
+        if (!isTRUE(done[[k]])) {
+            stop(sprintf(
+                "gtrack.2d.gen_insu_track: the worker for %s ended without a result (killed, e.g. by the out-of-memory killer, or crashed)",
+                jobs[[k]][1]
+            ), call. = FALSE)
+        }
+    }
+    invisible()
+}
+
 #' Domains of an insulation track
 #'
 #' Returns the intervals where a 1D insulation track is missing or above a
@@ -442,11 +623,13 @@ gtrack.2d.import_contacts <- function(track = NULL, description = NULL, contacts
 #' domains. The intervals are those \code{\link{gscreen}} returns for
 #' \code{is.na(insu_track) | insu_track > thresh}.
 #'
-#' @param insu_track name of a 1D track of insulation values
+#' @param insu_track name of a 1D track of insulation values, such as
+#' \code{\link{gtrack.2d.gen_insu_track}} creates
 #' @param thresh insulation threshold: bins above it (or with no value) are kept
 #' @param iterator iterator of \code{\link{gscreen}}
 #' @return A set of intervals (\code{chrom}, \code{start}, \code{end}).
-#' @seealso \code{\link{gtrack.2d.get_insu_borders}}, \code{\link{gscreen}}
+#' @seealso \code{\link{gtrack.2d.gen_insu_track}},
+#' \code{\link{gtrack.2d.get_insu_borders}}, \code{\link{gscreen}}
 #' @keywords ~insulation ~domains
 #' @examples
 #' \dontrun{
@@ -470,7 +653,8 @@ gtrack.2d.get_insu_doms <- function(insu_track, thresh, iterator = 500) {
 #' @inheritParams gtrack.2d.get_insu_doms
 #' @param thresh insulation threshold: bins below it are kept
 #' @return A set of intervals (\code{chrom}, \code{start}, \code{end}).
-#' @seealso \code{\link{gtrack.2d.get_insu_doms}}, \code{\link{gscreen}}
+#' @seealso \code{\link{gtrack.2d.gen_insu_track}},
+#' \code{\link{gtrack.2d.get_insu_doms}}, \code{\link{gscreen}}
 #' @keywords ~insulation ~domains
 #' @examples
 #' \dontrun{
