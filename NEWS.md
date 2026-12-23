@@ -13,6 +13,7 @@
 * New `gtrack.prefetch()` reads the files of tracks into the page cache ahead of use, so that scans of tracks on a network file system are faster.
 * `gextract.matrix()` takes 2D intervals of one size with `iterator = c(w, h)` and `band`, and returns one matrix of cells per interval.
 * `gextract.matrix()` gains `pad`: with `pad = TRUE` an interval may run past the ends of its chromosome, and its bins outside are NaN.
+* Scans of 2D tracks use much less memory by default: option `gtrack.num.chunks` is now 1000 instead of 0 (unlimited). Set `options(gtrack.num.chunks = 0)` for the old behaviour.
 * `gextract()` gains `keep_order`, which returns the rows in the order of the input intervals.
 * `gvtrack.create()` accepts `exists`, `size`, `first`, `last` and `sample` for 2D tracks.
 * `gvtrack.create()` accepts `quantile` for rectangles and points tracks: each contact in the interval counts once.
@@ -26,6 +27,7 @@
 * **Behavior fix:** `pwm.edit_distance`, `pwm.edit_distance.pos`, `pwm.max.edit_distance` and `gseq.pwm_edits()` with `direction = "below"` and `bidirect = TRUE` count the substitutions that bring both strands below the threshold together; they could return too few.
 * Chromosome aliases of `chrom_aliases.tsv` are accepted wherever a chromosome is named, including interval data frames given to `gextract()`, `gscreen()` and the set operations, and imported files.
 * **Behavior fix:** `gintervals.2d.union()` and `gintervals.2d.intersect()` resolve chromosome aliases (`1` for `chr1`); they returned `NA` chromosomes or no rows.
+* `gseq.kmer.dist()` with a `mask` leaves out the masked bases of strand -1 intervals; it left out those at the mirrored positions.
 * **Behavior fix:** `gdb.build_genome()` from NCBI names the contigs of a GCA assembly by `chrom_naming` and writes valid aliases for them.
 * Opening a database from many sessions at once no longer leaves its `.db.cache` marked dirty, which made every later session rescan.
 * A `.db.cache` lock left by a killed session is recognised as stale also when the file server's clock differs from the host's.

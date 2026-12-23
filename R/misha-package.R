@@ -48,8 +48,9 @@
 #' \cr \tab \tab max_records estimates to avoid under-allocation. \cr
 #' gtrack.chunk.size \tab
 #' 100000 \tab Chunk size in bytes of a 2D track. If '0' chunk size \cr \tab \tab
-#' is unlimited. \cr gtrack.num.chunks \tab 0 \tab Maximal number of 2D track
-#' chunks simultaneously stored \cr \tab \tab in memory. \cr gmultitasking \tab
+#' is unlimited. \cr gtrack.num.chunks \tab 1000 \tab Maximal number of
+#' chunks of each open 2D track \cr \tab \tab simultaneously stored in memory. If '0'
+#' the number of \cr \tab \tab chunks is unlimited. \cr gmultitasking \tab
 #' TRUE \tab Enable/disable automatic parallelization. Some functions \cr \tab
 #' \tab may choose single-threaded mode for very small workloads. \cr
 #' gpermissions.umask \tab "0007" \tab umask applied around misha's own writes \cr

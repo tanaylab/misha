@@ -54,7 +54,7 @@
     options(gpv.edge.precision = 10^(-9))
 
     options(gtrack.chunk.size = 100000)
-    options(gtrack.num.chunks = 0)
+    options(gtrack.num.chunks = 1000)
 
     # Worker count for the parallel empty-chrom signature-file path in
     # gtrack.create_sparse on non-indexed DBs. NFSv3 saturates around 4
