@@ -14,6 +14,7 @@
 #  define R_NO_REMAP
 #endif
 
+#include <array>
 #include <cstdint>
 #include "port.h"
 
@@ -344,6 +345,252 @@ WindowResult compute_window_edits_detailed(
 
     // Couldn't reach threshold within max_edits
     result.n_edits = -1;
+    return result;
+}
+
+/**
+ * Both readings of one window at or below the threshold, with the edits that get there.
+ *
+ * Same search as PWMEditDistanceScorer::compute_window_edits_both: a substitution changes both
+ * readings of the window (position i is read as column i forward and as the complement in column
+ * L - 1 - i backward), so the strands cannot be minimised apart. The positions are walked once
+ * and, for every number of substitutions, the pairs (forward sum, reverse sum) that no pair of
+ * that count or a smaller one beats in both are kept; pairs whose best possible completion
+ * already fails are dropped, so a pair that survives the last position is a solution. The edits
+ * come from the walk back through the kept pairs.
+ *
+ * The result is reported as the forward reading (strand +1): the edits are genomic, and both
+ * readings end below, so neither strand decides. score_before and score_after, and each edit's
+ * gain, are those of the forward reading.
+ */
+WindowResult compute_window_edits_detailed_both(
+    const char* seq_ptr, int L,
+    const DnaPSSM& pssm,
+    const std::vector<float>& col_min_scores,
+    float S_min,
+    float threshold,
+    int max_edits)
+{
+    WindowResult result;
+    result.n_edits = -1;
+    result.score_before = 0.0f;
+    result.score_after = 0.0f;
+
+    struct JPoint {
+        double f, r;
+        int prev;       // index in the previous step's level
+        int prev_k;     // its number of substitutions
+        int8_t base;    // the base this position takes
+    };
+
+    const double T = (double)threshold;
+    // No sequence goes below a threshold under the sum of the column minima
+    if ((double)S_min > T) {
+        return result;
+    }
+
+    std::vector<std::array<double, 4>> score(L);
+    for (int i = 0; i < L; i++) {
+        for (int b = 0; b < 4; b++) {
+            score[i][b] = (double)pssm[i].get_log_prob_from_code(b);
+        }
+    }
+
+    // the window as the forward strand reads it, and what each position can take off each reading
+    std::vector<int> orig(L);
+    std::vector<double> fwd_fixed(L), rev_fixed(L), fwd_drop(L), rev_drop(L);
+    result.window_seq.resize(L);
+    double fwd0 = 0.0, rev0 = 0.0;
+    for (int i = 0; i < L; i++) {
+        const char base = seq_ptr[i];
+        const int b = base_to_index(base);
+        if (b == 4) {
+            return result;      // a window with a non-ACGT base is not a candidate
+        }
+        orig[i] = b;
+        result.window_seq[i] = base;
+        fwd_fixed[i] = score[i][b];
+        rev_fixed[i] = score[L - 1 - i][3 - b];
+        fwd_drop[i] = fwd_fixed[i] - (double)col_min_scores[i];
+        rev_drop[i] = rev_fixed[i] - (double)col_min_scores[L - 1 - i];
+        fwd0 += fwd_fixed[i];
+        rev0 += rev_fixed[i];
+    }
+    result.score_before = (float)fwd0;
+
+    const int cap = (max_edits >= 0 && max_edits < L) ? max_edits : L;
+    if (fwd0 <= T && rev0 <= T) {
+        result.n_edits = 0;
+        result.score_after = (float)fwd0;
+        result.mutated_seq = result.window_seq;
+        return result;
+    }
+    if (cap == 0) {
+        return result;
+    }
+
+    // The positions that can take the most off the two readings first: the bounds below then
+    // cut the walk earlier
+    std::vector<int> order(L);
+    for (int i = 0; i < L; i++) {
+        order[i] = i;
+    }
+    std::sort(order.begin(), order.end(), [&](int a, int b) {
+        return fwd_drop[a] + rev_drop[a] > fwd_drop[b] + rev_drop[b];
+    });
+
+    // Of the positions from step i on: what they add to each reading as they are, and the most
+    // b substitutions among them can take off it
+    std::vector<double> suf_fwd(L + 1, 0.0), suf_rev(L + 1, 0.0);
+    std::vector<double> best_fwd((size_t)(L + 1) * (cap + 1), 0.0);
+    std::vector<double> best_rev((size_t)(L + 1) * (cap + 1), 0.0);
+    {
+        std::vector<double> sorted_fwd, sorted_rev;
+        sorted_fwd.reserve(L);
+        sorted_rev.reserve(L);
+        for (int i = L - 1; i >= 0; i--) {
+            const int pos = order[i];
+            suf_fwd[i] = suf_fwd[i + 1] + fwd_fixed[pos];
+            suf_rev[i] = suf_rev[i + 1] + rev_fixed[pos];
+            sorted_fwd.insert(std::lower_bound(sorted_fwd.begin(), sorted_fwd.end(),
+                                               fwd_drop[pos], std::greater<double>()),
+                              fwd_drop[pos]);
+            sorted_rev.insert(std::lower_bound(sorted_rev.begin(), sorted_rev.end(),
+                                               rev_drop[pos], std::greater<double>()),
+                              rev_drop[pos]);
+            double acc_f = 0.0, acc_r = 0.0;
+            for (int b = 0; b <= cap; b++) {
+                if (b > 0 && b <= (int)sorted_fwd.size()) {
+                    acc_f += sorted_fwd[b - 1];
+                    acc_r += sorted_rev[b - 1];
+                }
+                best_fwd[(size_t)i * (cap + 1) + b] = acc_f;
+                best_rev[(size_t)i * (cap + 1) + b] = acc_r;
+            }
+        }
+    }
+
+    for (int target = 1; target <= cap; target++) {
+        // layers[step][k]: the pairs of the first *step* positions with k substitutions
+        std::vector<std::vector<std::vector<JPoint>>> layers(L + 1,
+            std::vector<std::vector<JPoint>>(target + 1));
+        layers[0][0].push_back({0.0, 0.0, -1, -1, -1});
+
+        bool alive = true;
+        for (int step = 0; step < L && alive; step++) {
+            const int pos = order[step];
+            const int rev_col = L - 1 - pos;
+            const double rest_fwd = suf_fwd[step + 1];
+            const double rest_rev = suf_rev[step + 1];
+            const double* bf = best_fwd.data() + (size_t)(step + 1) * (cap + 1);
+            const double* br = best_rev.data() + (size_t)(step + 1) * (cap + 1);
+            for (int k = 0; k <= target; k++) {
+                const auto& prev = layers[step][k];
+                for (size_t j = 0; j < prev.size(); j++) {
+                    for (int c = 0; c < 4; c++) {
+                        const int k2 = k + (c == orig[pos] ? 0 : 1);
+                        if (k2 > target) {
+                            continue;
+                        }
+                        const double f = prev[j].f + score[pos][c];
+                        const double r = prev[j].r + score[rev_col][3 - c];
+                        const int budget = target - k2;
+                        if (f + rest_fwd - bf[budget] > T || r + rest_rev - br[budget] > T) {
+                            continue;   // the substitutions left cannot finish this pair
+                        }
+                        layers[step + 1][k2].push_back({f, r, (int)j, k, (int8_t)c});
+                    }
+                }
+            }
+            // keep the pairs no pair of the same count or a smaller one beats in both
+            std::vector<std::pair<double, double>> merged;
+            bool any = false;
+            for (int k = 0; k <= target; k++) {
+                auto& level = layers[step + 1][k];
+                if (!level.empty()) {
+                    std::stable_sort(level.begin(), level.end(),
+                                     [](const JPoint& a, const JPoint& b) {
+                                         return a.f != b.f ? a.f < b.f : a.r < b.r;
+                                     });
+                    size_t kept = 0;
+                    double best_rev_val = std::numeric_limits<double>::infinity();
+                    for (size_t j = 0; j < level.size(); j++) {
+                        if (level[j].r >= best_rev_val) {
+                            continue;
+                        }
+                        bool beaten = false;
+                        for (const auto& m : merged) {
+                            if (m.first <= level[j].f && m.second <= level[j].r) {
+                                beaten = true;
+                                break;
+                            }
+                        }
+                        if (beaten) {
+                            continue;
+                        }
+                        best_rev_val = level[j].r;
+                        level[kept++] = level[j];
+                    }
+                    level.resize(kept);
+                    for (const auto& pnt : level) {
+                        merged.emplace_back(pnt.f, pnt.r);
+                    }
+                }
+                any = any || !level.empty();
+            }
+            alive = any;
+        }
+        if (!alive) {
+            continue;
+        }
+
+        // the fewest substitutions, and among them the pair with the lowest forward score
+        int best_k = -1;
+        size_t best_j = 0;
+        for (int k = 0; k <= target && best_k < 0; k++) {
+            const auto& level = layers[L][k];
+            for (size_t j = 0; j < level.size(); j++) {
+                if (best_k < 0 || level[j].f < layers[L][best_k][best_j].f) {
+                    best_k = k;
+                    best_j = j;
+                }
+            }
+        }
+        if (best_k < 0) {
+            continue;
+        }
+
+        std::vector<int> chosen(L);
+        {
+            int k = best_k;
+            size_t j = best_j;
+            for (int step = L; step > 0; step--) {
+                const JPoint& pnt = layers[step][k][j];
+                chosen[order[step - 1]] = pnt.base;
+                const int pk = pnt.prev_k;
+                j = (size_t)pnt.prev;
+                k = pk;
+            }
+        }
+
+        result.n_edits = best_k;
+        result.score_after = (float)layers[L][best_k][best_j].f;
+        result.mutated_seq = result.window_seq;
+        for (int i = 0; i < L; i++) {
+            if (chosen[i] == orig[i]) {
+                continue;
+            }
+            EditInfo edit;
+            edit.motif_col = i + 1;
+            edit.ref_base = result.window_seq[i];
+            edit.alt_base = index_to_base(chosen[i]);
+            edit.gain = (float)(score[i][chosen[i]] - score[i][orig[i]]);
+            edit.edit_type = "sub";
+            result.edits.push_back(edit);
+            result.mutated_seq[i] = edit.alt_base;
+        }
+        return result;
+    }
     return result;
 }
 
@@ -827,12 +1074,20 @@ WindowResult find_best_window_edits(
 
         if (below_bidirect) {
             // "below" on both strands, as in the pwm.edit_distance vtrack: a genomic substitution changes
-            // both readings and both must end up below, so the harder strand decides. A strand the score
-            // filter removes is left out; one that cannot be brought below makes the window unreachable.
-            // The reported edits are those of the deciding strand's reading.
+            // both readings and both must end up below, so the substitutions are searched for jointly.
+            // A strand the score filter removes is left out (it is not a current match) and the other
+            // one then decides on its own; a strand that cannot be brought below makes the window
+            // unreachable.
             const bool fwd_kept = passes_filter(false);
             const bool rev_kept = passes_filter(true);
             if (!fwd_kept && !rev_kept) continue;
+            if (fwd_kept && rev_kept && max_indels == 0) {
+                WindowResult both = compute_window_edits_detailed_both(
+                    window_start, L, pssm, col_min_scores, S_min, threshold, max_edits);
+                if (both.n_edits < 0) continue;
+                consider(both, +1);
+                continue;
+            }
             WindowResult fwd, rev;
             if (fwd_kept) {
                 fwd = edits_for(false);

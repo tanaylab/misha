@@ -23,6 +23,7 @@
 * **Behavior fix:** the 2D intervals cut to a `band` no longer include one base past its `d2` diagonal. Shifted 2D virtual tracks change slightly.
 * `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.
 * The `gseq.edit.*` builders and `gtrack.writer()` refuse fractional coordinates.
+* **Behavior fix:** `pwm.edit_distance`, `pwm.edit_distance.pos`, `pwm.max.edit_distance` and `gseq.pwm_edits()` with `direction = "below"` and `bidirect = TRUE` count the substitutions that bring both strands below the threshold together; they could return too few.
 * Chromosome aliases of `chrom_aliases.tsv` are accepted wherever a chromosome is named, including interval data frames given to `gextract()`, `gscreen()` and the set operations, and imported files.
 * **Behavior fix:** `gintervals.2d.union()` and `gintervals.2d.intersect()` resolve chromosome aliases (`1` for `chr1`); they returned `NA` chromosomes or no rows.
 * **Behavior fix:** `gdb.build_genome()` from NCBI names the contigs of a GCA assembly by `chrom_naming` and writes valid aliases for them.
