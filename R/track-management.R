@@ -1206,7 +1206,12 @@ gtrack.rm <- function(track = NULL, force = FALSE, db = NULL) {
             .gdb.rm_track(trackname, trackdir = dirname, db = db)
             return(invisible())
         }
-        stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackname), trackname), call. = FALSE)
+        msg <- sprintf("Track %s does not exist", trackname)
+        # with db=, the hint is for a track on disk in that database only
+        if (is.null(db) || dir.exists(dirname)) {
+            msg <- .with_unlisted_hint(msg, trackname)
+        }
+        stop(msg, call. = FALSE)
     }
 
     if (!is.null(db) && !file.exists(dirname)) {
