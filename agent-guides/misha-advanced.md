@@ -202,10 +202,10 @@ contact_counts <- function(track, W, res, min_diag = 1000) {
         r$dn[is.na(r$dn)] <- 0
         r
     }
-    # one triangle (x < y: the track holds each cis contact twice, as (x, y) and (y, x)),
-    # minus the band next to the diagonal
-    far <- counts(c(-2 * W, 0))
-    near <- counts(c(-min_diag, 0))
+    # one triangle (x <= y: the track holds each cis contact twice, as (x, y) and (y, x)),
+    # minus the band next to the diagonal, which holds the diagonal itself too
+    far <- counts(c(-2 * W, 1))
+    near <- counts(c(-min_diag, 1))
     data.frame(chrom = far$chrom1, start = far$start1, end = far$end1,
                up = far$up - near$up, dn = far$dn - near$dn)
 }
@@ -218,7 +218,7 @@ gtrack.create_dense("hic.es.di_100k", "Directionality index, 100kb",
                     prof[, c("chrom", "start", "end")], prof$di, res)
 ```
 
-The near-diagonal band is taken off with a second extract because a band that ends below 0 also shrinks each diagonal square to its part inside the band before the shifts apply, which moves the edges of the windows by `min_diag`; a band that ends at 0 leaves the square as it is.
+The near-diagonal band is taken off with a second extract because a band that ends at or below 0 also shrinks each diagonal square to its part inside the band before the shifts apply, which moves the edges of the windows (by `min_diag + 1` for a band that ends at `-min_diag`, by one base for one that ends at 0); a band that ends at 1 leaves the square as it is.
 
 **Avoid:**
 - An integer `iterator` (or a 1D scope) with a 2D vtrack - a 2D track needs a 2D iterator such as the diagonal squares above.
