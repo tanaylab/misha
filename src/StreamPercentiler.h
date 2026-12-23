@@ -22,7 +22,28 @@
 
 #include <cstdint>
 #include <math.h>
+#include <cmath>
 #include "StreamSampler.h"
+
+// Linear interpolation between two order statistics, as numpy's type-7 quantile.
+// v1 * (1 - weight) + v2 * weight turns an infinite order statistic into NaN
+// (inf * 0, or inf - inf), so the infinite cases are taken as their limits:
+// equal values (both infinite included) give that value, a zero or one weight
+// gives its own end, and an interpolation that touches an infinity gives it.
+template <class T>
+inline T quantile_interpolate(const T &v1, const T &v2, double weight)
+{
+	if (v1 == v2 || weight <= 0)
+		return v1;
+	if (weight >= 1)
+		return v2;
+	if (std::isinf((double)v1))
+		return v1;
+	if (std::isinf((double)v2))
+		return v2;
+	return (T)(v1 * (1 - weight) + v2 * weight);
+}
+
 
 template <class T>
 class StreamPercentiler {
@@ -213,7 +234,7 @@ const T StreamPercentiler<T>::get_percentile(double percentile, bool &is_estimat
 		uint64_t index2 = (uint64_t)ceil(index);
 		double weight = index - index1;
 		is_estimated = false;
-		return m_stream_sampler.samples()[index1] * (1 - weight) + m_stream_sampler.samples()[index2] * weight;
+		return quantile_interpolate(m_stream_sampler.samples()[index1], m_stream_sampler.samples()[index2], weight);
 	}
 
 	if (m_heaps_activated) {
@@ -243,7 +264,7 @@ const T StreamPercentiler<T>::get_percentile(double percentile, bool &is_estimat
 			v2 = m_stream_sampler.samples()[(uint64_t)ceil((m_stream_sampler.max_reservoir_size() - 1) * percentile)];
 		}
 
-		return v1 * (1 - weight) + v2 * weight;
+		return quantile_interpolate(v1, v2, weight);
 	}
 
 	double index = (m_stream_sampler.max_reservoir_size() - 1) * percentile;
@@ -251,7 +272,7 @@ const T StreamPercentiler<T>::get_percentile(double percentile, bool &is_estimat
 	uint64_t index2 = (uint64_t)ceil(index);
 	double weight = index - index1;
 	is_estimated = true;
-	return m_stream_sampler.samples()[index1] * (1 - weight) + m_stream_sampler.samples()[index2] * weight;
+	return quantile_interpolate(m_stream_sampler.samples()[index1], m_stream_sampler.samples()[index2], weight);
 }
 
 #endif /* STREAMPERCENTILER_H_ */
