@@ -46,8 +46,8 @@ constexpr uint64_t DEFAULT_QUANTILE_EDGE_DATA_SIZE = 100000;
 // Chunk size for 2D tracks (base pairs)
 constexpr uint64_t DEFAULT_TRACK_CHUNK_SIZE = 100000;
 
-// Number of chunks for 2D tracks (0 = auto)
-constexpr uint64_t DEFAULT_TRACK_NUM_CHUNKS = 0;
+// Maximal number of chunks of an open 2D track kept in memory (0 = unlimited)
+constexpr uint64_t DEFAULT_TRACK_NUM_CHUNKS = 1000;
 
 // Max concurrent processes (absolute limit)
 constexpr uint64_t DEFAULT_MAX_PROCESSES = 64;

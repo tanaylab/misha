@@ -21,6 +21,7 @@
 #include "GenomeTrackRects.h"
 #include "GenomeTrackSparse.h"
 #include "AggregationHelpers.h"
+#include "ConfigurationDefaults.h"
 
 using namespace std;
 using namespace rdb;
@@ -1045,10 +1046,12 @@ SEXP gtrack_liftover(SEXP _track,
 			Progress_reporter progress;
 			progress.init(src_id2chrom.size() * src_id2chrom.size(), 1);
 
-			// The source is read in one pass, so it needs only the chunks on the iterator's stack.
-			// gtrack.num.chunks = 0 (the default) caches every chunk it reads, i.e. the whole
-			// chromosome-pair file (tens of GB for a Hi-C pair); bound the cache instead.
-			int64_t src_num_chunks = iu.get_track_num_chunks() ? iu.get_track_num_chunks() : 100;
+			// The source is read in one pass, so it needs only the chunks on the iterator's stack:
+			// 100 are kept, unless gtrack.num.chunks is set to a limit other than its default.
+			// 0 (unlimited) would cache the whole chromosome-pair file (tens of GB for a Hi-C pair).
+			int64_t src_num_chunks = iu.get_track_num_chunks();
+			if (!src_num_chunks || src_num_chunks == (int64_t)misha::config::DEFAULT_TRACK_NUM_CHUNKS)
+				src_num_chunks = 100;
 
 			// convert source intervals and write them to files
 			for (vector<string>::const_iterator ichrom1 = src_id2chrom.begin(); ichrom1 != src_id2chrom.end(); ++ichrom1) {
