@@ -161,6 +161,10 @@
 - Errors that name a track which is on disk but not known to the
   session, such as one another session created, say so and suggest
   [`gdb.reload()`](https://tanaylab.github.io/misha/reference/gdb.reload.md).
+- **Behavior fix:**
+  [`gtrack.2d.import_contacts()`](https://tanaylab.github.io/misha/reference/gtrack.2d.import_contacts.md)
+  skips the lines of a `.pairs` file that are marked as duplicates
+  (`pair_type` DD) and reports their number.
 - A failed write of track or interval set attributes, a track variable,
   the read-only attributes, the column names of an array track or an
   updated interval set
