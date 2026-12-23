@@ -142,85 +142,91 @@ gtrack.2d.create("hic.derived", "Per-rectangle scores",
 
 ## 3. Insulation, directionality index, domain borders
 
-**Goal.** From a 2D contact track, build 1D per-bin scores capturing local TAD structure - *insulation* (low across a TAD border, high inside) and *directionality index* (asymmetry between upstream and downstream contact counts) - then call borders from local minima.
+**Goal.** From a 2D track of contact counts (as `gtrack.2d.import_contacts` writes, not a track of scores), build 1D per-bin scores of local TAD structure - *insulation* (low at a TAD border, high inside) and the *directionality index* (whether a bin contacts more upstream or downstream) - then call borders and domains.
 
-**Insulation via paired 2D vtracks.** Define a square 2D window on the diagonal:
+**Insulation track.** `gtrack.2d.gen_insu_track` writes a Dense track with one value per bin of `res` bp: `log2(ins / (big + 10))`, where `ins` sums the contacts across the bin (one end up to `scale` bp before the bin's start, the other up to `scale` bp after its end) and `big` the contacts of the square `[start - scale, end + scale)` around it, both without the contacts within `min_diag_d` of the diagonal. It reads each chromosome's contacts once, the chromosomes in parallel. Bins with no contact across them are NaN.
+
+```r
+gtrack.2d.gen_insu_track("hic.es.obs", 1e5, 1000, min_diag_d = 1000,
+                         new_track = "hic.es.ins_100k")
+# replicates: their contacts are summed into the same windows
+gtrack.2d.gen_insu_track(c("hic.es.rep1", "hic.es.rep2"), 1e5, 1000,
+                         new_track = "hic.es.pool_ins_100k")
+```
+
+**Borders and domains.** Take the threshold from the track's own distribution: borders are the bins below it, domains the bins above it or without a value. Both are `gscreen` calls, so adjacent bins merge and each valley comes back as one interval; `iterator` defaults to 500, so pass the bin size of the insulation track.
+
+```r
+threshold <- gquantiles("hic.es.ins_100k", percentiles = 0.1)
+valleys <- gtrack.2d.get_insu_borders("hic.es.ins_100k", threshold, iterator = 1000)
+domains <- gtrack.2d.get_insu_doms("hic.es.ins_100k", threshold, iterator = 1000)
+```
+
+**One border per valley.** A valley below the threshold spans several bins; keep the bins that are the minimum of their neighborhood:
 
 ```r
 W <- 1e5
-gvtrack.create("obs_ins",
-               src    = "hic.es.score",
-               func   = "weighted.sum",
-               sshift1 = -W, eshift1 = W,
-               sshift2 = -W, eshift2 = W)
-
-ins <- gextract("obs_ins",
-                intervals = gintervals.all(),
-                iterator  = 2e4)            # 20kb diagonal iterator
+gvtrack.create("ins_min", src = "hic.es.ins_100k", func = "min", sshift = -W, eshift = W)
+borders <- gscreen("hic.es.ins_100k == ins_min & hic.es.ins_100k < threshold",
+                   iterator = 1000)
 ```
 
-The engine sweeps the diagonal when you pass an integer `iterator` against a 2D track.
+The bins at the ends of a chromosome have few contacts across them, so their insulation is low too: leave out the borders there.
 
-**Directionality index** - same shape, two asymmetric windows:
-
-```r
-gvtrack.create("obs_up",
-               src = "hic.es.score", func = "weighted.sum",
-               sshift1 = -W, eshift1 = 0,
-               sshift2 =  0, eshift2 = W)
-gvtrack.create("obs_dn",
-               src = "hic.es.score", func = "weighted.sum",
-               sshift1 =  0, eshift1 = W,
-               sshift2 = -W, eshift2 = 0)
-
-di <- gextract("(obs_up - obs_dn) / (obs_up + obs_dn + 1)",
-               intervals = gintervals.all(), iterator = 2e4)
-```
-
-**Persist as a track.**
+**Multi-scale insulation.** TAD sizes vary; one track per scale:
 
 ```r
-gtrack.create("hic.es.ins_1e5",
-              description = "Insulation, 100kb window, 20kb diagonal",
-              expr        = "obs_ins",
-              iterator    = 2e4)
-```
-
-**Call borders from local-min of insulation.**
-
-```r
-gvtrack.create("ins_min",
-               src    = "hic.es.ins_1e5",
-               func   = "min",
-               sshift = -W, eshift = W)
-
-borders <- gscreen("hic.es.ins_1e5 == ins_min & hic.es.ins_1e5 < threshold",
-                   intervals = gintervals.all(),
-                   iterator  = 2e4)
-```
-
-Pick `threshold` with `gquantiles("hic.es.ins_1e5", percentiles = 0.1, ...)`.
-
-**Domains and border regions in one call.** `gtrack.2d.get_insu_doms(insu_track, thresh, iterator = 500)` returns the intervals where the insulation track is NA or above `thresh` (the inside of domains); `gtrack.2d.get_insu_borders(insu_track, thresh, iterator = 500)` returns those where it is below `thresh`. Both are `gscreen` calls, so adjacent bins merge and each valley comes back as one interval, not one point; use the local-min screen above when you need a single border bin per valley. `iterator` defaults to 500; pass the bin size of your insulation track.
-
-**Multi-scale insulation.** Loop the same recipe over a vector of window sizes:
-
-```r
-for (W in c(5e4, 1e5, 2e5, 5e5)) {
-    track_nm <- sprintf("hic.es.ins_%g", W)
+for (scale in c(5e4, 1e5, 2e5, 5e5)) {
+    track_nm <- sprintf("hic.es.ins_%dk", as.integer(scale / 1000))
     if (gtrack.exists(track_nm)) next
-    gvtrack.create("obs_ins",
-                   src = "hic.es.score", func = "weighted.sum",
-                   sshift1 = -W, eshift1 = W,
-                   sshift2 = -W, eshift2 = W)
-    gtrack.create(track_nm, sprintf("Insulation, %gbp window", W),
-                  expr = "obs_ins", iterator = 2e4)
+    gtrack.2d.gen_insu_track("hic.es.obs", scale, 1000, new_track = track_nm)
 }
 ```
 
+**Directionality index.** Count the contacts of each bin with the `W` bp before it and with the `W` bp after it. A 2D track takes a 2D iterator: one square on the diagonal per bin, `[s, e) x [s, e)`, and 2D `weighted.sum` vtracks shifted from it (an integer `iterator` over a 2D track is an error). `weighted.sum` sums the counts of a contacts track; `area` would count each contacted position once.
+
+```r
+# Per bin of size res: the contacts with the W upstream of it (up) and with the W
+# downstream of it (dn); the contacts closer than min_diag to the diagonal left out.
+contact_counts <- function(track, W, res, min_diag = 1000) {
+    gvtrack.create("up", track, "weighted.sum")
+    gvtrack.iterator.2d("up", sshift1 = -W, eshift1 = -res, sshift2 = 0, eshift2 = 0)
+    gvtrack.create("dn", track, "weighted.sum")
+    gvtrack.iterator.2d("dn", sshift1 = 0, eshift1 = 0, sshift2 = res, eshift2 = W)
+    bins <- giterator.intervals(intervals = gintervals.all(), iterator = res)
+    diag <- gintervals.2d(bins$chrom, bins$start, bins$end, bins$chrom, bins$start, bins$end)
+
+    counts <- function(band) {
+        r <- gextract("up", "dn", gintervals.2d.all(), iterator = diag, band = band)
+        r$up[is.na(r$up)] <- 0
+        r$dn[is.na(r$dn)] <- 0
+        r
+    }
+    # one triangle (x < y: the track holds each cis contact twice, as (x, y) and (y, x)),
+    # minus the band next to the diagonal
+    far <- counts(c(-2 * W, 0))
+    near <- counts(c(-min_diag, 0))
+    data.frame(chrom = far$chrom1, start = far$start1, end = far$end1,
+               up = far$up - near$up, dn = far$dn - near$dn)
+}
+
+W <- 1e5
+res <- 2e4
+prof <- contact_counts("hic.es.obs", W, res)
+prof$di <- (prof$dn - prof$up) / (prof$dn + prof$up + 1)   # > 0: leans downstream
+gtrack.create_dense("hic.es.di_100k", "Directionality index, 100kb",
+                    prof[, c("chrom", "start", "end")], prof$di, res)
+```
+
+The near-diagonal band is taken off with a second extract because a band that ends below 0 also shrinks each diagonal square to its part inside the band before the shifts apply, which moves the edges of the windows by `min_diag`; a band that ends at 0 leaves the square as it is.
+
 **Avoid:**
-- A single hardcoded `W = 1e5` window - TAD sizes vary; multi-scale is the lab norm.
-- Picking `func = "sum"` over `weighted.sum` - for 2D contact tracks where rectangles vary in width, `weighted.sum` is correct.
+- An integer `iterator` (or a 1D scope) with a 2D vtrack - a 2D track needs a 2D iterator such as the diagonal squares above.
+- `sshift1` / `eshift1` / `sshift2` / `eshift2` in `gvtrack.create` - they are arguments of `gvtrack.iterator.2d`.
+- A sum over one square window around each bin as "insulation" - it measures coverage, not insulation; `gtrack.2d.gen_insu_track` divides the contacts across the bin by those around it.
+- A score track (shaman scores) as the source - the ratios need contact counts.
+- One band for the triangle and the near-diagonal together (`band = c(-2 * W, -min_diag)`) - it moves the edges of the windows by `min_diag` (see above).
+- A single hardcoded scale - TAD sizes vary; multi-scale is the lab norm.
 - Computing DI without normalizing by `(up + dn + 1)` - raw difference scales with chromosome-arm coverage.
 - Calling borders directly from `ins < threshold` without the local-min constraint - every bin in a deep valley qualifies, inflating border counts.
 
@@ -457,6 +463,16 @@ gtrack.export_bedgraph("epi.k27me3.es",
 ```
 
 `header = FALSE` leaves out the `track type=bedGraph` line, for tools that read plain 4-column bedGraph (`bedGraphToBigWig`, `bedtools`).
+
+**Export a 2D contact track to cooler (`.cool` / `.mcool`).** For HiGlass, cooltools, or a collaborator's cooler pipeline; needs the hdf5r package (`install.packages("hdf5r")`):
+
+```r
+gtrack.2d.export_cool("hic.es", "hic_es.cool", 1e4)                   # one bin size
+gtrack.2d.export_cool(c("hic.es.rep1", "hic.es.rep2"), "hic_es.mcool",  # tracks summed
+                      c(1e3, 2e3, 5e3, 1e4, 2.5e4, 5e4, 1e5, 2.5e5, 5e5, 1e6))
+```
+
+A pixel is the sum of the point values in it (a `weighted.sum`), whole genome, cis and trans, upper triangle only: each contact of a `gtrack.2d.import_contacts` track counts once. Counts are int32 when every value is a whole number, float64 otherwise. A `.mcool` name gets HiGlass's `resolutions/<binsize>` layout; every bin size must be a multiple of the smallest. Balancing weights are not computed: run `cooler balance` on the result.
 
 **Persist provenance at import.** Pass `attrs = list(source = ..., date = ...)` to `gtrack.import` (or `gtrack.attr.set` post-import) so the track survives someone trying to reproduce your analysis a year later.
 
