@@ -53,12 +53,15 @@ None.
 For each bin `[s, e)` of 'res' bp the insulation is
 `log2(ins / (big + 10))`: `ins` sums the contacts across the bin, those
 in `[s - scale, e) x [s, e + scale)`, and `big` the contacts in the
-square `[s - scale, e + scale) x [s - scale, e + scale)` around it. Both
-count only cis contacts `(x, y)` with `min_diag_d < y - x <= 2 * scale`,
-each by its value; a rectangle of a 'Rectangles' track counts by its
-value times its area in the window, as a `weighted.sum` virtual track
-counts it. A bin is `NaN` where either sum is 0. Low values mark the
-borders between domains: pass the track to
+square `[s - scale, e + scale) x [s - scale, e + scale)` around it. The
+windows are those of the bin's square as a 2D iterator with a band that
+ends at the diagonal gives it, without the diagonal itself, so `ins`
+does not count `x = e - 1` and `y = s`. Both count only cis contacts
+`(x, y)` with `min_diag_d < y - x <= 2 * scale`, each by its value; a
+rectangle of a 'Rectangles' track counts by its value times its area in
+the window, as a `weighted.sum` virtual track counts it. A bin is `NaN`
+where either sum is 0. Low values mark the borders between domains: pass
+the track to
 [`gtrack.2d.get_insu_borders`](https://tanaylab.github.io/misha/reference/gtrack.2d.get_insu_borders.md)
 or
 [`gtrack.2d.get_insu_doms`](https://tanaylab.github.io/misha/reference/gtrack.2d.get_insu_doms.md).

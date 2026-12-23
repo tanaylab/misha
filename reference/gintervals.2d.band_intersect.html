@@ -79,7 +79,10 @@ intervals.</p>
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
     <p>This function intersects each two-dimensional interval from 'intervals' with
 'band'. If the intersection is not empty, the interval is shrunk to the
-minimal rectangle that contains the band and added to the return value.</p>
+minimal rectangle that contains the intersection and added to the return
+value. A band <code>c(d1, d2)</code> holds the points with
+<code>d1 &lt;= x - y &lt; d2</code>, so the rectangle stops one base before the 'd2'
+diagonal.</p>
 <p>If 'intervals.set.out' is not 'NULL' the result is saved as an intervals
 set. Use this parameter if the result size exceeds the limits of the
 physical memory.</p>

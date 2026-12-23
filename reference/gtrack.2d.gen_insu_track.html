@@ -97,7 +97,10 @@ that names the tracks and the parameters</p></dd>
 <code>log2(ins / (big + 10))</code>: <code>ins</code> sums the contacts across the bin,
 those in <code>[s - scale, e) x [s, e + scale)</code>, and <code>big</code> the contacts
 in the square <code>[s - scale, e + scale) x [s - scale, e + scale)</code> around
-it. Both count only cis contacts <code>(x, y)</code> with
+it. The windows are those of the bin's square as a 2D iterator with a band
+that ends at the diagonal gives it, without the diagonal itself, so
+<code>ins</code> does not count <code>x = e - 1</code> and <code>y = s</code>. Both count only
+cis contacts <code>(x, y)</code> with
 <code>min_diag_d &lt; y - x &lt;= 2 * scale</code>, each by its value; a rectangle of a
 'Rectangles' track counts by its value times its area in the window, as a
 <code>weighted.sum</code> virtual track counts it. A bin is <code>NaN</code> where

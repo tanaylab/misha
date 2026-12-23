@@ -35,8 +35,10 @@ intervals.
 
 This function intersects each two-dimensional interval from 'intervals'
 with 'band'. If the intersection is not empty, the interval is shrunk to
-the minimal rectangle that contains the band and added to the return
-value.
+the minimal rectangle that contains the intersection and added to the
+return value. A band `c(d1, d2)` holds the points with
+`d1 <= x - y < d2`, so the rectangle stops one base before the 'd2'
+diagonal.
 
 If 'intervals.set.out' is not 'NULL' the result is saved as an intervals
 set. Use this parameter if the result size exceeds the limits of the

@@ -66,6 +66,8 @@
 <h4 id="fixes-development-version">Fixes<a class="anchor" aria-label="anchor" href="#fixes-development-version"></a></h4>
 <ul><li>Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.</li>
 <li>
+<strong>Behavior fix:</strong> the 2D intervals cut to a <code>band</code> no longer include one base past its <code>d2</code> diagonal. Shifted 2D virtual tracks and <code><a href="../reference/gtrack.2d.gen_insu_track.html">gtrack.2d.gen_insu_track()</a></code> change slightly.</li>
+<li>
 <code>gdb.install_gc_track(overwrite = TRUE)</code> keeps the existing track if building its replacement fails.</li>
 <li>The <code>gseq.edit.*</code> builders and <code><a href="../reference/gtrack.writer.html">gtrack.writer()</a></code> refuse fractional coordinates.</li>
 <li>Chromosome aliases of <code>chrom_aliases.tsv</code> are accepted wherever a chromosome is named, including interval data frames given to <code><a href="../reference/gextract.html">gextract()</a></code>, <code><a href="../reference/gscreen.html">gscreen()</a></code> and the set operations, and imported files.</li>
