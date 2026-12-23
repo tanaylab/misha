@@ -46,6 +46,7 @@
 * **Behavior fix:** `gtrack.create_pwm_energy()` divides each PSSM row by its sum before it adds the prior, so its values are those of the `pwm` virtual track also for rows that do not sum to 1.
 * `gwilcox(intervals.set.out = )` saves a valid set when the last chromosome of the scope has no significant interval; such a set could not be loaded.
 * `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
+* `gdb.install_intervals(overwrite = TRUE)` removes an existing set also when the source has no intervals for it.
 * `ggenome.implant()` and `ggenome.transplant()` refuse a `trackdb_path` that is the output directory or one above it; with `overwrite = TRUE` that directory was deleted.
 * Errors that name a track which is on disk but not known to the session, such as one another session created, say so and suggest `gdb.reload()`.
 * A failed write of track or interval set attributes, a track variable, the read-only attributes, the column names of an array track or an updated interval set (`gintervals.update()`) leaves the old file as it was. It was lost or cut off.
