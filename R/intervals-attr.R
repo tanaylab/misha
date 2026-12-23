@@ -20,14 +20,10 @@
 #' Read binary .iattr file into a named character vector
 #' @noRd
 .gintervals.attr_read <- function(path) {
-    if (!file.exists(path)) {
-        return(character(0))
+    raw <- .Call("C_gread_file", path, PACKAGE = "misha")
+    if (is.character(raw)) {
+        stop(sprintf("Failed to read %s: %s", path, raw), call. = FALSE)
     }
-    size <- file.info(path)$size
-    if (is.na(size) || size == 0) {
-        return(character(0))
-    }
-    raw <- readBin(path, "raw", size)
     if (length(raw) == 0) {
         return(character(0))
     }

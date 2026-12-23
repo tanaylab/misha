@@ -78,6 +78,31 @@ int write_all(int fd, const char *data, size_t size)
 	return 0;
 }
 
+int read_all(int fd, string &data)
+{
+	struct stat st;
+	size_t size = 0;
+
+	if (fstat(fd, &st))
+		return errno;
+	data.resize((size_t)st.st_size + 1); // (the end of the file is found without another resize)
+	while (1) {
+		if (size == data.size())
+			data.resize(2 * size);
+		ssize_t got = read(fd, &data[size], std::min(data.size() - size, (size_t)1 << 30));
+		if (got < 0) {
+			if (errno == EINTR)
+				continue;
+			return errno;
+		}
+		if (!got)
+			break;
+		size += got;
+	}
+	data.resize(size);
+	return 0;
+}
+
 int fill_file(int fd, const void *data, size_t size, const struct stat *old)
 {
 	int err = write_all(fd, (const char *)data, size);
@@ -144,6 +169,21 @@ int replace_file(const string &path, const void *data, size_t size)
 	return err;
 }
 
+int read_file(const string &path, string &data)
+{
+	int err = 0;
+
+	for (int attempt = 0; attempt < 20; ++attempt) {
+		int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+		err = fd < 0 ? errno : read_all(fd, data);
+		if (fd >= 0)
+			close(fd);
+		if (err != ESTALE)
+			break;
+	}
+	return err;
+}
+
 extern "C" {
 
 // replace_file() for R: _data is a raw vector. Returns NULL, or the error as a string.
@@ -155,6 +195,23 @@ SEXP C_greplace_file(SEXP _path, SEXP _data)
 	const char *path = R_ExpandFileName(Rf_translateChar(STRING_ELT(_path, 0)));
 	int err = replace_file(path, RAW(_data), XLENGTH(_data));
 	return err ? Rf_mkString(strerror(err)) : R_NilValue;
+}
+
+// read_file() for R: a raw vector, NULL if there is no such file, or the error as a string.
+SEXP C_gread_file(SEXP _path)
+{
+	if (!Rf_isString(_path) || Rf_length(_path) != 1 || STRING_ELT(_path, 0) == NA_STRING)
+		Rf_error("Invalid argument of C_gread_file");
+
+	// (kept from call to call: an allocation that fails in R jumps over a destructor)
+	static string s_data;
+	int err = read_file(R_ExpandFileName(Rf_translateChar(STRING_ELT(_path, 0))), s_data);
+	if (err)
+		return err == ENOENT ? R_NilValue : Rf_mkString(strerror(err));
+
+	SEXP res = Rf_allocVector(RAWSXP, s_data.size());
+	std::copy(s_data.begin(), s_data.end(), RAW(res));
+	return res;
 }
 
 }

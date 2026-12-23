@@ -15,4 +15,8 @@ std::string link_target(const std::string &path);
 // where it leads. Returns 0, or the errno of what failed.
 int replace_file(const std::string &path, const void *data, size_t size);
 
+// Reads the file at path in full. Returns 0, or the errno of what failed. A file that another host
+// replaces while it is read is gone from an NFS server (ESTALE): the new one is read then.
+int read_file(const std::string &path, std::string &data);
+
 #endif
