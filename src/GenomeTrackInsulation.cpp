@@ -203,7 +203,8 @@ void add_pair(IntervUtils &iu, const string &trackpath, bool indexed, int chromi
 		return;
 	const string filename = indexed ? trackpath + "/" + GenomeTrack::get_2d_filename(iu.get_chromkey(), chromid, chromid)
 									: files.path(chromid, chromid);
-	Track track(iu.get_track_chunk_size(), iu.get_track_num_chunks());
+	// each chunk of the tree is read once: a few are kept, not the whole pair (gtrack.num.chunks = 0)
+	Track track(iu.get_track_chunk_size(), 64);
 	track.init_read(filename.c_str(), chromid, chromid);
 	if (!track.has_data_for_pair())
 		return;
