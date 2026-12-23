@@ -79,6 +79,8 @@
 <li>
 <strong>Behavior fix:</strong> <code><a href="../reference/gintervals.2d.union.html">gintervals.2d.union()</a></code> and <code><a href="../reference/gintervals.2d.intersect.html">gintervals.2d.intersect()</a></code> resolve chromosome aliases (<code>1</code> for <code>chr1</code>); they returned <code>NA</code> chromosomes or no rows.</li>
 <li>
+<code><a href="../reference/gseq.kmer.dist.html">gseq.kmer.dist()</a></code> with a <code>mask</code> leaves out the masked bases of strand -1 intervals; it left out those at the mirrored positions.</li>
+<li>
 <strong>Behavior fix:</strong> <code><a href="../reference/gdb.build_genome.html">gdb.build_genome()</a></code> from NCBI names the contigs of a GCA assembly by <code>chrom_naming</code> and writes valid aliases for them.</li>
 <li>Opening a database from many sessions at once no longer leaves its <code>.db.cache</code> marked dirty, which made every later session rescan.</li>
 <li>A <code>.db.cache</code> lock left by a killed session is recognised as stale also when the file server’s clock differs from the host’s.</li>

@@ -81,6 +81,9 @@
   [`gintervals.2d.intersect()`](https://tanaylab.github.io/misha/reference/gintervals.2d.intersect.md)
   resolve chromosome aliases (`1` for `chr1`); they returned `NA`
   chromosomes or no rows.
+- [`gseq.kmer.dist()`](https://tanaylab.github.io/misha/reference/gseq.kmer.dist.md)
+  with a `mask` leaves out the masked bases of strand -1 intervals; it
+  left out those at the mirrored positions.
 - **Behavior fix:**
   [`gdb.build_genome()`](https://tanaylab.github.io/misha/reference/gdb.build_genome.md)
   from NCBI names the contigs of a GCA assembly by `chrom_naming` and

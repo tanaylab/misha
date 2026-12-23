@@ -24,7 +24,8 @@ gseq.kmer.dist(intervals, k = 6L, mask = NULL)
 - mask:
 
   Optional intervals to exclude from counting. A k-mer that overlaps the
-  mask is not counted.
+  mask is not counted. The mask names genome positions, also for a
+  strand -1 interval, whose sequence is read reverse complemented.
 
 ## Value
 
