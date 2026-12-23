@@ -112,6 +112,9 @@ extern "C" {
     extern SEXP C_cool_num_points(SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_cool_read(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_cool_coarsen(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP C_cool_chroms(SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP C_cool_split(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP C_cool_import(SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrack_intervals_load(SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gchrom_files(SEXP, SEXP, SEXP);
     extern SEXP gbigintervs_load_chrom(SEXP, SEXP, SEXP);
@@ -284,6 +287,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_cool_num_points", (DL_FUNC)&C_cool_num_points, 4},
     {"C_cool_read", (DL_FUNC)&C_cool_read, 9},
     {"C_cool_coarsen", (DL_FUNC)&C_cool_coarsen, 8},
+    {"C_cool_chroms", (DL_FUNC)&C_cool_chroms, 5},
+    {"C_cool_split", (DL_FUNC)&C_cool_split, 8},
+    {"C_cool_import", (DL_FUNC)&C_cool_import, 5},
     {"gtrack_intervals_load", (DL_FUNC)&gtrack_intervals_load, 5},
     {"gchrom_files", (DL_FUNC)&gchrom_files, 3},
     {"gbigintervs_load_chrom", (DL_FUNC)&gbigintervs_load_chrom, 3},
