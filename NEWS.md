@@ -30,6 +30,7 @@
 * `gseq.kmer.dist()` with a `mask` leaves out the masked bases of strand -1 intervals; it left out those at the mirrored positions.
 * **Behavior fix:** `gdb.build_genome()` from NCBI names the contigs of a GCA assembly by `chrom_naming` and writes valid aliases for them.
 * Opening a database from many sessions at once no longer leaves its `.db.cache` marked dirty, which made every later session rescan.
+* **Behavior fix:** `neighbor.count` virtual tracks count a source interval at distance exactly `params`, as `distance.edge` and `gintervals.neighbors()` report it.
 * A `.db.cache` lock left by a killed session is recognised as stale also when the file server's clock differs from the host's.
 * **Behavior fix:** `gintervals.annotate()` saves its result to `intervals.set.out` also when no neighbor is found.
 * **Behavior fix:** the `utr5` and `utr3` sets of `gintervals.import_genes()` are the parts of the exons outside the coding region (they were 1 bp); sets created earlier need to be imported again.
