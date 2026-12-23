@@ -361,7 +361,8 @@ gtrack.2d.import <- function(track = NULL, description = NULL, file = NULL) {
 #' @param track track name
 #' @param description a character string description
 #' @param contacts vector of contacts files
-#' @param fends name of fragment ends file
+#' @param fends name of fragment ends file, such as the '.fends' file of
+#' \code{\link{gdb.install_redb}}
 #' @param allow.duplicates if 'TRUE' duplicated contacts are allowed
 #' @param min.mapq minimal mapping quality of an imported read pair of a
 #' '.pairs' file: a line is skipped unless both its 'mapq1' and 'mapq2' are at
