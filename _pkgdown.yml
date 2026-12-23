@@ -19,6 +19,7 @@ reference:
       - gtrack.2d.create
       - gtrack.2d.import
       - gtrack.2d.import_contacts
+      - gtrack.2d.gen_insu_track
       - gtrack.2d.get_insu_doms
       - gtrack.2d.get_insu_borders
       - gtrack.array.create
