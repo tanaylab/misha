@@ -15,9 +15,9 @@
 #' @noRd
 .misha_defaults <- list(
     # Memory and buffer sizes
-    gmax.data.size = NULL, # Auto-calculated at load time based on system RAM
+    gmax.data.size = NULL, # Auto-calculated at load time based on system RAM or the memory limit of the job
     gbig.intervals.size = 1000000, # Threshold for converting to disk-based "big" format
-    gmax.mem.usage = NULL, # Auto-calculated: 80% of system RAM (min 10 GB)
+    gmax.mem.usage = NULL, # Auto-calculated: 80% of system RAM (min 10 GB), or of the memory limit of the job
     gbuf.size = 1000, # Evaluation buffer size for vectorized R expression evaluation
     gmultitask.max.records.factor = 64, # Inflate multitask max_records estimates to avoid under-allocation
 

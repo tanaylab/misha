@@ -25,4 +25,19 @@ int process_cpu_count(const std::string &proc_dir, const std::string &sys_root);
 // sets no limit.
 int64_t cgroup_cpu_limit(const std::string &proc_dir, const std::string &sys_root);
 
+// The memory limit in bytes of the cgroup this process belongs to and of its ancestors, the lowest
+// of them, found as cgroup_cpu_limit finds the CPU limit; 0 for none. cgroup v1: memory.limit_in_bytes
+// of the hierarchy of the memory controller, whose value without a limit is larger than any RAM;
+// cgroup v2: memory.max ("max" is no limit).
+int64_t cgroup_memory_limit(const std::string &proc_dir, const std::string &sys_root);
+
+// The RAM of the node in bytes; 0 when it cannot be read
+uint64_t physical_memory();
+
+// The memory limit in bytes this process runs under (a batch job's, a container's): its cgroup's,
+// where that is lower than the RAM, else 0. Read once, at the first call. .process_memory_limit()
+// returns it to R (gprocess_memory_limit). The environment variable MISHA_TEST_MEMORY_LIMIT, in
+// bytes, stands in for the cgroup's limit in the tests.
+uint64_t process_memory_limit();
+
 #endif
