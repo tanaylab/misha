@@ -151,6 +151,8 @@
   chromosome of the scope has no significant interval; such a set could
   not be loaded.
 - `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
+- `gdb.install_intervals(overwrite = TRUE)` removes an existing set also
+  when the source has no intervals for it.
 - [`ggenome.implant()`](https://tanaylab.github.io/misha/reference/ggenome.implant.md)
   and
   [`ggenome.transplant()`](https://tanaylab.github.io/misha/reference/ggenome.transplant.md)

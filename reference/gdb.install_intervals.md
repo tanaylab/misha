@@ -64,7 +64,8 @@ gdb.install_intervals(
 - overwrite:
 
   If `FALSE` (default), error on existing target sets. If `TRUE`, remove
-  existing sets before saving.
+  existing sets before saving. The existing set is removed also when the
+  source has no intervals for it.
 
 - registry:
 
