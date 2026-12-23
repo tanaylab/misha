@@ -3,6 +3,7 @@
 ### Features
 
 * New `gtrack.2d.gen_insu_track()` creates a Dense insulation track from one or more 2D contact tracks.
+* `gtrack.2d.gen_insu_track()` takes `ignore_below`, as the lab's Hi-C scripts pass it.
 * New `gpileup()` sums the cis contacts of POINTS tracks on a grid around each anchor, as in PyMisha, without building a rectangle per anchor and cell. Replicate tracks can be pooled, anchors summed, and chromosomes run in parallel.
 * `gtrack.2d.import_contacts()` reads 4DN `.pairs` files (plain, gzipped or bgzipped) and gains `min.mapq`.
 * New `gtrack.2d.export_cool()` writes 2D contact tracks to `.cool` and `.mcool` files, for cooler, cooltools and HiGlass (needs the hdf5r package).
@@ -18,7 +19,7 @@
 ### Fixes
 
 * Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.
-* **Behavior fix:** the 2D intervals cut to a `band` no longer include one base past its `d2` diagonal. Shifted 2D virtual tracks and `gtrack.2d.gen_insu_track()` change slightly.
+* **Behavior fix:** the 2D intervals cut to a `band` no longer include one base past its `d2` diagonal. Shifted 2D virtual tracks change slightly.
 * `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.
 * The `gseq.edit.*` builders and `gtrack.writer()` refuse fractional coordinates.
 * Chromosome aliases of `chrom_aliases.tsv` are accepted wherever a chromosome is named, including interval data frames given to `gextract()`, `gscreen()` and the set operations, and imported files.

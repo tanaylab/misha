@@ -144,7 +144,7 @@ gtrack.2d.create("hic.derived", "Per-rectangle scores",
 
 **Goal.** From a 2D track of contact counts (as `gtrack.2d.import_contacts` writes, not a track of scores), build 1D per-bin scores of local TAD structure - *insulation* (low at a TAD border, high inside) and the *directionality index* (whether a bin contacts more upstream or downstream) - then call borders and domains.
 
-**Insulation track.** `gtrack.2d.gen_insu_track` writes a Dense track with one value per bin of `res` bp: `log2(ins / (big + 10))`, where `ins` sums the contacts across the bin (one end up to `scale` bp before the bin's start, the other up to `scale` bp after its end) and `big` the contacts of the square `[start - scale, end + scale)` around it, both without the contacts within `min_diag_d` of the diagonal. It reads each chromosome's contacts once, the chromosomes in parallel. Bins with no contact across them are NaN.
+**Insulation track.** `gtrack.2d.gen_insu_track` writes a Dense track with one value per bin of `res` bp: `log2(ins / (big + 10))`, where `ins` sums the contacts across the bin (one end up to `scale` bp before the bin's start, the other up to `scale` bp after its end) and `big` the contacts of the square `[start - scale, end + scale)` around it, both without the contacts within `min_diag_d` of the diagonal. It reads each chromosome's contacts once, the chromosomes in parallel. Bins with no contact across them are NaN. `ignore_below` is that of the lab's Hi-C scripts (see `?gtrack.2d.gen_insu_track`).
 
 ```r
 gtrack.2d.gen_insu_track("hic.es.obs", 1e5, 1000, min_diag_d = 1000,

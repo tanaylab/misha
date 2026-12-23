@@ -10,6 +10,11 @@
  * rectangle by its value times its area in the window and the band (weighted.sum). The bin gets
  * log2(ins / (big + k_reg)), NaN where either sum is 0.
  *
+ * With ignore_below, which must leave something of a bin (res > ignore_below + 1), the cells are
+ * those with max(min_diag_d, ignore_below) < y - x, and the windows are cut by ignore_below bases on
+ * the two edges next to the diagonal: "ins" is of [s - scale, e - ignore_below) x
+ * [s + ignore_below, e + scale). See window().
+ *
  * One pass over the contacts of each chromosome's cis pair: a point lies in the windows of a run
  * of consecutive bins and is added to the run as a difference (+v at its first bin, -v after its
  * last). A rectangle adds its whole area to the run of bins whose windows hold it, and its part to
@@ -65,8 +70,9 @@ struct CompSum {
 // the number of contributions, so that a window with none sums to exactly 0
 class InsuSums {
 public:
-	InsuSums(int64_t chrom_size, int64_t res, int64_t scale, const DiagonalBand &band) :
-		m_size(chrom_size), m_res(res), m_scale(scale), m_nbins(ceil_div(chrom_size, res)), m_band(band)
+	InsuSums(int64_t chrom_size, int64_t res, int64_t scale, const DiagonalBand &band, int64_t ignore_below) :
+		m_size(chrom_size), m_res(res), m_scale(scale), m_nbins(ceil_div(chrom_size, res)), m_band(band),
+		m_cut(ignore_below)
 	{
 		for (int w = 0; w < 2; ++w) {
 			m_diff[w].assign(m_nbins + 1, CompSum());
@@ -77,12 +83,12 @@ public:
 	// A point (x, y) of the band (so x < y)
 	void add_point(int64_t x, int64_t y, double v)
 	{
-		// big: s - scale <= x and y < e + scale (the window's other two edges, which the band
-		// cuts, cannot bind: a counted contact has y > x)
+		// big: s - scale <= x and y < e + scale (the window's other two edges cannot
+		// bind: a counted contact has y - x > ignore_below)
 		add(BIG, floor_div(y - m_scale, m_res), floor_div(x + m_scale, m_res), v);
-		// ins: s - scale <= x < e - 1 and s + 1 <= y < e + scale
-		add(INS, std::max(floor_div(x + 1, m_res), floor_div(y - m_scale, m_res)),
-			std::min(floor_div(x + m_scale, m_res), floor_div(y - 1, m_res)), v);
+		// ins: s - scale <= x < e - cut and s + cut <= y < e + scale
+		add(INS, std::max(floor_div(x + m_cut, m_res), floor_div(y - m_scale, m_res)),
+			std::min(floor_div(x + m_scale, m_res), floor_div(y - m_cut, m_res)), v);
 	}
 
 	// A piece of a rectangle that meets the band
@@ -92,18 +98,17 @@ public:
 		if (!p.is_non_empty_area())
 			return;
 		const double whole = v * (double)band_area(p);
-		// big: the bins whose square holds the piece, and those whose square meets it. The band
-		// cuts a bin's window by one base on two of its edges, so a bin at either end of the
-		// "holds it" run may only meet the piece: it is left to window(), which cuts exactly.
+		// big: the bins whose square holds the piece, and those whose square meets it
 		spread(BIG, p, v, whole,
-			   ceil_div(std::max(p.x2, p.y2) - m_scale, m_res), floor_div(std::min(p.x1, p.y1) + m_scale, m_res) - 1,
-			   floor_div(std::max(p.x1, p.y1) - m_scale, m_res) - 1, floor_div(std::min(p.x2, p.y2) + m_scale - 1, m_res) + 1);
-		// ins: the same for the rectangle [s - scale, e) x [s, e + scale)
+			   ceil_div(std::max(p.x2 + m_cut, p.y2) - m_scale, m_res) - 1,
+			   floor_div(std::min(p.x1, p.y1 - m_cut) + m_scale, m_res),
+			   floor_div(std::max(p.x1, p.y1) - m_scale, m_res), floor_div(std::min(p.x2, p.y2) + m_scale - 1, m_res));
+		// ins: the same for the rectangle [s - scale, e - cut) x [s + cut, e + scale)
 		spread(INS, p, v, whole,
-			   std::max(ceil_div(p.x2, m_res), ceil_div(p.y2 - m_scale, m_res)),
-			   std::min(floor_div(p.x1 + m_scale, m_res), floor_div(p.y1, m_res)) - 1,
-			   std::max(floor_div(p.x1, m_res), floor_div(p.y1 - m_scale, m_res)) - 1,
-			   std::min(floor_div(p.x2 + m_scale - 1, m_res), floor_div(p.y2 - 1, m_res)) + 1);
+			   std::max(ceil_div(p.x2 + m_cut, m_res), ceil_div(p.y2 - m_scale, m_res)) - 1,
+			   std::min(floor_div(p.x1 + m_scale, m_res), floor_div(p.y1 - m_cut, m_res)),
+			   std::max(floor_div(p.x1, m_res), floor_div(p.y1 - m_scale, m_res)),
+			   std::min(floor_div(p.x2 + m_scale - 1, m_res), floor_div(p.y2 - 1, m_res)));
 	}
 
 	// log2(ins / (big + k_reg)) per bin, NaN where ins or big is 0
@@ -122,6 +127,9 @@ public:
 			out[b] = sum[BIG] == 0 || sum[INS] == 0 ? std::numeric_limits<float>::quiet_NaN()
 													: (float)std::log2(sum[INS] / (sum[BIG] + k_reg));
 		}
+		// a last bin of ignore_below + 1 bases or less: the band leaves nothing of it, and it has no value
+		if (m_cut > 0 && m_nbins > 0 && m_size - (m_nbins - 1) * m_res <= m_cut + 1)
+			out[m_nbins - 1] = std::numeric_limits<float>::quiet_NaN();
 	}
 
 private:
@@ -132,6 +140,7 @@ private:
 	int64_t m_scale;
 	int64_t m_nbins;
 	DiagonalBand m_band;
+	int64_t m_cut;      // the bases left out of a bin's square at the diagonal, less than res
 	std::vector<CompSum> m_diff[2];
 	std::vector<int64_t> m_count[2];
 
@@ -148,12 +157,14 @@ private:
 	}
 
 	// The window w of bin b, cut to the chromosome as a virtual track's shifted iterator is.
-	// The iterator emits the bin's cell cut to the band, which leaves [s, e - 1) x [s + 1, e)
-	// of the square [s, e)^2 (the band excludes its d2 diagonal), and the shifts move that cell.
+	// The windows are those of [s, e - cut) x [s + cut, e), cut = ignore_below, whose edges are
+	// shifted: the copies' iterator cut the bin's square to their band so. The 2D iterator of today
+	// cuts it one base more, which leaves out the last base of the bin for x and the first for y;
+	// the insulation keeps the whole square.
 	Rectangle window(int w, int64_t b) const
 	{
 		const int64_t s = b * m_res, e = std::min(s + m_res, m_size);
-		const int64_t cx2 = e - 1, cy1 = s + 1;     // the cell as the band leaves it
+		const int64_t cx2 = e - m_cut, cy1 = s + m_cut;
 		const int64_t lo1 = std::max<int64_t>(s - m_scale, 0), hi1 = std::min(cx2 + m_scale, m_size);
 		const int64_t lo2 = std::max<int64_t>(cy1 - m_scale, 0), hi2 = std::min(e + m_scale, m_size);
 		return w == BIG ? Rectangle(lo1, lo2, hi1, hi2) : Rectangle(lo1, cy1, cx2, hi2);
@@ -246,8 +257,8 @@ double number_arg(SEXP x)
 extern "C" {
 
 // Writes the Dense files of chromosomes _chroms into the directory _dir, from the contacts of _tracks
-SEXP C_gen_insu_track(SEXP _tracks, SEXP _dir, SEXP _chroms, SEXP _scale, SEXP _res, SEXP _min_diag_d, SEXP _k_reg,
-					  SEXP _envir)
+SEXP C_gen_insu_track(SEXP _tracks, SEXP _dir, SEXP _chroms, SEXP _scale, SEXP _res, SEXP _min_diag_d,
+					  SEXP _ignore_below, SEXP _k_reg, SEXP _envir)
 {
 	try {
 		RdbInitializer rdb_init;
@@ -256,9 +267,10 @@ SEXP C_gen_insu_track(SEXP _tracks, SEXP _dir, SEXP _chroms, SEXP _scale, SEXP _
 		if (!Rf_isString(_tracks) || !Rf_isString(_dir) || Rf_xlength(_dir) != 1 || !Rf_isString(_chroms))
 			verror("Invalid insulation arguments");
 		const int64_t scale = (int64_t)number_arg(_scale), res = (int64_t)number_arg(_res),
-					  min_diag_d = (int64_t)number_arg(_min_diag_d);
+					  min_diag_d = (int64_t)number_arg(_min_diag_d), ignore_below = (int64_t)number_arg(_ignore_below);
 		const double k_reg = number_arg(_k_reg);
-		if (scale < 1 || scale > ((int64_t)1 << 40) || res < 1 || res > UINT32_MAX || min_diag_d < 0 || min_diag_d >= 2 * scale)
+		if (scale < 1 || scale > ((int64_t)1 << 40) || res < 1 || res > UINT32_MAX || min_diag_d < 0 || min_diag_d >= 2 * scale ||
+			ignore_below < 0 || ignore_below >= 2 * scale || (ignore_below > 0 && res <= ignore_below + 1))
 			verror("Invalid insulation parameters");
 
 		struct Source {
@@ -275,14 +287,15 @@ SEXP C_gen_insu_track(SEXP _tracks, SEXP _dir, SEXP _chroms, SEXP _scale, SEXP _
 			sources.push_back({ path, !access((path + "/track.idx").c_str(), F_OK), type == GenomeTrack::POINTS });
 		}
 
-		// x - y in [-2 * scale, -min_diag_d)
-		const DiagonalBand band(-2 * scale, -min_diag_d);
+		// x - y in [-2 * scale, -min_diag_d): what the copies' two bands, c(-2 * scale, -ignore_below)
+		// less c(-min_diag_d, -ignore_below), leave; the second only if min_diag_d > ignore_below
+		const DiagonalBand band(-2 * scale, -std::max(min_diag_d, ignore_below));
 		const string dir = CHAR(STRING_ELT(_dir, 0));
 		GenomeTrackFixedBin out;
 		vector<float> vals;
 		for (R_xlen_t i = 0; i < Rf_xlength(_chroms); ++i) {
 			const int chromid = iu.chrom2id(CHAR(STRING_ELT(_chroms, i)));
-			InsuSums sums((int64_t)iu.get_chromkey().get_chrom_size(chromid), res, scale, band);
+			InsuSums sums((int64_t)iu.get_chromkey().get_chrom_size(chromid), res, scale, band, ignore_below);
 			for (const Source &s : sources) {
 				if (s.points)
 					add_pair<GenomeTrackRectsPoints>(iu, s.path, s.indexed, chromid, band, sums);
