@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits>
 #include <unistd.h>
 
@@ -29,46 +30,6 @@ string strprintf(const char *fmt, ...)
 	vsnprintf(buf, sizeof(buf), fmt, ap);
 	va_end(ap);
 	return buf;
-}
-
-// Reads a decimal number without an exponent as strtod() reads it. Returns its end, or NULL, for strtod() to
-// read the string, if it is not one or is too long.
-static inline const char *parse_plain_decimal(const char *str, double &v)
-{
-	// A number of at most 2^53 without its point, with at most 22 digits after it, is the quotient of two
-	// integers that a double holds exactly, so it is rounded once, as strtod() rounds it
-	static const double POW10[] = { 1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
-	                                1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22 };
-	const char *p = str;
-	bool neg = *p == '-';
-	uint64_t mantissa = 0;
-	int num_digits = 0, num_decimals = 0;
-
-	if (*p == '-' || *p == '+')
-		++p;
-	for (; *p >= '0' && *p <= '9'; ++p, ++num_digits)
-		mantissa = mantissa * 10 + (*p - '0');
-	if (*p == '.') {
-		for (++p; *p >= '0' && *p <= '9'; ++p, ++num_digits, ++num_decimals)
-			mantissa = mantissa * 10 + (*p - '0');
-	}
-	if (*p || !num_digits || num_digits > 19 || mantissa > (uint64_t)1 << 53)
-		return NULL;
-	v = (double)mantissa / POW10[num_decimals];
-	if (neg)
-		v = -v;
-	return p;
-}
-
-double parse_double(const char *str, char **endp)
-{
-	double v;
-	const char *end = parse_plain_decimal(str, v);
-
-	if (!end)
-		return strtod(str, endp);
-	*endp = (char *)end;
-	return v;
 }
 
 string clipped_record(int64_t lineno, const GenomeChromKey &chromkey, int chromid, int64_t start, int64_t end)
@@ -97,6 +58,11 @@ void TextLines::open(const char *filename, const char *name, const char *command
 		m_fp = command ? popen(command, "r") : fopen(filename, "rb");
 	if (!m_gz && !m_fp)
 		verror("Failed to open %s file %s: %s", is_bed ? "BED" : "WIG", name, strerror(errno));
+#ifdef F_SETPIPE_SZ
+	// the command goes on unzipping while a block is parsed. If it fails, the pipe stays smaller.
+	if (command)
+		fcntl(fileno(m_fp), F_SETPIPE_SZ, (int)BLOCK_SIZE);
+#endif
 }
 
 void TextLines::close()
@@ -146,7 +112,7 @@ size_t TextLines::read(char *buf, size_t size)
 	return len;
 }
 
-bool TextLines::next(char *&line, size_t &len, bool &terminated)
+bool TextLines::read_line(char *&line, size_t &len, bool &terminated)
 {
 	size_t scan = m_pos;
 

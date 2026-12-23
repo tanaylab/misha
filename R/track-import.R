@@ -93,7 +93,7 @@
 #'
 #' The file is read, unzipped and written to the track a block at a time, so the
 #' memory does not grow with the file: about 10 MB for WIG and BedGraph, the
-#' index of the file for BigWig, and up to 200 MB for BED and tab-delimited
+#' index of the file for BigWig, and up to 100 MB for BED and tab-delimited
 #' files, whose records may come in any order. No copy of the file is made on
 #' disk, with two exceptions, which are written to R's temporary directory
 #' (\code{\link[base]{tempdir}}) and removed when the import ends: a compressed

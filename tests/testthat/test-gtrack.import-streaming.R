@@ -209,5 +209,5 @@ test_that("the memory does not grow with the records", {
     expect_lt(peak_mb(wig, 100), 30)
     bed <- write_gz(sprintf("chr1\t%d\t%d", 0:3999999, 1:4000000), file.path(dir, "x.bed.gz"))
     gc()
-    expect_lt(peak_mb(bed, 100), 250)
+    expect_lt(peak_mb(bed, 100), 200)
 })

@@ -3,6 +3,8 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -67,7 +69,24 @@ public:
 
 	// The next line, without its '\n', and whether it had one (the last line of a file may not). It can be
 	// overwritten, and so can line[len]. Returns false at the end of the file.
-	bool next(char *&line, size_t &len, bool &terminated);
+	bool next(char *&line, size_t &len, bool &terminated)
+	{
+		// most calls: the line is in the buffer
+		if (m_first_lineno && m_pos < m_end) {
+			line = m_buf.data() + m_pos;
+
+			char *nl = (char *)memchr(line, '\n', m_end - m_pos);
+
+			if (nl) {
+				len = nl - line;
+				terminated = true;
+				m_pos += len + 1;
+				++m_lineno;
+				return true;
+			}
+		}
+		return read_line(line, len, terminated);
+	}
 
 	// The number of the lines returned so far
 	int64_t lineno() const { return m_lineno; }
@@ -98,6 +117,7 @@ private:
 	int64_t      m_first_lineno{0};
 
 	size_t read(char *buf, size_t size);
+	bool   read_line(char *&line, size_t &len, bool &terminated);
 	void   close();
 };
 
@@ -189,8 +209,46 @@ void read_bed(TextLines &text, const GenomeChromKey &chromkey, RecordSorter &sor
 // "line N: (chrom, start, end), chromosome size N", for ImportReport::first_clipped
 string clipped_record(int64_t lineno, const GenomeChromKey &chromkey, int chromid, int64_t start, int64_t end);
 
+// Reads a decimal number without an exponent as strtod() reads it. Returns its end, or NULL, for strtod() to
+// read the string, if it is not one or is too long.
+inline const char *parse_plain_decimal(const char *str, double &v)
+{
+	// A number of at most 2^53 without its point, with at most 22 digits after it, is the quotient of two
+	// integers that a double holds exactly, so it is rounded once, as strtod() rounds it
+	static const double POW10[] = { 1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
+	                                1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22 };
+	const char *p = str;
+	bool neg = *p == '-';
+	uint64_t mantissa = 0;
+	int num_digits = 0, num_decimals = 0;
+
+	if (*p == '-' || *p == '+')
+		++p;
+	for (; *p >= '0' && *p <= '9'; ++p, ++num_digits)
+		mantissa = mantissa * 10 + (*p - '0');
+	if (*p == '.') {
+		for (++p; *p >= '0' && *p <= '9'; ++p, ++num_digits, ++num_decimals)
+			mantissa = mantissa * 10 + (*p - '0');
+	}
+	if (*p || !num_digits || num_digits > 19 || mantissa > (uint64_t)1 << 53)
+		return NULL;
+	v = (double)mantissa / POW10[num_decimals];
+	if (neg)
+		v = -v;
+	return p;
+}
+
 // strtod(), faster for a plain decimal number
-double parse_double(const char *str, char **endp);
+inline double parse_double(const char *str, char **endp)
+{
+	double v;
+	const char *end = parse_plain_decimal(str, v);
+
+	if (!end)
+		return strtod(str, endp);
+	*endp = (char *)end;
+	return v;
+}
 
 [[gnu::format(printf, 1, 2)]] string strprintf(const char *fmt, ...);
 
