@@ -64,7 +64,10 @@ several tracks (\code{gtrack.2d.gen_joint_insu_prof}), except that a bin with
 no contact across it is \code{NaN} where a patched one-track copy writes
 \code{-Inf}. The copies write a 'Sparse' track of the same bins. They read
 each window sum as a float, so where the values are not whole numbers theirs
-differ from these in the last digits.
+differ from these in the last digits. The values are those the copies give
+with misha up to 5.24.0; with later versions, whose 2D band ends one base
+earlier, the copies miss the contacts at \code{x = e - 1} and at
+\code{y = s}.
 
 Chromosomes are split across up to \code{getOption("gmax.processes")}
 worker processes when \code{gmultitasking} is on. The contacts of a

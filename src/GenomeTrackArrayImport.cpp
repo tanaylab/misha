@@ -1,3 +1,4 @@
+#include <cinttypes>
 #include <cmath>
 #include <list>
 #include <vector>
@@ -86,7 +87,7 @@ public:
 				float v2 = src2->m_vals[slice2];
 
 				if (v1 != v2 && !(std::isnan(v1) && std::isnan(v2)))
-					verror("Non matching values (%g and %g) in column %s, interval (%s, %ld, %ld) contained in a %s %s and a %s %s",
+					verror("Non matching values (%g and %g) in column %s, interval (%s, %" PRId64 ", %" PRId64 ") contained in a %s %s and a %s %s",
 						   v2, v1, get_colnames()[slice].c_str(),
 						   m_chromkey.id2chrom(m_last_interval.chromid).c_str(), m_last_interval.start, m_last_interval.end,
 						   src2->get_src_typename(), src2->get_src(),
@@ -256,7 +257,7 @@ SEXP garrays_import(SEXP _track, SEXP _src, SEXP _colnames, SEXP _envir)
 							if (idx2write != idx) 
 								++iintervals[idx];
 						} else if (iintervals[idx]->do_overlap(*iintervals[idx2write]))
-							verror("Interval (%s, %ld, %ld) contained in a %s %s overlaps interval (%s, %ld, %ld) contained in a %s %s",
+							verror("Interval (%s, %" PRId64 ", %" PRId64 ") contained in a %s %s overlaps interval (%s, %" PRId64 ", %" PRId64 ") contained in a %s %s",
 								   iu.get_chromkey().id2chrom(iintervals[idx2write]->chromid).c_str(), iintervals[idx2write]->start, iintervals[idx2write]->end,
 								   sources[idx2write]->get_src_typename(), sources[idx2write]->get_src(),
 								   iu.get_chromkey().id2chrom(iintervals[idx]->chromid).c_str(), iintervals[idx]->start, iintervals[idx]->end,

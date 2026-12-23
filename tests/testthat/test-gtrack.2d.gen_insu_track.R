@@ -107,15 +107,13 @@ test_that("with ignore_below the values are log2(ins / (big + 10)) of the contac
                 sum((objs$v * n)[objs$x >= x_from & objs$x < x_to])
             }
             expected <- vapply(seq_len(nrow(got)), function(i) {
-                # the bin's square, cut to the band of the copies
-                cell <- gintervals.2d.band_intersect(
-                    gintervals.2d("chr1", got$start[i], got$end[i], "chr1", got$start[i], got$end[i]), c(-2 * scale, -p[4])
-                )
-                if (is.null(cell) || !nrow(cell)) {
+                s <- got$start[i]
+                e <- got$end[i]
+                if (e - s <= p[4] + 1) {
                     return(NaN)
                 }
-                big <- window(cell$start1 - scale, cell$end1 + scale, cell$start2 - scale, cell$end2 + scale)
-                ins <- window(cell$start1 - scale, cell$end1, cell$start2, cell$end2 + scale)
+                big <- window(s - scale, e - p[4] + scale, s + p[4] - scale, e + scale)
+                ins <- window(s - scale, e - p[4], s + p[4], e + scale)
                 if (big == 0 || ins == 0) NaN else log2(ins / (big + 10))
             }, numeric(1))
             info <- paste(c(tracks, p), collapse = " ")
@@ -126,37 +124,44 @@ test_that("with ignore_below the values are log2(ins / (big + 10)) of the contac
     }
 })
 
-test_that("with ignore_below the values are those of the lab's function", {
+test_that("the values are those of the lab's function in misha 5.24.0", {
     insulation_db()
-    # the calls of schic2's analysis/data_generation.r
-    copy <- new.env()
-    source(test_path("fixtures/insulation/schic2.R"), local = copy)
-    # whole counts, whose sums the copy's virtual tracks hold exactly
+    # whole counts, whose sums the virtual tracks of the function hold exactly
     contacts <- read.delim(test_path("fixtures/insulation/contacts.tsv"))
     contacts$value <- ceiling(contacts$value)
     file <- withr::local_tempfile()
     write.table(contacts, file, sep = "\t", quote = FALSE, row.names = FALSE)
     suppressMessages(gtrack.2d.import_contacts("counts", "", file))
-    n <- 0
-    for (p in IGNORE_BELOW) {
-        # the copy warns that ALLGENOME is deprecated
-        suppressWarnings(suppressMessages(copy$gtrack.2d.gen_insu_track("counts", p[1],
-            res = p[2], min_diag_d = p[3], new_track = "insu_copy", ignore_below = p[4]
-        )))
-        got <- insulation("counts", p[1], p[2], p[3], p[4])
-        exp <- gextract("insu_copy", gintervals.all(), iterator = giterator.intervals(intervals = gintervals.all(), iterator = p[2]))
-        exp <- exp[order(match(as.character(exp$chrom), as.character(gintervals.all()$chrom)), exp$start), ]
-        expect_equal(got$start, exp$start)
-        # the copy has no value where no contact lies between ignore_below and min_diag_d
-        ok <- is.finite(exp$insu_copy)
-        if (p[3] <= p[4]) {
+    lab <- read.delim(test_path("fixtures/insulation/schic2.tsv"))
+    cases <- unique(lab[, c("scale", "res", "min_diag_d", "ignore_below")])
+    expect_equal(nrow(cases), 7)
+    for (i in seq_len(nrow(cases))) {
+        p <- cases[i, ]
+        got <- insulation("counts", p$scale, p$res, p$min_diag_d, p$ignore_below)
+        exp <- merge(p, lab, sort = FALSE)
+        exp <- exp$value[match(paste(got$chrom, got$start), paste(exp$chrom, exp$start))]
+        # the bins with no value in the function are left out of the file; it has none either where
+        # no contact lies between ignore_below and min_diag_d
+        ok <- !is.na(exp)
+        expect_gt(sum(ok), 20)
+        if (p$min_diag_d <= p$ignore_below) {
             expect_equal(ok, is.finite(got$insu_out))
         }
-        expect_identical(got$insu_out[ok], exp$insu_copy[ok], info = paste(p, collapse = " "))
-        n <- n + sum(ok)
-        gtrack.rm("insu_copy", force = TRUE)
+        expect_identical(got$insu_out[ok], as_float(exp[ok]), info = paste(p, collapse = " "))
     }
-    expect_gt(n, 200)
+})
+
+test_that("the contacts at the edges of a bin are across it, but for the last bin that ignore_below leaves nothing of", {
+    insulation_db()
+    contact <- function(x, y) gintervals.2d("chr1", x, x + 1, "chr1", y, y + 1)
+    # the last base of the bin [10000, 11000) for x, its first for y
+    suppressMessages(gtrack.2d.create("edges", "", rbind(contact(10999, 14000), contact(7000, 10000)), c(1, 2)))
+    expect_equal(insulation("edges", 5000, 1000, 1000)$insu_out[11], log2(3 / 13), tolerance = 1e-6)
+    expect_true(is.nan(insulation("edges", 5000, 1000, 1000, 1)$insu_out[11]))
+    # the last bin of chr1 has 2000 bases
+    suppressMessages(gtrack.2d.create("last", "", contact(497000, 499999), 1))
+    expect_false(is.nan(insulation("last", 5000, 3000, 0, 1998)$insu_out[167]))
+    expect_true(is.nan(insulation("last", 5000, 3000, 0, 1999)$insu_out[167]))
 })
 
 test_that("ignore_below is an argument of the lab's calls, and 0 changes nothing", {

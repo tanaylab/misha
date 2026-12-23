@@ -1,3 +1,4 @@
+#include <cinttypes>
 #include <math.h>
 #include <algorithm>
 
@@ -16,7 +17,7 @@ bool TrackExpressionIntervalRelativeBinIterator::begin(
 	TrackExpression1DIterator::begin(scope);
 
 	if (binsize <= 0)
-		verror("Bin size must be positive (got %ld)", binsize);
+		verror("Bin size must be positive (got %" PRId64 ")", binsize);
 
 	m_src_intervals = (GIntervals *)&src_intervals;
 	m_binsize = binsize;

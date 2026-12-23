@@ -9,6 +9,7 @@
 #define GENOMETRACK2D_H_
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -17,6 +18,7 @@
 #include "BufferedFile.h"
 #include "DiagonalBand.h"
 #include "Rectangle.h"
+#include "StreamPercentiler.h"
 
 #include "GenomeTrack.h"
 #include "GInterval2D.h"
@@ -60,6 +62,13 @@ public:
 	void register_function(Functions func) { m_func_mask |= (1u << func); }
 	bool has_function(Functions func) const { return (m_func_mask & (1u << func)) != 0; }
 
+	// Quantiles of the values of the objects, each object once. Beyond rnd_sampling_buf_size values they are estimated
+	// from a random sample of that size, as those of GenomeTrack1D.
+	void register_quantile(uint64_t rnd_sampling_buf_size, uint64_t lowest_vals_buf_size, uint64_t highest_vals_buf_size) {
+		m_sp.init(rnd_sampling_buf_size, lowest_vals_buf_size, highest_vals_buf_size);
+		m_use_quantile = true;
+	}
+
 	float last_weighted_sum() const { return m_last_weighted_sum; }
 	float last_occupied_area() const { return m_last_occupied_area; }
 	float last_avg() const { return m_last_avg; }
@@ -70,6 +79,11 @@ public:
 	float last_first() const { return m_last_first; }
 	float last_last() const { return m_last_last; }
 	float last_sample() const { return m_last_sample; }
+
+	float last_quantile(double percentile) {
+		bool is_estimated;
+		return m_sp.stream_size() ? m_sp.get_percentile(percentile, is_estimated) : numeric_limits<float>::quiet_NaN();
+	}
 
 	const std::string &file_name() const { return m_bfile.file_name(); }
 
@@ -99,6 +113,9 @@ protected:
 	float        m_last_last{numeric_limits<float>::quiet_NaN()};
 	float        m_last_sample{numeric_limits<float>::quiet_NaN()};
 
+	StreamPercentiler<float> m_sp;
+	bool         m_use_quantile{false};
+
 	GInterval2D  m_interval;
 
 	// State for indexed "smart handle"
@@ -107,7 +124,7 @@ protected:
 	bool        m_pair_has_data{false};  // true if current pair has data (replaces opened() check for 2D)
 	int64_t     m_base_offset_2d{0};     // base offset for quad tree in indexed format
 
-	bool has_object_functions() const { return (m_func_mask >> EXISTS) != 0; }
+	bool has_object_functions() const { return m_use_quantile || (m_func_mask >> EXISTS) != 0; }
 	bool has_only_object_functions() const { return has_object_functions() && !(m_func_mask & ((1u << EXISTS) - 1)); }
 
 	// Computes the functions of the objects that intersect rect; qtree is NULL if the pair has no data
@@ -136,17 +153,20 @@ void GenomeTrack2D::read_objects(QTree *qtree, const Rectangle &rect, const Diag
 {
 	m_last_size = 0;
 	m_last_first = m_last_last = m_last_sample = numeric_limits<float>::quiet_NaN();
+	m_sp.reset();
 
 	if (!qtree)
 		return;
 
 	const DiagonalBand *pband = band.is_non_empty_area() ? &band : NULL;
-	const bool read_all = has_function(SIZE) || has_function(LAST) || has_function(SAMPLE);
+	const bool read_all = has_function(SIZE) || has_function(LAST) || has_function(SAMPLE) || m_use_quantile;
 
 	qtree->for_each_object(rect, pband, [&](float val) {
 		if (!m_last_size++)
 			m_last_first = val;
 		m_last_last = val;
+		if (m_use_quantile && !std::isnan(val))
+			m_sp.add(val, s_rnd_func);
 		return read_all;
 	});
 
