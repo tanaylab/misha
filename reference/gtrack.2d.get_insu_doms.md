@@ -13,7 +13,9 @@ gtrack.2d.get_insu_doms(insu_track, thresh, iterator = 500)
 
 - insu_track:
 
-  name of a 1D track of insulation values
+  name of a 1D track of insulation values, such as
+  [`gtrack.2d.gen_insu_track`](https://tanaylab.github.io/misha/reference/gtrack.2d.gen_insu_track.md)
+  creates
 
 - thresh:
 
@@ -38,6 +40,7 @@ returns for `is.na(insu_track) | insu_track > thresh`.
 
 ## See also
 
+[`gtrack.2d.gen_insu_track`](https://tanaylab.github.io/misha/reference/gtrack.2d.gen_insu_track.md),
 [`gtrack.2d.get_insu_borders`](https://tanaylab.github.io/misha/reference/gtrack.2d.get_insu_borders.md),
 [`gscreen`](https://tanaylab.github.io/misha/reference/gscreen.md)
 

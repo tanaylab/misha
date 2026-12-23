@@ -5,6 +5,9 @@
 #### Features
 
 - New
+  [`gtrack.2d.gen_insu_track()`](https://tanaylab.github.io/misha/reference/gtrack.2d.gen_insu_track.md)
+  creates a Dense insulation track from one or more 2D contact tracks.
+- New
   [`gpileup()`](https://tanaylab.github.io/misha/reference/gpileup.md)
   sums the cis contacts of POINTS tracks on a grid around each anchor,
   as in PyMisha, without building a rectangle per anchor and cell.

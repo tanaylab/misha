@@ -43,7 +43,8 @@
 <h2 class="pkg-version" data-toc-text="development version" id="misha-development-version">misha (development version)<a class="anchor" aria-label="anchor" href="#misha-development-version"></a></h2>
 <div class="section level4">
 <h4 id="features-development-version">Features<a class="anchor" aria-label="anchor" href="#features-development-version"></a></h4>
-<ul><li>New <code><a href="../reference/gpileup.html">gpileup()</a></code> sums the cis contacts of POINTS tracks on a grid around each anchor, as in PyMisha, without building a rectangle per anchor and cell. Replicate tracks can be pooled, anchors summed, and chromosomes run in parallel.</li>
+<ul><li>New <code><a href="../reference/gtrack.2d.gen_insu_track.html">gtrack.2d.gen_insu_track()</a></code> creates a Dense insulation track from one or more 2D contact tracks.</li>
+<li>New <code><a href="../reference/gpileup.html">gpileup()</a></code> sums the cis contacts of POINTS tracks on a grid around each anchor, as in PyMisha, without building a rectangle per anchor and cell. Replicate tracks can be pooled, anchors summed, and chromosomes run in parallel.</li>
 <li>
 <code><a href="../reference/gtrack.2d.import_contacts.html">gtrack.2d.import_contacts()</a></code> reads 4DN <code>.pairs</code> files (plain, gzipped or bgzipped) and gains <code>min.mapq</code>.</li>
 <li>New <code><a href="../reference/gtrack.prefetch.html">gtrack.prefetch()</a></code> reads the files of tracks into the page cache ahead of use, so that scans of tracks on a network file system are faster.</li>

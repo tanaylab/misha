@@ -185,6 +185,8 @@ Functions to manipulate and create tracks
   : Creates a 2D track from tab-delimited file
 - [`gtrack.2d.import_contacts()`](https://tanaylab.github.io/misha/reference/gtrack.2d.import_contacts.md)
   : Creates a track from a file of inter-genomic contacts
+- [`gtrack.2d.gen_insu_track()`](https://tanaylab.github.io/misha/reference/gtrack.2d.gen_insu_track.md)
+  : Creates an insulation track from 2D contact tracks
 - [`gtrack.2d.get_insu_doms()`](https://tanaylab.github.io/misha/reference/gtrack.2d.get_insu_doms.md)
   : Domains of an insulation track
 - [`gtrack.2d.get_insu_borders()`](https://tanaylab.github.io/misha/reference/gtrack.2d.get_insu_borders.md)
