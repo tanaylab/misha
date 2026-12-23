@@ -6,11 +6,13 @@
 * New `gpileup()` sums the cis contacts of POINTS tracks on a grid around each anchor, as in PyMisha, without building a rectangle per anchor and cell. Replicate tracks can be pooled, anchors summed, and chromosomes run in parallel.
 * `gtrack.2d.import_contacts()` reads 4DN `.pairs` files (plain, gzipped or bgzipped) and gains `min.mapq`.
 * New `gtrack.2d.export_cool()` writes 2D contact tracks to `.cool` and `.mcool` files, for cooler, cooltools and HiGlass (needs the hdf5r package).
+* New `gdb.install_redb()` creates the restriction fragment files and tracks of a genome and an enzyme, as umi4cPackage's Perl scripts do.
 * New `gtrack.2d.import_cool()` creates a 2D rectangles track from a `.cool` or `.mcool` contact matrix, counts or balanced values (needs the hdf5r package).
 * New `gtrack.prefetch()` reads the files of tracks into the page cache ahead of use, so that scans of tracks on a network file system are faster.
 * `gextract.matrix()` takes 2D intervals of one size with `iterator = c(w, h)` and `band`, and returns one matrix of cells per interval.
 * `gextract.matrix()` gains `pad`: with `pad = TRUE` an interval may run past the ends of its chromosome, and its bins outside are NaN.
 * `gextract()` gains `keep_order`, which returns the rows in the order of the input intervals.
+* `gvtrack.create()` accepts `exists`, `size`, `first`, `last` and `sample` for 2D tracks.
 
 ### Fixes
 
@@ -26,6 +28,8 @@
 * **Behavior fix:** the `utr5` and `utr3` sets of `gintervals.import_genes()` are the parts of the exons outside the coding region (they were 1 bp); sets created earlier need to be imported again.
 * `gtrack.array.extract(intervals.set.out = )` no longer fails on an empty result.
 * **Behavior fix:** `gsynth.sample()` draws the bases without a k-mer context (the first `k` of an interval, those after an N) from the model's base composition instead of uniformly.
+* **Behavior fix:** the default `gmax.processes`, and the processes and threads of a call, count the CPUs the R session may use (its affinity mask and cgroup limit) instead of all the CPUs of the node.
+* Scripts written for misha before 4.2.0 that pass `ALLGENOME`, `ALLGENOME[[1]]` or `ALLGENOME[[2]]` as the intervals of a function run again, with a deprecation warning; many functions failed with "object 'ALLGENOME' not found".
 * **Behavior fix:** `gwilcox()` returns chromosome coordinates also for a scope that does not start at 0, its intervals end within the scope, and those of different scope intervals are not merged.
 * `gwilcox(intervals.set.out = )` saves the intervals of all the scope intervals of a chromosome, not only of the last one.
 * `gwilcox(intervals.set.out = )` saves a valid set when the last chromosome of the scope has no significant interval; such a set could not be loaded.

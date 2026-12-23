@@ -1,6 +1,7 @@
 #ifndef WIG_H_
 #define WIG_H_
 
+#include <cinttypes>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -154,7 +155,7 @@ inline int Wig::str2chromid(const char *str, int64_t lineno)
 		chromid = m_chromkey->chrom2id(str);
 	} catch (TGLException &e) {
 		if (!m_ignore_unknown_chroms)
-			TGLError<Wig>(BAD_CHROM, "WIG file %s, line %ld: %s\n", m_bfile.file_name().c_str(), lineno, e.msg());
+			TGLError<Wig>(BAD_CHROM, "WIG file %s, line %" PRId64 ": %s\n", m_bfile.file_name().c_str(), lineno, e.msg());
 		m_unknown_chroms.record(str);
 		chromid = -1;
 	}
@@ -169,7 +170,7 @@ inline int64_t Wig::str2span(const char *str, int64_t lineno)
 	char *endptr;
 	int64_t span = strtoll(str, &endptr, 10);
 	if (*endptr || span < 1)
-		TGLError<Wig>(BAD_SPAN, "WIG file %s, line %ld: invalid value of span", m_bfile.file_name().c_str(), lineno);
+		TGLError<Wig>(BAD_SPAN, "WIG file %s, line %" PRId64 ": invalid value of span", m_bfile.file_name().c_str(), lineno);
 	return span;
 }
 
@@ -178,7 +179,7 @@ inline int64_t Wig::str2step(const char *str, int64_t lineno)
 	char *endptr;
 	int64_t step = strtoll(str, &endptr, 10);
 	if (*endptr || step < 1)
-		TGLError<Wig>(BAD_STEP, "WIG file %s, line %ld: invalid value of step", m_bfile.file_name().c_str(), lineno);
+		TGLError<Wig>(BAD_STEP, "WIG file %s, line %" PRId64 ": invalid value of step", m_bfile.file_name().c_str(), lineno);
 	return step;
 }
 
@@ -187,7 +188,7 @@ inline int64_t Wig::str2start(const char *str, int64_t lineno)
 	char *endptr;
 	int64_t start = strtoll(str, &endptr, 10);
 	if (*endptr || start < 1)
-		TGLError<Wig>(BAD_START, "WIG file %s, line %ld: invalid value of start", m_bfile.file_name().c_str(), lineno);
+		TGLError<Wig>(BAD_START, "WIG file %s, line %" PRId64 ": invalid value of start", m_bfile.file_name().c_str(), lineno);
 	return start - 1;
 }
 
@@ -196,7 +197,7 @@ inline int64_t Wig::str2coord(const char *str, int64_t base, int64_t lineno)
 	char *endptr;
 	int64_t coord = strtoll(str, &endptr, 10);
 	if (*endptr || coord < base)
-		TGLError<Wig>(BAD_COORD, "WIG file %s, line %ld: invalid coordinate", m_bfile.file_name().c_str(), lineno);
+		TGLError<Wig>(BAD_COORD, "WIG file %s, line %" PRId64 ": invalid coordinate", m_bfile.file_name().c_str(), lineno);
 	return coord - base;
 }
 
@@ -205,7 +206,7 @@ inline float Wig::str2val(const char *str, int64_t lineno)
 	char *endptr;
 	float val = strtod(str, &endptr);
 	if (*endptr)
-		TGLError<Wig>(BAD_VAL, "WIG file %s, line %ld: invalid value", m_bfile.file_name().c_str(), lineno);
+		TGLError<Wig>(BAD_VAL, "WIG file %s, line %" PRId64 ": invalid value", m_bfile.file_name().c_str(), lineno);
 	return val;
 }
 
