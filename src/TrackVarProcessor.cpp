@@ -300,6 +300,9 @@ void TrackVarProcessor::process_single_track_var_2d(
 	case TrackExpressionVars::Track_var::SAMPLE:
 		var.var[idx] = track.last_sample();
 		break;
+	case TrackExpressionVars::Track_var::QUANTILE:
+		var.var[idx] = track.last_quantile(var.percentile);
+		break;
 	default:
 		verror("Internal error: unsupported function %d", var.val_func);
 	}

@@ -13,6 +13,7 @@
 * `gextract.matrix()` gains `pad`: with `pad = TRUE` an interval may run past the ends of its chromosome, and its bins outside are NaN.
 * `gextract()` gains `keep_order`, which returns the rows in the order of the input intervals.
 * `gvtrack.create()` accepts `exists`, `size`, `first`, `last` and `sample` for 2D tracks.
+* `gvtrack.create()` accepts `quantile` for rectangles and points tracks: each contact in the interval counts once.
 
 ### Fixes
 
