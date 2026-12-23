@@ -6,7 +6,7 @@
 
 .gtrack.var.get <- function(trackname, varname) {
     if (is.na(match(trackname, get("GTRACKS", envir = .misha)))) {
-        stop(sprintf("Track %s does not exist", trackname), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackname), trackname), call. = FALSE)
     }
 
     trackdir <- .track_dir(trackname)
@@ -22,7 +22,7 @@
 
 .gtrack.var.set <- function(trackname, varname, value) {
     if (is.na(match(trackname, get("GTRACKS", envir = .misha)))) {
-        stop(sprintf("Track %s does not exist", trackname), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackname), trackname), call. = FALSE)
     }
 
     # if vars directory does not exist, create it
@@ -111,7 +111,7 @@ gtrack.var.ls <- function(track = NULL, pattern = "", ignore.case = FALSE, perl 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
 
     if (is.na(match(trackstr, get("GTRACKS", envir = .misha)))) {
-        stop(sprintf("Track %s does not exist", trackstr), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
 
     trackdir <- .track_dir(trackstr)
@@ -161,7 +161,7 @@ gtrack.var.rm <- function(track = NULL, var = NULL) {
 
     trackname <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
     if (is.na(match(trackname, get("GTRACKS", envir = .misha)))) {
-        stop(sprintf("Track %s does not exist", trackname), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackname), trackname), call. = FALSE)
     }
 
     trackdir <- .track_dir(trackname)

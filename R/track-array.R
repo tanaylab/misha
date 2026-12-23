@@ -81,7 +81,7 @@
     .gcheckroot()
 
     if (is.na(match(trackstr, get("GTRACKS", envir = .misha)))) {
-        stop(sprintf("Track %s does not exist", trackstr), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
 
     if (.gcall_noninteractive(gtrack.info, trackstr)$type != "array") {
@@ -105,7 +105,7 @@
     .gcheckroot()
 
     if (is.na(match(trackstr, get("GTRACKS", envir = .misha)))) {
-        stop(sprintf("Track %s does not exist", trackstr), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
 
     if (typeof(names) != "character") {
