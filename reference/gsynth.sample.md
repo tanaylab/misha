@@ -180,16 +180,18 @@ whose original reference is N are copied verbatim into the output, so
 gaps and centromeres remain N rather than being fabricated as ACGT.
 Where the sampler still has to fill an N-adjacent k-mer context (the
 first k bp inside an interval, or any k-mer window containing a
-preserved N), it falls back to uniform random base selection until a
-valid context is re-established. Similarly, if a bin has no learned
-statistics (sparse bin with NA CDF), uniform sampling is used for that
-position. Pass `preserve_n = FALSE` to recover the pre-5.6.22 behavior
-of sampling every position regardless of the reference.
+preserved N), it draws bases from the model's marginal base distribution
+(its k-mer counts summed over all bins and contexts; uniform for a model
+without counts) until a valid context is re-established. Similarly, if a
+bin has no learned statistics (sparse bin with NA CDF), uniform sampling
+is used for that position. Pass `preserve_n = FALSE` to recover the
+pre-5.6.22 behavior of sampling every position regardless of the
+reference.
 
 **Positions without a bin:** A position without a bin (in a row without
 iterator intervals, or where a track value is `NaN` or outside the
-breaks) is drawn uniformly from A, C, G and T; with `preserve_n = TRUE`
-an N in the reference is still kept as N.
+breaks) is drawn from the model's marginal base distribution; with
+`preserve_n = TRUE` an N in the reference is still kept as N.
 
 **Sparse bins:** If the model has sparse bins (from `min_obs` during
 training), a warning is issued when sampling regions that fall into
@@ -251,5 +253,5 @@ gsynth.sample(model, synthetic_genome_file,
 #> Extracting track values for sampling...
 #> Warning: 18 sparse bins (with < 1000 observations) will be used during sampling.
 #> These bins will use uniform base distribution. Consider using bin_merge to merge them.
-#> Synthetic genome written to: /tmp/RtmpuuhOgx/synthetic_genome.fa
+#> Synthetic genome written to: /tmp/RtmpBEmJep/synthetic_genome.fa
 ```

@@ -44,9 +44,9 @@ model without retraining.
 
 **Seeding caveat.**
 [`gsynth.sample`](https://tanaylab.github.io/misha/reference/gsynth.sample.md)
-initializes the first `k` bases of each sampling interval by uniform
-random draw, so those seed bases may themselves contain `pattern`. If
-the seed lands on a state k-mer that already contains `pattern` as a
+initializes the first `k` bases of each sampling interval without a
+context, so those seed bases may themselves contain `pattern`. If the
+seed lands on a state k-mer that already contains `pattern` as a
 substring, every possible next base would extend that occurrence and
 thus be forbidden; such "trapped" states fall back to uniform sampling
 (not the forbid'd CDF) until the pattern slides out of the state window.

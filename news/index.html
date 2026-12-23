@@ -96,6 +96,8 @@
 <li>
 <code>gtrack.array.extract(intervals.set.out = )</code> no longer fails on an empty result.</li>
 <li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gsynth.sample.html">gsynth.sample()</a></code> draws the bases without a k-mer context (the first <code>k</code> of an interval, those after an N) from the model’s base composition instead of uniformly.</li>
+<li>
 <strong>Behavior fix:</strong> the default <code>gmax.processes</code>, and the processes and threads of a call, count the CPUs the R session may use (its affinity mask and cgroup limit) instead of all the CPUs of the node.</li>
 <li>
 <strong>Behavior fix:</strong> in a session with a memory limit (a batch job, a container) the default <code>gmax.data.size</code> and <code>gmax.mem.usage</code> and the memory for the results of child processes follow the limit, not the RAM of the node.</li>

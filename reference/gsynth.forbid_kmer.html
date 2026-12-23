@@ -91,7 +91,7 @@ many transitions and how many bins were affected.</p></dd>
 backgrounds from a standard <code><a href="gsynth.train.html">gsynth.train()</a></code> model without retraining.</p>
 
 <p><strong>Seeding caveat.</strong> <code><a href="gsynth.sample.html">gsynth.sample</a></code> initializes the first
-<code>k</code> bases of each sampling interval by uniform random draw, so those
+<code>k</code> bases of each sampling interval without a context, so those
 seed bases may themselves contain <code>pattern</code>. If the seed lands on a
 state k-mer that already contains <code>pattern</code> as a substring, every
 possible next base would extend that occurrence and thus be forbidden; such

@@ -115,6 +115,11 @@
   sets created earlier need to be imported again.
 - `gtrack.array.extract(intervals.set.out = )` no longer fails on an
   empty result.
+- **Behavior fix:**
+  [`gsynth.sample()`](https://tanaylab.github.io/misha/reference/gsynth.sample.md)
+  draws the bases without a k-mer context (the first `k` of an interval,
+  those after an N) from the model’s base composition instead of
+  uniformly.
 - **Behavior fix:** the default `gmax.processes`, and the processes and
   threads of a call, count the CPUs the R session may use (its affinity
   mask and cgroup limit) instead of all the CPUs of the node.
