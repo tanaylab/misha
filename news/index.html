@@ -90,6 +90,8 @@
 <li>
 <strong>Behavior fix:</strong> <code><a href="../reference/gintervals.annotate.html">gintervals.annotate()</a></code> saves its result to <code>intervals.set.out</code> also when no neighbor is found.</li>
 <li>
+<strong>Behavior fix:</strong> a quantile that falls on an infinite value is that infinity instead of <code>NaN</code> (<code><a href="../reference/gquantiles.html">gquantiles()</a></code>, <code><a href="../reference/gintervals.quantiles.html">gintervals.quantiles()</a></code>, <code><a href="../reference/gbins.quantiles.html">gbins.quantiles()</a></code> and <code>quantile</code> virtual tracks).</li>
+<li>
 <strong>Behavior fix:</strong> the <code>utr5</code> and <code>utr3</code> sets of <code><a href="../reference/gintervals.import_genes.html">gintervals.import_genes()</a></code> are the parts of the exons outside the coding region (they were 1 bp); sets created earlier need to be imported again.</li>
 <li>
 <code>gtrack.array.extract(intervals.set.out = )</code> no longer fails on an empty result.</li>

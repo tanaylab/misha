@@ -103,6 +103,12 @@
   [`gintervals.annotate()`](https://tanaylab.github.io/misha/reference/gintervals.annotate.md)
   saves its result to `intervals.set.out` also when no neighbor is
   found.
+- **Behavior fix:** a quantile that falls on an infinite value is that
+  infinity instead of `NaN`
+  ([`gquantiles()`](https://tanaylab.github.io/misha/reference/gquantiles.md),
+  [`gintervals.quantiles()`](https://tanaylab.github.io/misha/reference/gintervals.quantiles.md),
+  [`gbins.quantiles()`](https://tanaylab.github.io/misha/reference/gbins.quantiles.md)
+  and `quantile` virtual tracks).
 - **Behavior fix:** the `utr5` and `utr3` sets of
   [`gintervals.import_genes()`](https://tanaylab.github.io/misha/reference/gintervals.import_genes.md)
   are the parts of the exons outside the coding region (they were 1 bp);
