@@ -155,7 +155,7 @@ private:
 	mutable uint64_t              m_collected_bytes{0};
 	mutable uint64_t              m_held_verified_at{0};
 	mutable uint64_t              m_kid_held{0};             // a kid's private memory when it was forked
-	static const uint64_t         VERIFY_HELD_RECORDS = 65536;
+	static constexpr uint64_t     VERIFY_HELD_RECORDS = 65536;
 
 	void read_memory_budget() const;
 	void verify_held(uint64_t num_records) const;

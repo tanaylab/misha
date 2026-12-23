@@ -137,9 +137,9 @@ SEXP garrayextract(SEXP _track, SEXP _slice, SEXP _colnames, SEXP _file, SEXP _i
 		}
 
 		// A row: the vectors of the intervals, IDs and values, and the data frame. (gmax.data.size counts its values.)
-		iu.set_record_bytes("gtrack.array.extract", sizeof(GInterval) + sizeof(unsigned) + numcols * sizeof(float) +
-							max(sizeof(GInterval) + sizeof(unsigned) + numcols * sizeof(float), IntervalConverter::INTERV1D_ROW_BYTES + sizeof(int) + numcols * sizeof(double)),
-							"rows", sizeof(GInterval) + sizeof(unsigned) + numcols * sizeof(float));
+		const uint64_t collected_bytes = sizeof(GInterval) + sizeof(unsigned) + numcols * sizeof(float);
+		const uint64_t df_bytes = IntervalConverter::INTERV1D_ROW_BYTES + sizeof(int) + numcols * sizeof(double);
+		iu.set_record_bytes("gtrack.array.extract", collected_bytes + max(collected_bytes, df_bytes), "rows", collected_bytes);
 
 		vector<GIntervalsBigSet1D::ChromStat> chromstats;
 		char error_prefix[1000];
