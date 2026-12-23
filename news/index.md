@@ -100,6 +100,17 @@
   updated interval set
   ([`gintervals.update()`](https://tanaylab.github.io/misha/reference/gintervals.update.md))
   leaves the old file as it was. It was lost or cut off.
+- [`gtrack.attr.set()`](https://tanaylab.github.io/misha/reference/gtrack.attr.set.md),
+  [`gtrack.attr.import()`](https://tanaylab.github.io/misha/reference/gtrack.attr.import.md),
+  [`gintervals.attr.set()`](https://tanaylab.github.io/misha/reference/gintervals.attr.set.md),
+  [`gintervals.attr.import()`](https://tanaylab.github.io/misha/reference/gintervals.attr.import.md)
+  and updates of small sets by
+  [`gintervals.update()`](https://tanaylab.github.io/misha/reference/gintervals.update.md)
+  from several processes at once are all kept; most were lost.
+- **Behavior fix:**
+  [`gtrack.attr.import()`](https://tanaylab.github.io/misha/reference/gtrack.attr.import.md)
+  checks the whole table first: one that changes a read-only attribute,
+  or names a track that cannot be written, changes no track.
 
 #### Performance
 

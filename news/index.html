@@ -88,6 +88,10 @@
 <code><a href="../reference/ggenome.implant.html">ggenome.implant()</a></code> and <code><a href="../reference/ggenome.transplant.html">ggenome.transplant()</a></code> refuse a <code>trackdb_path</code> that is the output directory or one above it; with <code>overwrite = TRUE</code> that directory was deleted.</li>
 <li>Errors that name a track which is on disk but not known to the session, such as one another session created, say so and suggest <code><a href="../reference/gdb.reload.html">gdb.reload()</a></code>.</li>
 <li>A failed write of track or interval set attributes, a track variable, the read-only attributes, the column names of an array track or an updated interval set (<code><a href="../reference/gintervals.update.html">gintervals.update()</a></code>) leaves the old file as it was. It was lost or cut off.</li>
+<li>
+<code><a href="../reference/gtrack.attr.set.html">gtrack.attr.set()</a></code>, <code><a href="../reference/gtrack.attr.import.html">gtrack.attr.import()</a></code>, <code><a href="../reference/gintervals.attr.set.html">gintervals.attr.set()</a></code>, <code><a href="../reference/gintervals.attr.import.html">gintervals.attr.import()</a></code> and updates of small sets by <code><a href="../reference/gintervals.update.html">gintervals.update()</a></code> from several processes at once are all kept; most were lost.</li>
+<li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gtrack.attr.import.html">gtrack.attr.import()</a></code> checks the whole table first: one that changes a read-only attribute, or names a track that cannot be written, changes no track.</li>
 </ul></div>
 <div class="section level4">
 <h4 id="performance-development-version">Performance<a class="anchor" aria-label="anchor" href="#performance-development-version"></a></h4>
