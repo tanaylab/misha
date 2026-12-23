@@ -2050,14 +2050,14 @@ SEXP gextract_multitask(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iter
 		clear_pending_diagnostics(_envir);
 		single_shard = true;
 	} catch (TGLException &e) {
-		string msg(e.msg());
 		// Only the parent may re-run the call serially. In a child process this is
 		// reached when the shared-memory result arena overflows (allocate_res()), and
 		// returning from here would hand control back to R inside the fork: the child
 		// would run the caller's R code and then exit through R's own shutdown, whose
 		// R_CleanTempDir() deletes the session tempdir the parent is still using.
-		// rerror() instead publishes the message to the parent, which retries.
-		if (msg.find("Result size exceeded the maximal allowed") != string::npos && !RdbInitializer::is_kid()) {
+		// rerror() instead publishes the message to the parent, which retries. Not for a
+		// result over half the job's memory limit: one process may be killed for it.
+		if (RdbInitializer::reruns_in_one_process(e.msg())) {
 			return C_gextract(_intervals, _exprs, _colnames, _iterator_policy, _band, _file, _intervals_set_out, _intervals_join, _envir);
 		}
 		rerror("%s", e.msg());

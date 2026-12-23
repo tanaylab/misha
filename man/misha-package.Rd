@@ -20,20 +20,23 @@ AUTO \tab Maximal number of records (rows of a result, values, bases) \cr \tab \
 a call holds in memory: gextract, gscreen and the like fail above it, \cr \tab \tab
 and gquantiles samples. A count, not a size in bytes. \cr \tab \tab
 Auto-configured from system RAM and cores to the number \cr \tab \tab
-min(RAM in bytes * 0.7 / (70\% of the cores), 1e10). \cr \tab \tab
+min(RAM in bytes * 0.7 / (70\% of the cores), 1e10); under a memory \cr \tab \tab
+limit of the session's cgroup (a batch job, a container) at most \cr \tab \tab
+limit * 0.7 / (the processes of a call). \cr \tab \tab
 Inf or unset means no limit; NA or a negative value is an error; \cr \tab \tab
 a value below 1 counts as 1. \cr gbig.intervals.size
 \tab 1000000 \tab Threshold for converting interval sets to disk-based \cr \tab \tab
 "big" format. When interval count exceeds this, intervals \cr \tab \tab
 are stored per-chromosome instead of all in memory. \cr \tab \tab
 Note: Independent of gmax.data.size (different purposes). \cr gmax.mem.usage
-\tab AUTO \tab Auto-configured to max(10000000, 80\% of RAM in KB). \cr \tab \tab
+\tab AUTO \tab Auto-configured to max(10000000, 80\% of RAM in KB), or to 80\% \cr \tab \tab
+of the memory limit of the session's cgroup. \cr \tab \tab
 Maximal memory consumption of all child \cr \tab \tab
 processes in KB before the limiting algorithm is invoked. \cr \tab \tab
 0 runs the child processes one at a time; Inf means no limit; \cr \tab \tab
 NA or a negative value is an error. When gmax.data.size sets no \cr \tab \tab
 limit, it also bounds the shared memory for the results of \cr \tab \tab
-child processes (half the RAM at most) and gquantiles' samples. \cr
+child processes (half the RAM or the memory limit at most) and gquantiles' samples. \cr
 gmax.processes \tab AUTO \tab Auto-configured to 70\% of the CPU cores, or to all the \cr \tab \tab
 cores the R session may use (its affinity mask and cgroup limit) \cr \tab \tab
 when they are fewer than the machine's; at most 32. \cr \tab

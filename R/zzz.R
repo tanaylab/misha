@@ -26,16 +26,13 @@
     options(gmax.processes = .default_max_processes())
     options(gmax.processes2core = 2)
 
-    # Auto-configure gmax.data.size based on system memory and cores
+    # Auto-configure gmax.data.size based on system memory (or the memory limit of the job) and cores
     # This ensures the package "just works" for most users without manual tuning
     sys_mem <- get_system_memory()
-    optimal_size <- calculate_optimal_gmax_data_size(sys_mem)
-    options(gmax.data.size = optimal_size)
+    options(gmax.data.size = .default_max_data_size(sys_mem))
 
-    # Auto-configure gmax.mem.usage based on system memory
-    # Use 80% of RAM to avoid memory throttling with many parallel kids
-    optimal_mem_usage_kb <- max(10000000, floor(sys_mem * 0.8 / 1024))
-    options(gmax.mem.usage = optimal_mem_usage_kb)
+    # Auto-configure gmax.mem.usage based on the same memory
+    options(gmax.mem.usage = .default_max_mem_usage(sys_mem))
     options(gbig.intervals.size = 1000000)
     options(gbuf.size = 1000)
     options(gmin.scope4process = 10000)

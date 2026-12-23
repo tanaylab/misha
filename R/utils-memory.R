@@ -98,8 +98,34 @@ calculate_optimal_gmax_data_size <- function(sys_mem) {
 #   further.
 # - Floor at 1 so that a single core does not give 0.
 .default_max_processes <- function(cpus = .process_cpu_count(), node_cpus = parallel::detectCores(logical = TRUE)) {
+    min(32L, .uncapped_processes(cpus, node_cpus))
+}
+
+# .default_max_processes() before its cap of 32
+.uncapped_processes <- function(cpus, node_cpus) {
     n <- if (!is.na(node_cpus) && cpus < node_cpus) cpus else cpus * 0.7
-    max(1L, min(32L, as.integer(n)))
+    max(1L, as.integer(n))
+}
+
+# The memory limit in bytes this process runs under, as a batch job or a container sets it: the lowest of its
+# cgroup and the ancestors of it (v1 memory.limit_in_bytes, v2 memory.max), where that is lower than the RAM;
+# 0 otherwise. proc_dir and sys_root as for .process_cpu_count().
+.process_memory_limit <- function(proc_dir = NULL, sys_root = "") {
+    .Call("gprocess_memory_limit", proc_dir, sys_root)
+}
+
+# The default of gmax.data.size. Under a memory limit (0: none), at most 70% of it over the processes of
+# .default_max_processes() before the cap of 32.
+.default_max_data_size <- function(sys_mem, limit = .process_memory_limit(), cpus = .process_cpu_count(),
+                                   node_cpus = parallel::detectCores(logical = TRUE)) {
+    size <- calculate_optimal_gmax_data_size(sys_mem)
+    if (limit > 0) min(size, limit * 0.7 / .uncapped_processes(cpus, node_cpus)) else size
+}
+
+# The default of gmax.mem.usage, in KB: 80% of the RAM, to avoid memory throttling with many parallel kids, at
+# least 10 GB; under a memory limit 80% of that, which 10 GB may exceed.
+.default_max_mem_usage <- function(sys_mem, limit = .process_memory_limit()) {
+    if (limit > 0) max(1, floor(limit * 0.8 / 1024)) else max(10000000, floor(sys_mem * 0.8 / 1024))
 }
 
 #' Format bytes as human-readable string

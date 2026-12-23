@@ -382,7 +382,8 @@ public:
 	uint64_t get_max_mem_usage() const { return m_config.get_max_mem_usage(); }
 
 	// Size in bytes of the multitasking shared memory that distribute_task() maps when the size
-	// asked for by the data size limit cannot be mapped (see there)
+	// asked for by the data size limit cannot be mapped, or is more than the memory limit of the
+	// process's cgroup allows (see there)
 	uint64_t get_ram_shm_size() const;
 
 	// True when gmax.data.size sets no limit (Inf, 2^53 or more, or unset)
