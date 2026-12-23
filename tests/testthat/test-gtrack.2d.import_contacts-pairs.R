@@ -443,3 +443,55 @@ test_that("created.by of a .pairs import has min.mapq when it is not 0", {
     expect_true(endsWith(gtrack.attr.get("pairs_attr", "created.by"), ", NULL, TRUE)"))
     gtrack.rm("pairs_attr", force = TRUE)
 })
+
+test_that("lines marked as duplicates (pair_type DD) are skipped and counted", {
+    dir <- local_pairs_db()
+    d <- pairs_random(3000)
+    # pairtools marks duplicates of every kind of pair as DD, and codes of other pairs share its letters
+    d$pair_type <- withr::with_seed(60427, sample(c("UU", "DD", "UR", "RU", "dd", "D", "DDx", "XX", ""), nrow(d), TRUE))
+    dup <- d$pair_type == "DD"
+    skipped <- function(n, name) sprintf("%d line(s) in %s are marked as duplicates (pair_type DD) and were skipped.", n, name)
+
+    for (min_mapq in c(0, 30)) {
+        ref <- pairs_md5(pairs_write_intervals(file.path(dir, "ref.tsv"), d[!dup, ], min_mapq))
+        for (how in c("plain", "gzip", "bgzip")) {
+            pairs <- pairs_write(file.path(dir, paste0(how, ".pairs")), pairs_text(d), how)
+            for (part_size in c(1e4, 1e9)) {
+                res <- with_part_size(part_size, pairs_import(pairs, min.mapq = min_mapq))
+                expect_identical(res$md5, ref)
+                expect_true(any(grepl(skipped(sum(dup), pairs), res$messages, fixed = TRUE)))
+            }
+        }
+    }
+
+    # pair_type as the last column, with CRLF line ends, and two files
+    last <- d[, c("readID", "chrom1", "pos1", "chrom2", "pos2", "strand1", "strand2", "pair_type")]
+    columns <- paste(names(last), collapse = " ")
+    pairs <- pairs_write(file.path(dir, "last.pairs"), gsub("\n", "\r\n", pairs_text(last, columns), fixed = TRUE))
+    ref <- pairs_md5(pairs_write_intervals(file.path(dir, "ref.tsv"), rbind(d[!dup, ], d[!dup, ])))
+    res <- pairs_import(c(pairs, pairs))
+    expect_identical(res$md5, ref)
+    expect_true(any(grepl(skipped(2 * sum(dup), paste(pairs, "and 1 other file(s)")), res$messages, fixed = TRUE)))
+
+    # a line that ends before its pair_type is not a duplicate
+    lines <- c("a\tchr1\t10\tchr1\t20\t+\t-\tDD", "b\tchr1\t10\tchr1\t30\t+\t-", "")
+    pairs <- pairs_write(file.path(dir, "short.pairs"), paste0(pairs_header(columns), paste(lines, collapse = "\n")))
+    gtrack.2d.import_contacts("short", "", pairs)
+    expect_equal(gextract("short", gintervals.2d("chr1", 0, 15, "chr1", 0, 100))$start2, 29)
+})
+
+test_that("without a pair_type column every line of a .pairs file is a contact", {
+    dir <- local_pairs_db()
+    d <- pairs_random(500, unknown_frac = 0)
+    d$pair_type <- "DD"
+    ref <- pairs_md5(pairs_write_intervals(file.path(dir, "ref.tsv"), d))
+    for (columns in list(NULL, sub("pair_type", "other", pairtools_columns))) {
+        res <- pairs_import(pairs_write(file.path(dir, "c.pairs"), pairs_text(d, columns)))
+        expect_identical(res$md5, ref)
+        expect_length(res$messages, 0)
+    }
+
+    # nothing but duplicates
+    pairs <- pairs_write(file.path(dir, "dd.pairs"), pairs_text(d))
+    expect_pairs_error(pairs, "No contacts were read.*500 line\\(s\\) marked as duplicates")
+})
