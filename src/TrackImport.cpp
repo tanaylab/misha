@@ -261,6 +261,11 @@ void RecordSorter::sort()
 		return;
 	}
 
+	// As gtrack.create_dense, whose sort of records already in order can still reorder equal intervals
+	if (m_by_end) {
+		std::sort(m_records.begin(), m_records.end(), cmp);
+		return;
+	}
 	if (is_sorted(m_records.begin(), m_records.end(), cmp))
 		return;
 	if (!m_by_chrom) {

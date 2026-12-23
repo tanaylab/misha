@@ -109,13 +109,19 @@ test_that("equal intervals whose order changes their sum are summed as when sort
     withr::local_seed(60427)
     file <- file.path(dir, "x.bed")
     values <- c("1e20", "-1e20", "1", "3", "-0", "0", "0.1")
-    writeLines(sprintf("chr1\t%d\t%d\t.\t%s", rep(1:200 * 100, 40), rep(1:200 * 100 + 50, 40), sample(values, 8000, replace = TRUE)), file)
-    for (func in c("weighted.mean", "weighted.sum", "max", "median", "coverage")) {
-        want <- imported_files(file, 30, func = func)
-        local({
-            local_sort_records(500)
+    start <- rep(1:200 * 100, 40)
+    value <- sample(values, 8000, replace = TRUE)
+    for (rows in list(1:8000, order(start))) { # also when the file is sorted
+        writeLines(sprintf("chr1\t%d\t%d\t.\t%s", start, start + 50, value)[rows], file)
+        for (func in c("weighted.mean", "weighted.sum", "max", "median", "coverage")) {
+            gtrack.create_dense("created", "", data.frame(chrom = "chr1", start = start, end = start + 50)[rows, ], as.numeric(value)[rows], 30, func = func)
+            want <- take_track_files("created")
             expect_identical(imported_files(file, 30, func = func), want, label = func)
-        })
+            local({
+                local_sort_records(500)
+                expect_identical(imported_files(file, 30, func = func), want, label = paste(func, "sorted on disk"))
+            })
+        }
     }
 })
 
