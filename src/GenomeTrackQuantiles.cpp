@@ -236,8 +236,7 @@ SEXP C_gquantiles(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _iterator
 				double w = idx - (double)i1;
 				auto pos1 = lower_bound(targets.begin(), targets.end(), i1) - targets.begin();
 				auto pos2 = lower_bound(targets.begin(), targets.end(), i2) - targets.begin();
-				medians[ip->index] = values_at_targets[pos1] * (1.0 - w) +
-				                     values_at_targets[pos2] * w;
+				medians[ip->index] = quantile_interpolate(values_at_targets[pos1], values_at_targets[pos2], w);
 			}
 		} else {
 			// Sub-sampling case (stream > reservoir): existing path uses tail
@@ -499,9 +498,7 @@ SEXP gquantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 						double w = idx - (double)i1;
 						auto pos1 = lower_bound(targets.begin(), targets.end(), i1) - targets.begin();
 						auto pos2 = lower_bound(targets.begin(), targets.end(), i2) - targets.begin();
-						double v1 = values_at_targets[pos1];
-						double v2 = values_at_targets[pos2];
-						medians[ip->index] = v1 * (1.0 - w) + v2 * w;
+						medians[ip->index] = quantile_interpolate(values_at_targets[pos1], values_at_targets[pos2], w);
 					}
 				} else {
 					// Sub-sampling path: kid streams exceeded their reservoir, so

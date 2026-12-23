@@ -26,6 +26,7 @@
 * `gtrack.array.extract(intervals.set.out = )` no longer fails on an empty result.
 * `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
 * `ggenome.implant()` and `ggenome.transplant()` refuse a `trackdb_path` that is the output directory or one above it; with `overwrite = TRUE` that directory was deleted.
+* **Behavior fix:** a quantile that falls on an infinite value is that infinity instead of `NaN` (`gquantiles()`, `gintervals.quantiles()`, `gbins.quantiles()` and `quantile` virtual tracks).
 
 ### Performance
 
