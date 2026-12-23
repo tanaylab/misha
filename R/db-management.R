@@ -234,6 +234,43 @@
     if (groot %in% dbs) groot else dbs[length(dbs)]
 }
 
+# An error message that names tracks (names: names, or track expressions that may use them), ended with
+# the advice to call gdb.reload() when some of them are tracks on disk that the session does not list:
+# created by another session, or copied in by hand, after gsetroot() or the last gdb.reload(). Looks only
+# (a dir.exists() per database and name) and lists nothing. C++ errors call it too (rdb::with_unlisted_hint).
+.with_unlisted_hint <- function(msg, names) {
+    dirs <- tryCatch(.gdb.unlisted_track_dirs(names), error = function(e) character(0))
+    if (!length(dirs)) {
+        return(msg)
+    }
+    msg <- sub("\\s+$", "", msg)
+    one <- length(dirs) == 1
+    paste0(
+        msg, if (endsWith(msg, ".")) " " else ". ",
+        if (one) dirs else paste(paste(head(dirs, -1), collapse = ", "), "and", tail(dirs, 1)),
+        if (one) " is" else " are", " on disk but not in the track list this session read: call gdb.reload() to list ",
+        if (one) "it." else "them."
+    )
+}
+
+# The directories of the tracks named in x (names or track expressions) that gdb.reload() would list and
+# the session does not
+.gdb.unlisted_track_dirs <- function(x) {
+    # a name does not start within a number ("1e5") or a longer name, nor has it empty parts ("a..b")
+    names <- unlist(regmatches(x, gregexpr("(?<![A-Za-z0-9_.])[A-Za-z_][A-Za-z0-9_.]*", x, perl = TRUE)))
+    names <- setdiff(names[!grepl("..", names, fixed = TRUE) & !endsWith(names, ".")], get("GTRACKS", envir = .misha))
+    roots <- if (is.null(.gdb.gwd_db())) {
+        file.path(c(get("GROOT", envir = .misha), rev(get("GDATASETS", envir = .misha))), "tracks")
+    } else {
+        get("GWD", envir = .misha)
+    }
+    dirs <- lapply(names, function(name) {
+        paths <- file.path(roots, paste0(gsub(".", "/", name, fixed = TRUE), ".track"))
+        head(paths[dir.exists(paths)], 1)
+    })
+    as.character(unlist(dirs))
+}
+
 .gdb.ensure_dataset_maps <- function() {
     .gcheckroot()
 

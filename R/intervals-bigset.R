@@ -12,7 +12,7 @@
                 return(TRUE)
             }
         } else if (err_if_non_exist) {
-            stop(sprintf("Intervals set %s does not exist", intervals.set), call. = FALSE)
+            stop(.with_unlisted_hint(sprintf("Intervals set %s does not exist", intervals.set), intervals.set), call. = FALSE)
         }
     }
     FALSE

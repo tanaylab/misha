@@ -20,6 +20,7 @@
 * `gtrack.array.extract(intervals.set.out = )` no longer fails on an empty result.
 * `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
 * `ggenome.implant()` and `ggenome.transplant()` refuse a `trackdb_path` that is the output directory or one above it; with `overwrite = TRUE` that directory was deleted.
+* Errors that name a track which is on disk but not known to the session, such as one another session created, say so and suggest `gdb.reload()`.
 
 ### Performance
 
