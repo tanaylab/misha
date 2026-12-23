@@ -35,7 +35,7 @@
 #' @param threads Integer or NULL. Number of parallel processes used when converting
 #' tracks and interval sets (each worker handles one track/interval set via
 #' \code{parallel::mclapply}). If \code{NULL} (default), uses
-#' \code{min(parallel::detectCores(), 8)}. Set to \code{1} for serial execution.
+#' the number of CPUs this process may use, at most 8. Set to \code{1} for serial execution.
 #' Falls back to serial on non-Unix platforms (mclapply requires fork).
 #'
 #' @return Invisible NULL
@@ -117,7 +117,7 @@
 #' @seealso \code{\link{gdb.create}}, \code{\link{gdb.init}}, \code{\link{gtrack.convert_to_indexed}}, \code{\link{gintervals.convert_to_indexed}}, \code{\link{gintervals.2d.convert_to_indexed}}
 #' @export
 gdb.convert_to_indexed <- function(groot = NULL, remove_old_files = FALSE, force = FALSE, validate = TRUE, convert_tracks = FALSE, convert_intervals = FALSE, verbose = FALSE, chunk_size = 104857600, threads = NULL) {
-    # Resolve thread count: NULL -> min(detectCores, 8). Non-Unix -> 1 (mclapply forks).
+    # Resolve thread count: NULL -> min(CPUs, 8). Non-Unix -> 1 (mclapply forks).
     threads <- .gdb.convert_to_indexed.resolve_threads(threads)
 
     # Validate database and get setup information
@@ -258,7 +258,7 @@ gdb.convert_to_indexed <- function(groot = NULL, remove_old_files = FALSE, force
     invisible(NULL)
 }
 
-# Resolve thread count for bulk conversion. NULL -> capped detectCores.
+# Resolve thread count for bulk conversion. NULL -> the CPUs this process may use, at most 8.
 # Non-Unix forces serial since parallel::mclapply uses fork.
 .gdb.convert_to_indexed.resolve_threads <- function(threads) {
     if (.Platform$OS.type != "unix") {
@@ -268,9 +268,7 @@ gdb.convert_to_indexed <- function(groot = NULL, remove_old_files = FALSE, force
         return(1L)
     }
     if (is.null(threads)) {
-        n <- tryCatch(parallel::detectCores(), error = function(e) 1L)
-        if (is.na(n) || n < 1L) n <- 1L
-        return(as.integer(min(n, 8L)))
+        return(min(.process_cpu_count(), 8L))
     }
     if (!is.numeric(threads) || length(threads) != 1L || is.na(threads) || threads < 1L) {
         stop("threads must be NULL or a positive integer", call. = FALSE)

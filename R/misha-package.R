@@ -27,7 +27,8 @@
 #' NA or a negative value is an error. When gmax.data.size sets no \cr \tab \tab
 #' limit, it also bounds the shared memory for the results of \cr \tab \tab
 #' child processes (half the RAM at most) and gquantiles' samples. \cr
-#' gmax.processes \tab AUTO \tab Auto-configured to min(32, 70\% of CPU cores). \cr \tab
+#' gmax.processes \tab AUTO \tab Auto-configured to min(32, 70\% of the CPU cores that \cr \tab \tab
+#' the R session may use: its affinity mask and cgroup limit). \cr \tab
 #' \tab Maximal number of processes for multitasking. Each is a fork of \cr
 #' \tab \tab the R session; from a session holding 20 GB in 4 KB pages \cr
 #' \tab \tab a fork took 0.7 s (see the user manual). \cr gmax.processes2core
@@ -62,7 +63,7 @@
 #' @importFrom utils read.csv head read.table write.table file_test
 #' @importFrom stats qnorm setNames
 #' @importFrom tools pskill SIGKILL
-#' @useDynLib misha garrays_import gbins_quantiles gbins_summary gbintransform gchain2interv gcheck_iterator gcheck_vtrack C_gcis_decay C_gcompute_strands_autocorr gcreate_pwm_energy_multitask gcreate_pwm_energy gcreate_test_computer2d_track C_gextract gextract_multitask gfind_neighbors gfind_neighbors gfind_tracks_n_intervals gget_tracks_attrs gintervals_chrom_sizes gintervals_import_genes gintervals_quantiles gintervals_quantiles_multitask gintervals_stats gintervals_stats gintervals_summary gintervcanonic gintervdiff ginterv_intersectband gintervintersect gintervs_liftover gintervsort gintervunion giterator_intervals gmapply gmapply gmapply_multitask C_gpartition C_gquantiles gquantiles_multitask grbind C_gsample C_gscreen gscreen_multitask C_gsegment gseqimport gseqread C_gseq_potts C_gvariants_reach C_gextract_variants C_potts_score_codes_cmp gset_tracks_attrs gsmooth gtrack_2d_import gtrack_bintransform gtrackconvert gtrack_create_meta gtrackcreate_multitask gtrack_create_sparse gtrack_create_track2d gtrackcreate gtrackcor gtrackcor_multitask gtrackdist gtrackdist_multitask gtrack_import_contacts gtrackimport_mappedseq gtrackimportwig gtrackinfo gtrack_intervals_load gtrack_liftover gtrack_modify gtracksummary gtracksummary_multitask C_gwilcox
+#' @useDynLib misha garrays_import gbins_quantiles gbins_summary gbintransform gchain2interv gcheck_iterator gcheck_vtrack C_gcis_decay C_gcompute_strands_autocorr gcreate_pwm_energy_multitask gcreate_pwm_energy gcreate_test_computer2d_track C_gextract gextract_multitask gfind_neighbors gfind_neighbors gfind_tracks_n_intervals gget_tracks_attrs gintervals_chrom_sizes gintervals_import_genes gintervals_quantiles gintervals_quantiles_multitask gintervals_stats gintervals_stats gintervals_summary gintervcanonic gintervdiff ginterv_intersectband gintervintersect gintervs_liftover gintervsort gintervunion giterator_intervals gmapply gmapply gmapply_multitask C_gpartition C_gquantiles gquantiles_multitask grbind C_gsample C_gscreen gscreen_multitask C_gsegment gseqimport gseqread C_gseq_potts C_gvariants_reach C_gextract_variants C_potts_score_codes_cmp gset_tracks_attrs gsmooth gtrack_2d_import gtrack_bintransform gtrackconvert gtrack_create_meta gtrackcreate_multitask gtrack_create_sparse gtrack_create_track2d gtrackcreate gtrackcor gtrackcor_multitask gtrackdist gtrackdist_multitask gtrack_import_contacts gtrackimport_mappedseq gprocess_cpu_count gtrackimportwig gtrackinfo gtrack_intervals_load gtrack_liftover gtrack_modify gtracksummary gtracksummary_multitask C_gwilcox
 #' @aliases misha-package misha
 #' @keywords package
 "_PACKAGE"

@@ -20,6 +20,7 @@
 #include <sys/types.h>
 #include <utility>
 
+#include "CpuCount.h"
 #include "rdbinterval.h"
 #include "ConfigurationDefaults.h"
 #include "rdbutils.h"
@@ -554,7 +555,7 @@ int IntervUtils::prepare4multitasking(GIntervalsFetcher1D *scope1d, GIntervalsFe
 	if ((scope1d && scope1d->size() && scope2d && scope2d->size()) || (!scope1d && !scope2d)) 
 		verror("Cannot determine iterator policy");
 
-	int num_cores = max(1, (int)sysconf(_SC_NPROCESSORS_ONLN));
+	int num_cores = process_cpu_count();
 	int max_num_pids = min(get_max_processes2core() * num_cores, get_max_processes());
 	int num_chroms = scope1d && scope1d->size() ? scope1d->num_chroms() : scope2d->num_chrom_pairs();
 
@@ -818,7 +819,7 @@ int IntervUtils::prepare4multitasking_whole_intervals(GIntervals::const_iterator
 	if (!total_work)
 		return 0;
 
-	int num_cores = max(1, (int)sysconf(_SC_NPROCESSORS_ONLN));
+	int num_cores = process_cpu_count();
 	uint64_t max_num_pids = max<uint64_t>(1, min(get_max_processes2core() * (uint64_t)num_cores, get_max_processes()));
 
 	// The chromosome-based splitters are implicitly bounded by the number of chromosomes; this one
