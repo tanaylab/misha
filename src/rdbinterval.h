@@ -272,6 +272,9 @@ public:
 
 	GIntervalsFetcher1D *get_kid_intervals1d();
 
+	// The share of the 1D scope that each of the kids has: 1 / num_kids for a 2D scope
+	vector<double> get_kids_scope_share() const;
+
 	GIntervalsFetcher2D *get_kid_intervals2d();
 
 	// Set when the whole-genome scope of a genome above gmulticontig.2d.threshold contigs was taken,
@@ -382,7 +385,8 @@ public:
 	uint64_t get_max_mem_usage() const { return m_config.get_max_mem_usage(); }
 
 	// Size in bytes of the multitasking shared memory that distribute_task() maps when the size
-	// asked for by the data size limit cannot be mapped (see there)
+	// asked for by the data size limit cannot be mapped, or is more than the memory limit of the
+	// process's cgroup allows (see there)
 	uint64_t get_ram_shm_size() const;
 
 	// True when gmax.data.size sets no limit (Inf, 2^53 or more, or unset)
@@ -391,8 +395,11 @@ public:
 	// The size, in records of record_size bytes, of a fixed-size buffer a kid hands over through
 	// the shared memory (a quantile or correlation sample), when num_bufs such buffers go into
 	// it: gmax.data.size / num_kids, as it always was, for any finite limit. With no limit that
-	// fits no arena that can be mapped, so the buffers split the RAM-sized one instead.
-	uint64_t get_kid_buf_size(unsigned num_kids, uint64_t num_bufs, uint64_t record_size) const;
+	// fits no arena that can be mapped, so the buffers split the RAM-sized one instead. Under a
+	// memory limit of the process's cgroup, which kills a process that exceeds it, the kids'
+	// buffers, their copy in the arena and its fixed-size part (fixed_size bytes per kid) fit
+	// into get_ram_shm_size() together.
+	uint64_t get_kid_buf_size(unsigned num_kids, uint64_t num_bufs, uint64_t record_size, uint64_t fixed_size = 0) const;
 
 	// Returns the threshold for creating a big intervals set
 	uint64_t get_big_intervals_size() const { return m_config.get_big_intervals_size(); }
@@ -430,6 +437,29 @@ public:
 	void verify_max_data_size(uint64_t data_size, const char *data_name = "Result", bool check_all_kids = true,
 							  const char *suggestion = NULL, const char *unit = "records") {
 		m_config.verify_max_data_size(data_size, data_name, check_all_kids, suggestion, unit);
+	}
+
+	// The memory limit of the job: see ConfigurationManager
+	uint64_t memory_budget() const { return m_config.memory_budget(); }
+	void set_record_bytes(const char *func, uint64_t record_bytes, const char *unit = "rows", uint64_t collected_bytes = 0) const {
+		m_config.set_record_bytes(func, record_bytes, unit, collected_bytes);
+	}
+	void set_record_func(const char *func) const { m_config.set_record_func(func); }
+	void verify_collected(uint64_t num_records) const { m_config.verify_collected(num_records); }
+	void verify_memory(uint64_t num_records) const { m_config.verify_memory(num_records); }
+	void verify_memory_now(const char *func, uint64_t num_records, uint64_t record_bytes, const char *unit = "rows") const {
+		m_config.verify_memory_now(func, num_records, record_bytes, unit);
+	}
+	void verify_kids_memory() const { m_config.verify_kids_memory(); }
+	uint64_t max_memory_records() const { return m_config.max_memory_records(); }
+	// The most scope intervals of a chromosome pair that a 2D iterator holds in a quad tree, in each of the processes:
+	// 160 bytes each while the vectors of the tree grow
+	uint64_t max_scope_tree_size() const {
+		return memory_budget() ? max_sample_size(160, get_multitasking() ? get_max_processes() : 1) : get_max_data_size();
+	}
+	uint64_t max_window_sample() const { return m_config.max_window_sample(); }
+	uint64_t max_sample_size(uint64_t value_bytes, uint64_t num_processes = 1, uint64_t other_bytes = 0) const {
+		return m_config.max_sample_size(value_bytes, num_processes, other_bytes);
 	}
 
 	// returns true if the intervals set should be saved in a big set

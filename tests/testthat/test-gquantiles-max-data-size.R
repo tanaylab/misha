@@ -105,3 +105,57 @@ test_that("multitasked gintervals.quantiles is exact while the values of each in
     withr::local_options(gmax.data.size = n - 1)
     quantile_kids(expect_warning(gintervals.quantiles("dense", p, iv), "exceeds the limit"))
 })
+
+test_that("under a memory limit of the job the memory decides, and gmax.data.size where the values fit in it", {
+    max_data_db()
+    p <- c(0.1, 0.5, 0.9)
+    withr::local_options(gquantile.edge.data.size = 0, gmultitasking = FALSE)
+    x <- gextract("dense", gintervals.all())
+    n <- sum(!is.na(x$dense))
+    exact <- gquantiles("dense", p)
+    exact_bp <- gquantiles("dense", p, iterator = 1)
+    iv <- gintervals(c("chr1", "chr2"), 0, c(1.5e6, 1e5))
+    exact_iv <- gintervals.quantiles("dense", p, iv, iterator = 1)
+    # A call may add 16 MiB, the least that is left for one: 1,048,576 values in several processes, 2,097,152 in one
+    withr::local_envvar(MISHA_TEST_MEMORY_LIMIT = format(64 * 2^20))
+    withr::local_options(gmax.mem.usage = .default_max_mem_usage(NA, 64 * 2^20), gmax.data.size = 1e7)
+    memory <- "approximate.*memory limit of the job"
+
+    # all the values fit: exact up to gmax.data.size of them, though chr1 has more than a process's share
+    withr::local_options(gmax.data.size = n)
+    quantile_kids(expect_no_warning(res <- gquantiles("dense", p)))
+    expect_equal(res, exact, tolerance = 1e-12)
+    quantile_kids(expect_no_warning(res <- gquantiles("dense", p, iterator = 10)))
+    expect_equal(res, exact, tolerance = 1e-12)
+    withr::local_options(gmax.data.size = 0.9 * n)
+    quantile_kids(expect_warning(gquantiles("dense", 0.5), "gmax.data.size limit"))
+
+    # 3,000,000 values do not fit, whatever gmax.data.size allows a process
+    withr::local_options(gmax.data.size = 1e7)
+    quantile_kids(expect_warning(res <- gquantiles("dense", p, iterator = 1), memory))
+    expect_equal(res, exact_bp, tolerance = 0.03)
+    # those of chr1, 1,600,000, fit in one process
+    withr::with_options(list(gmultitasking = TRUE, gmin.scope4process = 1, gmax.processes = 4), {
+        halves <- gintervals("chr1", c(0, 8e5), c(799999, 1.6e6))
+        expect_no_warning(res <- gquantiles("dense", p, rbind(halves, gintervals("chr2", 0, 10)), iterator = 1))
+    })
+    withr::with_options(list(gmultitasking = FALSE), expect_equal(res, gquantiles("dense", p, rbind(halves, gintervals("chr2", 0, 10)), iterator = 1), tolerance = 1e-12))
+    # an interval of 1,500,000 values as well, beside another
+    withr::with_options(list(gmultitasking = TRUE, gmin.scope4process = 1, gmax.processes = 4), {
+        expect_no_warning(res <- gintervals.quantiles("dense", p, iv, iterator = 1))
+    })
+    expect_equal(res, exact_iv, tolerance = 1e-12)
+    # and with a gmax.data.size it does not fit in, a sample
+    withr::local_options(gmax.data.size = 1e6)
+    quantile_kids(expect_warning(gintervals.quantiles("dense", p, iv, iterator = 1), "exceeds the limit \\(1000000\\)"))
+})
+
+test_that("gmax.mem.usage = Inf leaves the shared memory within the job's limit", {
+    max_data_db()
+    withr::local_options(gquantile.edge.data.size = 0, gmax.data.size = 1e7)
+    withr::local_envvar(MISHA_TEST_MEMORY_LIMIT = format(64 * 2^20))
+    withr::local_options(gmax.mem.usage = Inf)
+    # half of the limit holds 4,194,304 values, half of them in the processes
+    quantile_kids(expect_warning(gquantiles("dense", 0.5, iterator = 1), "memory limit of the job"))
+    quantile_kids(expect_no_warning(gquantiles("dense", 0.5, iterator = 2)))
+})

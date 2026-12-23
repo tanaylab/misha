@@ -136,7 +136,8 @@ gtrack.create <- function(track = NULL, description = NULL, expr = NULL, iterato
 #' @param pssmset name of PSSM set: 'pssmset.key' and 'pssmset.data' must be
 #' presented in 'GROOT/pssms' directory
 #' @param pssmid PSSM id
-#' @param prior prior
+#' @param prior prior added to the probabilities of each position. The rows of
+#' the PSSM are first divided by their sums, as in the \code{pwm} virtual track
 #' @param iterator track expression iterator for the newly created track
 #' @return None.
 #' @seealso \code{\link{gtrack.create}}, \code{\link{gtrack.2d.create}},
@@ -263,12 +264,11 @@ gtrack.create_pwm_energy <- function(track = NULL, description = NULL, pssmset =
 #'
 #' @export gtrack.create_sparse
 gtrack.create_sparse <- function(track = NULL, description = NULL, intervals = NULL, values = NULL) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(substitute(track)) || is.null(description) || is.null(intervals)) {
         stop("Usage: gtrack.create_sparse(track, description, intervals, values)", call. = FALSE)
     }
     .gcheckroot()
-
-    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
 
     if (is.null(values)) {
         if (!is.data.frame(intervals) || !("value" %in% colnames(intervals))) {
@@ -371,6 +371,7 @@ gtrack.create_sparse <- function(track = NULL, description = NULL, intervals = N
 #' @export gtrack.create_dense
 gtrack.create_dense <- function(track = NULL, description = NULL, intervals = NULL, values = NULL,
                                 binsize = NULL, defval = NaN, func = "weighted.mean") {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(substitute(track)) || is.null(description) || is.null(intervals) || is.null(values) || is.null(binsize)) {
         stop("Usage: gtrack.create_dense(track, description, intervals, values, binsize, defval = NaN, func = \"weighted.mean\")", call. = FALSE)
     }
@@ -385,8 +386,6 @@ gtrack.create_dense <- function(track = NULL, description = NULL, intervals = NU
     func_canonical <- if (func == "median") "weighted.median" else func
 
     .gcheckroot()
-
-    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
 

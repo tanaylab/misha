@@ -21,6 +21,7 @@
 #include "GIntervalsBigSet2D.h"
 #include "IntervalsIndex1D.h"
 #include "IntervalsIndex2D.h"
+#include "DataFrameUtils.h"
 #include "rdbinterval.h"
 #include "rdbutils.h"
 #include "StatQuadTree.h"
@@ -65,6 +66,7 @@ SEXP grbind(SEXP _objs, SEXP _envir)
 		RdbInitializer rdb_init;
 
 		IntervUtils iu(_envir);
+		iu.set_record_func("gintervals.rbind");
 
 		if (!Rf_isVector(_objs))
 			verror("Argument for grbind is not a list");
@@ -89,6 +91,9 @@ SEXP grbind(SEXP _objs, SEXP _envir)
 			if (numcols) 
 				numrows += Rf_length(VECTOR_ELT(obj, 0));
 		}
+
+		if (Rf_length(_objs))
+			iu.verify_memory_now("gintervals.rbind", numrows, DataFrameUtils::row_bytes(VECTOR_ELT(_objs, 0)) + sizeof(int), "rows");
 
 		// In complience with R additional attributes are copied from the first object in rbind
 		answer = iu.create_data_frame(numrows, numcols, Rf_length(_objs) ? VECTOR_ELT(_objs, 0) : R_NilValue);
@@ -176,6 +181,7 @@ SEXP gintervunion(SEXP _intervs1, SEXP _intervs2, SEXP _envir)
 		RdbInitializer rdb_init;
 
 		IntervUtils iu(_envir);
+		iu.set_record_func("gintervals.union");
 		GIntervals res_intervs;
 		GIntervals intervs[2];
 		iu.convert_rintervs(_intervs1, &intervs[0], NULL);
@@ -184,6 +190,8 @@ SEXP gintervunion(SEXP _intervs1, SEXP _intervs2, SEXP _envir)
 		intervs[1].sort();
 		intervs[0].unify_overlaps();
 		intervs[1].unify_overlaps();
+		// (the intervals of both are merged before those that overlap are)
+		iu.verify_memory_now("gintervals.union", intervs[0].size() + intervs[1].size(), sizeof(GInterval), "intervals");
 		GIntervals::unify(intervs[0], intervs[1], res_intervs);
 		return iu.convert_intervs(&res_intervs);
 	} catch (TGLException &e) {
@@ -201,6 +209,7 @@ SEXP gintervintersect(SEXP _intervs1, SEXP _intervs2, SEXP _envir)
 		RdbInitializer rdb_init;
 
 		IntervUtils iu(_envir);
+		iu.set_record_func("gintervals.intersect");
 		GIntervals intervs[2];
 		GIntervals2D intervs2d[2];
 		iu.convert_rintervs(_intervs1, &intervs[0], &intervs2d[0]);
@@ -223,7 +232,9 @@ SEXP gintervintersect(SEXP _intervs1, SEXP _intervs2, SEXP _envir)
 
 		if (!intervs[0].empty()) {
 			GIntervals res_intervs;
-			GIntervals::intersect(intervs[0], intervs[1], res_intervs);
+			// the vector of the intervals while it grows
+			iu.set_record_bytes("gintervals.intersect", 2 * sizeof(GInterval), "intervals", sizeof(GInterval));
+			GIntervals::intersect(intervs[0], intervs[1], res_intervs, [&iu](uint64_t size) { iu.verify_collected(size); });
 
 			if (res_intervs.empty())
 				return R_NilValue;
@@ -233,6 +244,7 @@ SEXP gintervintersect(SEXP _intervs1, SEXP _intervs2, SEXP _envir)
 
 		// 2D
 		GIntervals2D res_intervs;
+		iu.set_record_bytes("gintervals.2d.intersect", 2 * sizeof(GInterval2D), "intervals", sizeof(GInterval2D));
 
 		// build the minimal quad tree
 		if (intervs2d[0].size() > intervs2d[1].size())
@@ -256,8 +268,10 @@ SEXP gintervintersect(SEXP _intervs1, SEXP _intervs2, SEXP _envir)
 
 			for (; interv2 != intervs2d[1].end() && interv2->is_same_chrom(*(interv1 - 1)); ++interv2) {
 				qtree.intersect(*interv2, intersection, intersected_objs_indices);
-				for (Rectangles::const_iterator iintersection = intersection.begin(); iintersection != intersection.end(); ++iintersection)
+				for (Rectangles::const_iterator iintersection = intersection.begin(); iintersection != intersection.end(); ++iintersection) {
 					res_intervs.push_back(GInterval2D(interv2->chromid1(), interv2->chromid2(), *iintersection));
+					iu.verify_collected(res_intervs.size());
+				}
 			}
 		}
 
@@ -280,6 +294,7 @@ SEXP gintervdiff(SEXP _intervs1, SEXP _intervs2, SEXP _envir)
 		RdbInitializer rdb_init;
 
 		IntervUtils iu(_envir);
+		iu.set_record_func("gintervals.diff");
 		GIntervals res_intervs;
 		GIntervals intervs[2];
 		iu.convert_rintervs(_intervs1, &intervs[0], NULL);
@@ -288,7 +303,8 @@ SEXP gintervdiff(SEXP _intervs1, SEXP _intervs2, SEXP _envir)
 		intervs[1].sort();
 		intervs[0].unify_overlaps();
 		intervs[1].unify_overlaps();
-		GIntervals::diff(intervs[0], intervs[1], res_intervs);
+		iu.set_record_bytes("gintervals.diff", 2 * sizeof(GInterval), "intervals", sizeof(GInterval));
+		GIntervals::diff(intervs[0], intervs[1], res_intervs, [&iu](uint64_t size) { iu.verify_collected(size); });
 		return iu.convert_intervs(&res_intervs);
 	} catch (TGLException &e) {
 		rerror("%s", e.msg());
@@ -308,6 +324,7 @@ SEXP gintervcanonic(SEXP _intervs, SEXP _unify_touching_intervals, SEXP _envir)
 
         bool unify_touching_intervals = LOGICAL(_unify_touching_intervals)[0] == 1;
         IntervUtils iu(_envir);
+        iu.set_record_func("gintervals.canonic");
         GIntervals intervs;
         GIntervals2D intervs2d;
         iu.convert_rintervs(_intervs, &intervs, &intervs2d);
@@ -335,6 +352,9 @@ SEXP gintervcanonic(SEXP _intervs, SEXP _unify_touching_intervals, SEXP _envir)
         if (intervs.empty())
             return R_NilValue;
 
+        // an interval with the vector of the ones it is made of, 32 bytes on the heap, the mapping and the data
+        // frame. Measured: 118 bytes.
+        iu.verify_memory_now("gintervals.canonic", intervs.size(), sizeof(ImportedInterval) + 32 + sizeof(double) + IntervalConverter::INTERV1D_ROW_BYTES, "intervals");
         ImportedIntervals imported_intervs;
         vector<int64_t> origin_ids(1);
         imported_intervs.reserve(intervs.size());
@@ -395,6 +415,7 @@ SEXP ginterv_intersectband(SEXP _intervs, SEXP _band, SEXP _intervals_set_out, S
 		string intervset_out = Rf_isNull(_intervals_set_out) ? "" : CHAR(STRING_ELT(_intervals_set_out, 0));
 
 		IntervUtils iu(_envir);
+		iu.set_record_func("gintervals.2d.band_intersect");
 		GIntervalsFetcher2D *intervs = NULL;
 		iu.convert_rintervs(_intervs, NULL, &intervs);
 		unique_ptr<GIntervalsFetcher2D> intervs_guard(intervs);
@@ -406,6 +427,7 @@ SEXP ginterv_intersectband(SEXP _intervs, SEXP _band, SEXP _intervals_set_out, S
 		if (!band.is_non_empty_area())
 			return _intervs;
 
+		iu.set_record_bytes("gintervals.2d.band_intersect", 2 * sizeof(GInterval2D), "intervals", sizeof(GInterval2D));
 		GIntervals2D res_intervs;
 		int chromid1 = 0;
 		int chromid2 = 0;
@@ -744,6 +766,7 @@ SEXP gintervals_normalize(SEXP _intervals, SEXP _size, SEXP _envir)
 		}
 		
 		IntervUtils iu(_envir);
+		iu.set_record_func("gintervals.normalize");
 		GIntervals intervals;
 		GIntervals2D intervals2d;
 		iu.convert_rintervs(_intervals, &intervals, &intervals2d);
@@ -760,6 +783,7 @@ SEXP gintervals_normalize(SEXP _intervals, SEXP _size, SEXP _envir)
 				   size_len, (int)intervals.size());
 		}
 
+		iu.verify_memory_now("gintervals.normalize", intervals.size(), 2 * sizeof(GInterval), "intervals");
 		GIntervals result_intervals;
 		result_intervals.reserve(intervals.size());
 
@@ -813,6 +837,7 @@ SEXP gtrack_intervals_load(SEXP _track, SEXP _chrom, SEXP _chrom1, SEXP _chrom2,
 
 		const char *track_str = CHAR(STRING_ELT(_track, 0));
 		IntervUtils iu(_envir);
+		iu.set_record_func("gintervals.load");
 		const string trackpath = track2path(_envir, track_str);
 		auto chrom_arg = [](SEXP _chrom) -> const char * {
 			return Rf_isString(_chrom) ? CHAR(STRING_ELT(_chrom, 0)) : CHAR(STRING_ELT(Rf_getAttrib(_chrom, R_LevelsSymbol), INTEGER(_chrom)[0] - 1));

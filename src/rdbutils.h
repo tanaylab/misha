@@ -140,9 +140,9 @@ bool is_time_elapsed(int64_t delay_msec, const struct timespec &start_time);
 // on the current contents of TGLException::s_error_handler - a mutable global with a
 // public setter. Static analysers read it too: rchk otherwise walks the impossible
 // fall-through past "runprotect(n); verror(...)" and reports the imbalance it invents.
-[[noreturn]] void rerror(const char *fmt, ...);
+[[noreturn, gnu::format(printf, 1, 2)]] void rerror(const char *fmt, ...);
 
-[[noreturn]] void verror(const char *fmt, ...);
+[[noreturn, gnu::format(printf, 1, 2)]] void verror(const char *fmt, ...);
 
 // Returns true the first time it is called with a given key within one top-level
 // .Call, and always false inside a multitasking child process. Use it to run a
@@ -507,7 +507,7 @@ static inline int fclose_synced(FILE *fp) {
 }
 
 
-// res_size_from_ram: max_res_size is the RAM-sized fallback of distribute_task(), not what
+// res_size_from_ram: max_res_size is the size distribute_task() takes from the RAM or the memory limit, not what
 // gmax.data.size asks for; the "Result size exceeded" error then says so.
 void prepare4multitasking(uint64_t res_const_size, uint64_t res_var_size, uint64_t max_res_size, uint64_t max_mem_usage, unsigned num_planned_kids, bool res_size_from_ram = false);
 
@@ -534,6 +534,24 @@ void *get_kid_res(int kid_index);
 
 // returns result size of the child process in the number of data
 uint64_t get_kid_res_size(int kid_index);
+
+// The records that all the kids together reported with update_res_data_size()
+uint64_t get_kids_num_records();
+
+// In a kid: the bytes it holds beside its records (ConfigurationManager::set_record_bytes()), and
+// those of all the kids together
+void update_kid_held(uint64_t bytes);
+uint64_t get_kids_held();
+
+// The kids that prepare4multitasking() planned
+unsigned get_num_planned_kids();
+
+// The IntervUtils whose set_record_bytes() the kids' records are checked by
+void set_kids_iu(const IntervUtils *iu);
+
+// Frees the pages of the shared memory that lie whole within [from, to), once the parent has copied
+// what they hold. A failure only keeps them until the call ends.
+void free_kid_res(const void *from, const void *to);
 
 // returns the capacity of the child process's result if it was allocated by allocate_res_columns(), else 0
 uint64_t get_kid_res_capacity(int kid_index);
@@ -654,6 +672,12 @@ public:
 	~RdbInitializer();
 
 	static bool   is_kid() { return s_is_kid; }
+	// Whether the parent runs a multitasked call again in one process after this error: the result did
+	// not fit into the shared memory, and that is not because of the memory limit of the job
+	static bool reruns_in_one_process(const char *msg);
+	// The error for results of the kids that do not fit into the shared memory sized from the RAM or
+	// the memory limit
+	[[noreturn]] static void res_over_ram_error();
 
 	// Counts the R evaluations that eval_in_R() is running, one inside the other (see handle_error)
 	struct EvalDepth {
@@ -683,7 +707,7 @@ public:
 
 	// allows to safely write to stdout even from a child process
 	// (before doing so please make sure launch_process() does not close stdout)
-	static void vdebug_print(const char *fmt, ...);
+	[[gnu::format(printf, 1, 2)]] static void vdebug_print(const char *fmt, ...);
 
 private:
 	struct LiveStat {
@@ -706,6 +730,7 @@ private:
 		uint64_t        kid_res_offset[MAX_KIDS];        // offset for kid's result
 		uint64_t        kid_res_num_records[MAX_KIDS];   // size of kid's result in number of data
 		uint64_t        kid_res_capacity[MAX_KIDS];      // see allocate_res_columns(), else 0
+		uint64_t        kid_held[MAX_KIDS];              // see update_kid_held()
 		char          res;
 	};
 
@@ -744,6 +769,7 @@ private:
 
 	static int                  s_kid_index;
 	static unsigned             s_num_planned_kids;
+	static const rdb::IntervUtils *s_kids_iu;      // of the distribute_task() that forked the kids
 	static vector<LiveStat>     s_running_pids;
 	static Shm                 *s_shm;
 
@@ -780,6 +806,9 @@ private:
 	static void   *allocate_res_columns(uint64_t capacity);
 	static void   *get_kid_res(int kid_index);
 	static uint64_t  get_kid_res_size(int kid_index);
+	static uint64_t  get_kids_num_records();
+	static void      update_kid_held(uint64_t bytes);
+	static uint64_t  get_kids_held();
 	static uint64_t  get_kid_res_capacity(int kid_index);
 
 	// report_alloc function keeps track of how much memory the child process has consumed so far.
@@ -864,6 +893,11 @@ private:
 	friend void *rdb::allocate_res_columns(uint64_t capacity);
 	friend void *rdb::get_kid_res(int kid_index);
 	friend uint64_t rdb::get_kid_res_size(int kid_index);
+	friend uint64_t rdb::get_kids_num_records();
+	friend void rdb::update_kid_held(uint64_t bytes);
+	friend uint64_t rdb::get_kids_held();
+	friend void rdb::set_kids_iu(const rdb::IntervUtils *iu);
+	friend unsigned rdb::get_num_planned_kids();
 	friend uint64_t rdb::get_kid_res_capacity(int kid_index);
 	friend void rdb::report_alloc(int64_t bytes);
 
@@ -976,6 +1010,9 @@ inline void *rdb::allocate_res_columns(uint64_t capacity) { return RdbInitialize
 inline void *rdb::get_kid_res(int kid_index) { return RdbInitializer::get_kid_res(kid_index); }
 
 inline uint64_t rdb::get_kid_res_size(int kid_index) { return RdbInitializer::get_kid_res_size(kid_index); }
+inline uint64_t rdb::get_kids_num_records() { return RdbInitializer::get_kids_num_records(); }
+inline void rdb::update_kid_held(uint64_t bytes) { RdbInitializer::update_kid_held(bytes); }
+inline uint64_t rdb::get_kids_held() { return RdbInitializer::get_kids_held(); }
 
 inline uint64_t rdb::get_kid_res_capacity(int kid_index) { return RdbInitializer::get_kid_res_capacity(kid_index); }
 

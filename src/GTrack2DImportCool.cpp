@@ -62,7 +62,7 @@ int64_t pixel_num_rects(const CoolBins &bins, const PairFiles &pair_files)
 
 int64_t pixels_num_subtrees(const IntervUtils &iu, const CoolBins &bins, const PairFiles &pair_files)
 {
-	return pair_num_subtrees(iu, pair_files.size / PIXEL_RECORD_SIZE * pixel_num_rects(bins, pair_files));
+	return pair_num_subtrees(iu, pair_files.size / PIXEL_RECORD_SIZE * pixel_num_rects(bins, pair_files), RECT_MEM);
 }
 
 // Calls f(rectangle, value) on every pixel of the intermediate files, in order, and deletes each file once it is read

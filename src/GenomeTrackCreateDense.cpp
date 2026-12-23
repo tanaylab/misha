@@ -9,6 +9,7 @@
 #include "rdbutils.h"
 
 #include "AggregationHelpers.h"
+#include "DenseBinner.h"
 #include "GenomeTrackFixedBin.h"
 
 using namespace std;
@@ -18,22 +19,11 @@ using namespace rdb;
 // the chromosome, sorted by start and then end) with their values, aggregated by agg_type.
 static void write_dense_chrom(const char *filename, int chromid, uint64_t chromsize, unsigned binsize,
                               const GIntervals &sorted_data, const vector<float> &sorted_values, size_t begin, size_t end,
-                              double defvalue, AggregationType agg_type, const AggregationConfig &agg_cfg,
+                              double defvalue, AggregationType agg_type,
                               Progress_reporter &progress)
 {
     GenomeTrackFixedBin gtrack;
     gtrack.init_write(filename, binsize, chromid);
-
-    // Batch writing: accumulate bins and write in batches
-    vector<float> bin_batch;
-    bin_batch.reserve(10000);
-    uint64_t bins_since_progress = 0;
-
-    // The first interval that has not reached a bin yet
-    size_t data_idx = begin;
-    // The intervals that overlap the current bin, in sorted order. An interval stays here for every bin it
-    // overlaps, so a long interval does not make the bins after it rescan the short intervals it spans.
-    vector<size_t> active;
 
     // Fast path: the chromosome's intervals lie on the bin grid (one per bin at most, starting
     // at a multiple of binsize and ending at the bin's end), so a bin holds one contribution:
@@ -48,6 +38,9 @@ static void write_dense_chrom(const char *filename, int chromid, uint64_t chroms
             on_grid = false;
     }
     if (on_grid) {
+        // Batch writing: accumulate bins and write in batches
+        vector<float> bin_batch;
+        bin_batch.reserve(10000);
         size_t i = begin;
         for (uint64_t start_coord = 0; start_coord < chromsize; ) {
             for (; start_coord < chromsize && bin_batch.size() < 10000; start_coord += binsize) {
@@ -68,100 +61,10 @@ static void write_dense_chrom(const char *filename, int chromid, uint64_t chroms
         return;
     }
 
-    AggregationState state;
-
-    // Process each bin in the chromosome
-    for (uint64_t start_coord = 0; start_coord < chromsize; start_coord += binsize) {
-        uint64_t end_coord = min(start_coord + (uint64_t)binsize, chromsize);
-        uint64_t bin_size_actual = end_coord - start_coord;
-
-        // Drop the intervals that ended before this bin, and add those that start in it
-        size_t num_active = 0;
-        for (size_t idx : active) {
-            if ((uint64_t)sorted_data[idx].end > start_coord)
-                active[num_active++] = idx;
-        }
-        active.resize(num_active);
-        while (data_idx < end &&
-               (uint64_t)sorted_data[data_idx].start < end_coord) {
-            active.push_back(data_idx++);
-        }
-
-        state.reset();
-        // Bases of the bin under at least one interval with a value. Intervals may overlap, so this is
-        // the length of their union, not the sum of their overlaps.
-        uint64_t covered_bases = 0;
-        uint64_t covered_end = start_coord;
-        int64_t chain_id = 0;
-
-        for (size_t idx : active) {
-            uint64_t overlap_start = max(start_coord, (uint64_t)sorted_data[idx].start);
-            uint64_t overlap_end = min(end_coord, (uint64_t)sorted_data[idx].end);
-
-            if (!std::isnan((double)sorted_values[idx])) {
-                uint64_t overlap_size = overlap_end - overlap_start;
-                aggregation_state_add(state,
-                                      (double)sorted_values[idx],
-                                      (double)overlap_size,
-                                      (double)bin_size_actual,
-                                      (int64_t)overlap_start,
-                                      (int64_t)overlap_end,
-                                      chain_id++);
-                // overlap_start does not decrease along the sorted intervals
-                if (overlap_end > covered_end) {
-                    covered_bases += overlap_end - max(overlap_start, covered_end);
-                    covered_end = overlap_end;
-                }
-            }
-        }
-
-        // Synthetic "uncovered" contribution if defvalue is set.
-        // Skip for COUNT so empty/partial bins report only real interval count.
-        if (covered_bases < bin_size_actual &&
-            !std::isnan(defvalue) &&
-            agg_type != AggregationType::COUNT)
-        {
-            uint64_t uncovered = bin_size_actual - covered_bases;
-            aggregation_state_add(state,
-                                  defvalue,
-                                  (double)uncovered,
-                                  (double)bin_size_actual,
-                                  (int64_t)start_coord,
-                                  (int64_t)end_coord,
-                                  chain_id++);
-        }
-
-        double agg_value = aggregate_values(agg_cfg, state);
-        float bin_value;
-        if (std::isnan(agg_value)) {
-            bin_value = numeric_limits<float>::quiet_NaN();
-        } else {
-            bin_value = (float)agg_value;
-        }
-        bin_batch.push_back(bin_value);
-
-        // Write in batches of 10000 bins
-        if (bin_batch.size() >= 10000) {
-            gtrack.write_next_bins(bin_batch.data(), bin_batch.size());
-            bin_batch.clear();
-            progress.report(0);
-            check_interrupt();
-            bins_since_progress = 0;
-        } else {
-            ++bins_since_progress;
-            // Report progress every 10000 bins even if batch not full
-            if (bins_since_progress >= 10000) {
-                progress.report(0);
-                check_interrupt();
-                bins_since_progress = 0;
-            }
-        }
-    }
-
-    // Write remaining bins
-    if (!bin_batch.empty()) {
-        gtrack.write_next_bins(bin_batch.data(), bin_batch.size());
-    }
+    DenseBinner binner(gtrack, binsize, chromsize, defvalue, agg_type, false, progress);
+    for (size_t i = begin; i < end; ++i)
+        binner.add(sorted_data[i].start, sorted_data[i].end, sorted_values[i]);
+    binner.finish();
 }
 
 extern "C" {
@@ -197,7 +100,6 @@ SEXP gtrack_create_dense(SEXP _track, SEXP _data_frame, SEXP _binsize, SEXP _def
             verror("Invalid value of binsize argument: %g\n", dbinsize);
 
         AggregationType agg_type = parse_aggregation_type(func_str);
-        AggregationConfig agg_cfg{ agg_type, /*na_rm=*/true, /*min_n=*/-1, /*nth_index=*/-1 };
 
         // Extract columns from the data frame
         SEXP chrom_col = VECTOR_ELT(_data_frame, 0);
@@ -298,7 +200,7 @@ SEXP gtrack_create_dense(SEXP _track, SEXP _data_frame, SEXP _binsize, SEXP _def
                 ++chrom_end_idx;
 
             write_dense_chrom(filename, chromid, iu.get_chromkey().get_chrom_size(chromid), binsize, sorted_data, sorted_values,
-                              data_idx, chrom_end_idx, defvalue, agg_type, agg_cfg, progress);
+                              data_idx, chrom_end_idx, defvalue, agg_type, progress);
             data_idx = chrom_end_idx;
             progress.report(1);
         }
@@ -349,7 +251,6 @@ SEXP gtrack_create_dense_chroms(SEXP _dirs, SEXP _intervals, SEXP _values, SEXP 
             verror("Invalid value of binsize argument: %g\n", dbinsize);
 
         AggregationType agg_type = parse_aggregation_type(CHAR(STRING_ELT(_func, 0)));
-        AggregationConfig agg_cfg{ agg_type, /*na_rm=*/true, /*min_n=*/-1, /*nth_index=*/-1 };
 
         IntervUtils iu(_envir);
         GIntervals data;
@@ -413,7 +314,7 @@ SEXP gtrack_create_dense_chroms(SEXP _dirs, SEXP _intervals, SEXP _values, SEXP 
                 snprintf(filename, sizeof(filename), "%s/%s", dirname,
                          GenomeTrack::get_1d_filename(iu.get_chromkey(), chromid).c_str());
                 write_dense_chrom(filename, chromid, iu.get_chromkey().get_chrom_size(chromid), binsize, sorted_data, sorted_values,
-                                  begin, end, defvalue, agg_type, agg_cfg, progress);
+                                  begin, end, defvalue, agg_type, progress);
                 progress.report(1);
             }
         }

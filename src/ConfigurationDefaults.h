@@ -46,8 +46,8 @@ constexpr uint64_t DEFAULT_QUANTILE_EDGE_DATA_SIZE = 100000;
 // Chunk size for 2D tracks (base pairs)
 constexpr uint64_t DEFAULT_TRACK_CHUNK_SIZE = 100000;
 
-// Number of chunks for 2D tracks (0 = auto)
-constexpr uint64_t DEFAULT_TRACK_NUM_CHUNKS = 0;
+// Maximal number of chunks of an open 2D track kept in memory (0 = unlimited)
+constexpr uint64_t DEFAULT_TRACK_NUM_CHUNKS = 1000;
 
 // Max concurrent processes (absolute limit)
 constexpr uint64_t DEFAULT_MAX_PROCESSES = 64;
@@ -89,6 +89,10 @@ constexpr uint64_t MAX_DATA_SIZE_NO_LIMIT = (uint64_t)1 << 53;
 // The smallest arena get_ram_shm_size() returns, whatever gmax.mem.usage is: a smaller one left
 // no room for even one value of a kid's quantile sample.
 constexpr uint64_t MIN_RAM_SHM_SIZE = (uint64_t)16 << 20;
+
+// The least ConfigurationManager::memory_budget(): a session that holds more than gmax.mem.usage
+// still makes small calls
+constexpr uint64_t MIN_MEMORY_BUDGET = (uint64_t)16 << 20;
 
 }  // namespace config
 }  // namespace misha

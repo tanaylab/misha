@@ -140,6 +140,7 @@
 #' @export gextract
 gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, band = NULL, file = NULL, intervals.set.out = NULL,
                      intervals_join = c("id", "intervals", "none"), keep_order = FALSE) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     args <- as.list(substitute(list(...)))[-1L]
     if (is.null(intervals) && length(args) < 2 || !is.null(intervals) && length(args) < 1) {
         stop("Usage: gextract([expr]+, intervals, colnames = NULL, iterator = NULL, band = NULL, file = NULL, intervals.set.out = NULL, intervals_join = 'id', keep_order = FALSE)", call. = FALSE)
@@ -163,10 +164,8 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
     }
     .gcheckroot()
 
-    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
-
     if (is.null(intervals)) {
-        intervals <- eval.parent(args[[length(args)]])
+        intervals <- rescue_ALLGENOME(eval.parent(args[[length(args)]]), args[[length(args)]])
         args <- args[1:(length(args) - 1)]
     }
 
@@ -234,6 +233,15 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
             if (!is.null(intervals)) {
                 if (.ggetOption("gmultitasking")) {
                     strategy <- .gmultitasking_strategy(tracks, intervals, iterator, file, intervals.set.out, band)
+                    # Each worker of the track strategy makes all the rows, and hands them over serialized. The tile
+                    # strategy checks the rows as they are made: it takes over also when their number is not known.
+                    if (identical(strategy, "tracks") && .process_memory_limit() > 0) {
+                        rows <- .gextract_most_rows(intervals, .iterator)
+                        workers <- min(length(tracks), .ggetOption("gmax.processes"))
+                        if (rows > .gmax_rows(100 * workers + 24 * length(tracks))) {
+                            strategy <- "tiles"
+                        }
+                    }
                     # Track-parallel cbinds per-worker results in R; it can't ask C++ to
                     # attach the input intervals data frame, so intervals_join="intervals"
                     # must force the C++ multitask path. intervals_join="none" stays
@@ -356,8 +364,8 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
 #' Rows may be cis or trans, on several chromosome pairs, unsorted, duplicated or
 #' overlapping.
 #'
-#' A cell without data holds what gextract gives it: 0 for an 'area' virtual
-#' track, NaN for the others (a 2D track itself, 'avg', 'weighted.sum', 'min',
+#' A cell without data holds what gextract gives it: 0 for an 'area', 'exists' or
+#' 'size' virtual track, NaN for the others (a 2D track itself, 'avg', 'weighted.sum', 'min',
 #' 'max', ...). A cell for which gextract returns no row, outside the band or
 #' (with a band) in a trans interval, is NaN. Both triangles
 #' of a cis region are read as the track stores them; contacts imported by
@@ -505,6 +513,7 @@ gextract.matrix <- function(..., intervals = NULL, iterator = 1, colnames = NULL
     num_exprs <- length(exprs)
     res_size <- num_intervals * num_bins
 
+    .gverify_memory("gextract.matrix", res_size * num_exprs, 8, "cells")
     res <- array(NaN, dim = c(num_intervals, num_bins, num_exprs))
     intervals <- intervals[, c("chrom", "start", "end")]
     # the intervals given to gextract and the row of the result of each
@@ -525,8 +534,13 @@ gextract.matrix <- function(..., intervals = NULL, iterator = 1, colnames = NULL
             )
         }
     }
-    # about 1e7 values per gextract call, within gmax.data.size rows
-    chunk_rows <- max(1, floor(min(1e7 / num_exprs, .ggetOption("gmax.data.size", 1e7)) / num_bins))
+    # about 1e7 values per gextract call, within gmax.data.size rows. (Under a memory limit of the job the matrix
+    # is filled first, so that what is left for the calls is known.)
+    max_rows <- min(1e7 / num_exprs, .ggetOption("gmax.data.size", 1e7))
+    if (.process_memory_limit() > 0) {
+        max_rows <- min(max_rows, .gmax_rows(80 + 20 * num_exprs + if (relative) 100 else 0))
+    }
+    chunk_rows <- max(1, floor(max_rows / num_bins))
 
     for (first in seq(1, by = chunk_rows, length.out = ceiling(nrow(intervals) / chunk_rows))) {
         rows <- first:min(first + chunk_rows - 1, nrow(intervals))
@@ -599,10 +613,14 @@ gextract.matrix <- function(..., intervals = NULL, iterator = 1, colnames = NULL
     n2 <- height / h
     num_exprs <- length(exprs)
     res_size <- num_intervals * n1 * n2
+    .gverify_memory("gextract.matrix", res_size * num_exprs, 8, "cells")
     res <- array(NaN, dim = c(num_intervals, n1, n2, num_exprs))
 
     # a row of a 2D result, its coordinates and values, takes several hundred bytes at the peak
     chunk_cells <- max(1, floor(min(2e6 / (num_exprs + 1), .ggetOption("gmax.data.size", 1e7))))
+    if (.process_memory_limit() > 0) {
+        chunk_cells <- max(1, floor(min(chunk_cells, .gmax_rows(400 + 24 * num_exprs))))
+    }
     # the blocks of an interval: rows of cells, or parts of one row
     block_cols <- min(n2, chunk_cells)
     block_rows <- max(1, min(n1, chunk_cells %/% block_cols))
@@ -710,7 +728,10 @@ gextract.matrix <- function(..., intervals = NULL, iterator = 1, colnames = NULL
 #' With multitasking each process holds up to 'gmax.data.size' values. Where the
 #' scope may have more values than fit in half the RAM (at most
 #' 'gmax.mem.usage'), a process holds at most its share of that, or of
-#' 'gmax.data.size' if that is more, and samples beyond it. An approximate
+#' 'gmax.data.size' if that is more, and samples beyond it. Under a memory limit
+#' of the session (a batch job, a container) the values are held in what
+#' 'gmax.mem.usage' leaves, in one process where they fit in one only, and
+#' sampled beyond it, also below 'gmax.data.size'. An approximate
 #' quantile depends on the number of processes, and so on the number of CPU
 #' cores: switch off multitasking for identical results on any machine.
 #'
@@ -881,6 +902,10 @@ gcor <- function(expr1 = NULL, expr2 = NULL, ..., intervals = NULL, iterator = N
         if (is.data.frame(x)) {
             return(.gintervals.is1d(x) || .gintervals.is2d(x))
         }
+        # the whole-genome scope: list(1D, 2D)
+        if (is.list(x) && length(x) == 2 && is.data.frame(x[[1]])) {
+            return(.gintervals.is1d(x[[1]]))
+        }
         if (is.character(x) && length(x) == 1) {
             gintervs <- get("GINTERVS", envir = .misha)
             if (x %in% gintervs) {
@@ -895,7 +920,7 @@ gcor <- function(expr1 = NULL, expr2 = NULL, ..., intervals = NULL, iterator = N
 
     # Check for positional intervals (last argument) before defaulting to ALLGENOME
     if (is.null(intervals) && length(args) %% 2 != 0) {
-        intervals_candidate <- eval(args[[length(args)]], eval_env)
+        intervals_candidate <- rescue_ALLGENOME(eval(args[[length(args)]], eval_env), args[[length(args)]])
         if (is_intervals_candidate(intervals_candidate)) {
             intervals <- intervals_candidate
             args <- args[-length(args)]

@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "CpuCount.h"
 #include "BigWigWriter.h"
 #include "rdbinterval.h"
 #include "rdbutils.h"
@@ -75,9 +76,7 @@ void int64_arg(SEXP _v, const char *name, vector<int64_t> &res)
 unsigned num_threads(SEXP _envir)
 {
 	IntervUtils iu(_envir);
-	unsigned hw = std::thread::hardware_concurrency();
-
-	return (unsigned)min<uint64_t>({ hw ? hw : 1, max<uint64_t>(iu.get_max_processes(), 1), 8 });
+	return (unsigned)min<uint64_t>({ (uint64_t)process_cpu_count(), max<uint64_t>(iu.get_max_processes(), 1), 8 });
 }
 
 }

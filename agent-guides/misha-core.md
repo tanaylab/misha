@@ -154,6 +154,7 @@ Pick the verb by *what's returned*, not by alphabetical proximity.
 | `avg`  | Continuous signal where you want a per-bin mean. **Do not use for count tracks.** |
 | `max`  | Peak detection (PWM energies, percentile maxima). |
 | `min`  | Local-min insulation border calling, diagnostic windows. |
+| `size`, `exists` | Number of contacts (or rectangles) of a 2D track in the rectangle, and whether there is any; on 1D tracks, of values in the window. |
 | `lse`  | log-sum-exp - for summing motif energies (log-space). Composes correctly under nested aggregation. |
 | `global.percentile.max` | Genome-wide percentile of max-in-window. Comparable across tracks. |
 

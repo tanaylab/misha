@@ -1,3 +1,4 @@
+#include <cinttypes>
 #include <cstdint>
 #include <algorithm>
 
@@ -24,7 +25,7 @@ void GIntervals::verify_no_overlaps(const GenomeChromKey &chromkey, const char *
 			TGLError<GIntervalsFetcher1D>(UNSORTED_INTERVALS, "%sTo verify overlaps intervals must be sorted", error_prefix);
 
 		if (iinterv->chromid == (iinterv - 1)->chromid && ((iinterv - 1)->end > iinterv->start))
-			TGLError<GIntervalsFetcher1D>(OVERLAPPING_INTERVAL, "%sIntervals (%s, %ld, %ld) and (%s, %ld, %ld) overlap",
+			TGLError<GIntervalsFetcher1D>(OVERLAPPING_INTERVAL, "%sIntervals (%s, %" PRId64 ", %" PRId64 ") and (%s, %" PRId64 ", %" PRId64 ") overlap",
 										  error_prefix,
 										  chromkey.id2chrom((iinterv - 1)->chromid).c_str(), (iinterv - 1)->start, (iinterv - 1)->end,
 										  chromkey.id2chrom(iinterv->chromid).c_str(), iinterv->start, iinterv->end);
@@ -106,7 +107,7 @@ void GIntervals::unify(const GIntervals &intervs1, const GIntervals &intervs2, G
 	res_intervs.unify_overlaps();
 }
 
-void GIntervals::intersect(const GIntervals &intervs1, const GIntervals &intervs2, GIntervals &res_intervs)
+void GIntervals::intersect(const GIntervals &intervs1, const GIntervals &intervs2, GIntervals &res_intervs, const function<void(uint64_t)> &verify_size)
 {
 	// use local state to track virtual start positions
 	// instead of copying entire input vectors
@@ -138,6 +139,8 @@ void GIntervals::intersect(const GIntervals &intervs1, const GIntervals &intervs
 				int64_t end = min(iintervs[0]->end, iintervs[1]->end);
 
 				res_intervs.push_back(GInterval(iintervs[0]->chromid, start, end, 0));
+				if (verify_size)
+					verify_size(res_intervs.size());
 				for (int i = 0; i < 2; i++) {
 					if (iintervs[i]->end == end) {
 						++iintervs[i];
@@ -161,7 +164,7 @@ void GIntervals::intersect(const GIntervals &intervs1, const GIntervals &intervs
 	}
 }
 
-void GIntervals::diff(const GIntervals &intervs1, const GIntervals &intervs2, GIntervals &res_intervs)
+void GIntervals::diff(const GIntervals &intervs1, const GIntervals &intervs2, GIntervals &res_intervs, const function<void(uint64_t)> &verify_size)
 {
 	// Optimized version: use local state to track virtual start positions
 	// instead of copying entire input vectors
@@ -182,6 +185,8 @@ void GIntervals::diff(const GIntervals &intervs1, const GIntervals &intervs2, GI
 		if (iintervs[0]->chromid == iintervs[1]->chromid) {
 			if (eff_start0 < eff_start1 && iintervs[0]->end <= eff_start1) {
 				res_intervs.push_back(GInterval(iintervs[0]->chromid, eff_start0, iintervs[0]->end, 0));
+				if (verify_size)
+					verify_size(res_intervs.size());
 				++iintervs[0];
 				use_virt[0] = false;
 			}
@@ -193,8 +198,11 @@ void GIntervals::diff(const GIntervals &intervs1, const GIntervals &intervs2, GI
 				int64_t intersect_start = max(eff_start0, eff_start1);
 				int64_t intersect_end = min(iintervs[0]->end, iintervs[1]->end);
 
-				if (eff_start0 < intersect_start)
+				if (eff_start0 < intersect_start) {
 					res_intervs.push_back(GInterval(iintervs[0]->chromid, eff_start0, intersect_start, 0));
+					if (verify_size)
+						verify_size(res_intervs.size());
+				}
 
 				for (int i = 0; i < 2; i++) {
 					if (iintervs[i]->end == intersect_end) {
@@ -215,6 +223,8 @@ void GIntervals::diff(const GIntervals &intervs1, const GIntervals &intervs2, GI
 				if (!idx) {
 					int64_t eff_start = use_virt[0] ? virt_start[0] : iintervs[0]->start;
 					res_intervs.push_back(GInterval(iintervs[0]->chromid, eff_start, iintervs[0]->end, 0));
+					if (verify_size)
+						verify_size(res_intervs.size());
 				}
 				++iintervs[idx];
 				use_virt[idx] = false;
@@ -228,6 +238,8 @@ void GIntervals::diff(const GIntervals &intervs1, const GIntervals &intervs2, GI
 			res_intervs.push_back(GInterval(iintervs[0]->chromid, virt_start[0], iintervs[0]->end, 0));
 			++iintervs[0];
 		}
+		if (verify_size)
+			verify_size(res_intervs.size() + (intervends[0] - iintervs[0]));
 		for (const_iterator iinterv = iintervs[0]; iinterv != intervends[0]; ++iinterv)
 			res_intervs.push_back(*iinterv);
 	}
@@ -293,7 +305,7 @@ void GIntervals::read_bed(const GenomeChromKey &chromkey, istream &bed)
 		try {
 			strand = GInterval::char2strand(strandcode);
 		} catch (TGLException &e) {
-			TGLError<GInterval>(GInterval::BAD_STRAND, "Reading interval (%s, %ld, %ld, %c): %s", chrom.c_str(), start, end, strandcode, e.msg());
+			TGLError<GInterval>(GInterval::BAD_STRAND, "Reading interval (%s, %" PRId64 ", %" PRId64 ", %c): %s", chrom.c_str(), start, end, strandcode, e.msg());
 		}
 		GInterval interval(chromkey.chrom2id(chrom.c_str()), start, end, (char)strand);
 		interval.verify(chromkey);

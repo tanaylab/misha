@@ -168,6 +168,7 @@ SEXP gbintransform(SEXP _intervals, SEXP _track_exprs, SEXP _breaks, SEXP _inclu
 			verror("Lookup table Rf_length (%d) must match the range of the bins (%d)", Rf_length(_lookup_table), totalbins);
 
 		IntervUtils iu(_envir);
+		iu.set_record_func("glookup");
 		GIntervalsFetcher1D *intervals1d = NULL;
 		GIntervalsFetcher2D *intervals2d = NULL;
 		iu.convert_rintervs(_intervals, &intervals1d, &intervals2d);
@@ -203,6 +204,13 @@ SEXP gbintransform(SEXP _intervals, SEXP _track_exprs, SEXP _breaks, SEXP _inclu
 		// num_kids == 1 means the whole scope went to one kid: forking it buys no parallelism,
 		// so take the serial branch below instead.
 		bool multitask = num_kids > 1;
+
+		// A row at the peak of the call: the vectors of the intervals, IDs and values with the data frame, or,
+		// in a kid, with their copy in the shared memory. Measured in 1D: 76 bytes in one process.
+		const uint64_t row_bytes = (is_1d_iterator ? sizeof(GInterval) : sizeof(GInterval2D)) + sizeof(unsigned) + sizeof(double);
+		iu.set_record_bytes("glookup", 2 * row_bytes, "rows", row_bytes);
+		if (intervset_out.empty() && is_1d_iterator)
+			iu.verify_memory(iu.estimate_num_bins(_iterator_policy, intervals1d, intervals2d));
 
 		if (!intervset_out.empty()) {
 			if (is_1d_iterator)
@@ -358,9 +366,20 @@ SEXP gbintransform(SEXP _intervals, SEXP _track_exprs, SEXP _breaks, SEXP _inclu
 			}
 
 			// parent process
+			uint64_t total_intervals = 0;
+			for (int i = 0; i < get_num_kids(); ++i)
+				total_intervals += get_kid_res_size(i);
+			if (is_1d_iterator)
+				out_intervals1d.reserve(total_intervals);
+			else
+				out_intervals2d.reserve(total_intervals);
+			ids.reserve(total_intervals);
+			out_values.reserve(total_intervals);
+
 			// collect results from kids
 			for (int i = 0; i < get_num_kids(); ++i) {
 				void *ptr = get_kid_res(i);
+				const void *kid_res = ptr;
 				uint64_t num_intervals = get_kid_res_size(i);
 
 				if (!num_intervals)
@@ -379,6 +398,7 @@ SEXP gbintransform(SEXP _intervals, SEXP _track_exprs, SEXP _breaks, SEXP _inclu
 
 				out_values.insert(out_values.end(), (double *)ptr, (double *)ptr + num_intervals);
 				ptr = (double *)ptr + num_intervals;
+				free_kid_res(kid_res, ptr);
 			}
 		} else { // no multitasking
 			if (!intervset_out.empty()) {

@@ -1,4 +1,6 @@
+#include <cinttypes>
 #include <cstdint>
+#include "GTrack2DImport.h"
 #include "port.h"
 
 #include <cmath>
@@ -19,6 +21,7 @@
 #include "GenomeTrackRects.h"
 #include "GenomeTrackSparse.h"
 #include "AggregationHelpers.h"
+#include "ConfigurationDefaults.h"
 
 using namespace std;
 using namespace rdb;
@@ -463,6 +466,8 @@ static void write_2d_points(const string &infilename, const char *filename, cons
 	uint64_t max_data_size = max(iu.get_max_data_size(), (uint64_t)1);
 	int64_t num_subtrees = max((int64_t)((uint64_t)num_points / max_data_size), (int64_t)1);
 	num_subtrees = (int64_t)1 << (2 * (int)(log2(num_subtrees) / 2));  // round down to a power of 4
+	if (iu.memory_budget())
+		num_subtrees = max(num_subtrees, pair_num_subtrees(iu, num_points, RECT_MEM));
 
 	GenomeTrackRectsPoints gtrack(iu.get_track_chunk_size(), iu.get_track_num_chunks());
 	PointsQuadTreeCachedSerializer serializer;
@@ -765,7 +770,7 @@ SEXP gtrack_liftover(SEXP _track,
 						mapping_meta.clear();
 						hint = chain_intervs.map_interval(src_interval, tgt_intervals, hint, &mapping_meta);
 						if (!tgt_intervals.empty() && mapping_meta.size() != tgt_intervals.size())
-							TGLError("Metadata size mismatch: %zu vs %zu", mapping_meta.size(), tgt_intervals.size());
+							TGLError("Metadata size mismatch: %zu vs %" PRIu64, mapping_meta.size(), tgt_intervals.size());
 						for (size_t idx = 0; idx < tgt_intervals.size(); ++idx) {
 							// Aggregation dedup key = (chain id, source bin index i). Pieces of
 							// the SAME source bin split by "agg" target segmentation share the key
@@ -1041,10 +1046,12 @@ SEXP gtrack_liftover(SEXP _track,
 			Progress_reporter progress;
 			progress.init(src_id2chrom.size() * src_id2chrom.size(), 1);
 
-			// The source is read in one pass, so it needs only the chunks on the iterator's stack.
-			// gtrack.num.chunks = 0 (the default) caches every chunk it reads, i.e. the whole
-			// chromosome-pair file (tens of GB for a Hi-C pair); bound the cache instead.
-			int64_t src_num_chunks = iu.get_track_num_chunks() ? iu.get_track_num_chunks() : 100;
+			// The source is read in one pass, so it needs only the chunks on the iterator's stack:
+			// 100 are kept, unless gtrack.num.chunks is set to a limit other than its default.
+			// 0 (unlimited) would cache the whole chromosome-pair file (tens of GB for a Hi-C pair).
+			int64_t src_num_chunks = iu.get_track_num_chunks();
+			if (!src_num_chunks || src_num_chunks == (int64_t)misha::config::DEFAULT_TRACK_NUM_CHUNKS)
+				src_num_chunks = 100;
 
 			// convert source intervals and write them to files
 			for (vector<string>::const_iterator ichrom1 = src_id2chrom.begin(); ichrom1 != src_id2chrom.end(); ++ichrom1) {
@@ -1182,6 +1189,8 @@ SEXP gtrack_liftover(SEXP _track,
 				// Collect the mapped rects, then aggregate overlaps into disjoint
 				// rects before inserting (the quadtree forbids overlapping objects).
 				vector<RectVal2D> rects;
+				// the rectangles, their edges sorted in both directions and the quad tree
+				iu.set_record_bytes("gtrack.liftover", 2 * sizeof(RectVal2D) + 4 * sizeof(int64_t) + RECT_MEM, "rectangles of a chromosome pair", sizeof(RectVal2D));
 				buffered_interv.open(buffer_filename.c_str(), "r", chromid1, chromid2);
 				while (buffered_interv.read_interval()) {
 					const GInterval2D &gi = buffered_interv.last_interval();
@@ -1190,6 +1199,7 @@ SEXP gtrack_liftover(SEXP _track,
 					rv.y1 = gi.start2(); rv.y2 = gi.end2();
 					rv.v = buffered_interv.last_val();
 					rects.push_back(rv);
+					iu.verify_collected(rects.size());
 				}
 				buffered_interv.close();
 				unlink(buffer_filename.c_str());

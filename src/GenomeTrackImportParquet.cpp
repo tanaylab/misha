@@ -2,7 +2,7 @@
  * GenomeTrackImportParquet.cpp
  *
  * gtrack.import_parquet: the value columns of Parquet files as dense tracks, one track per
- * column, binned exactly as gtrackimportwig bins a tab-delimited file. With multitasking on,
+ * column, binned exactly as gtrackimport bins a tab-delimited file. With multitasking on,
  * the chromosomes and columns are split between forked kids.
  */
 
@@ -43,7 +43,7 @@ const int MAX_UNIT_COLS = 16;
 // decoded once for all of them. Their rows are held in memory together, about 24 bytes a row.
 const uint64_t MAX_ROWS_AT_ONCE = 1 << 22;
 
-// The value of one bin, as gtrackimportwig computes it: sum and covered_bases from the
+// The value of one bin, as gtrackimport computes it: sum and covered_bases from the
 // non-NaN values that overlap the bin, the rest of the bin filled with defval unless it is NaN
 inline float bin_value(double sum, uint64_t covered_bases, uint64_t bin_size_actual, double defval)
 {
@@ -458,13 +458,13 @@ void ParquetImport::write_bins(int chromid, const ChromRows &rows, int col, vect
 			float v = vals[i];
 
 			if (!std::isnan(v)) {
-				sum += (double)v * len;  // in double, as in gtrackimportwig: a float product can overflow
+				sum += (double)v * len;  // in double, as in gtrackimport: a float product can overflow
 				covered_bases += len;
 			}
 			bins[starts[i] / m_binsize] = bin_value(sum, covered_bases, len, m_defval);
 		}
 	} else {
-		// gtrackimportwig's dense loop
+		// gtrackimport's dense loop
 		size_t k = 0;
 		for (uint64_t start_coord = 0, bin = 0; start_coord < chromsize; start_coord += m_binsize, ++bin) {
 			double sum = 0;

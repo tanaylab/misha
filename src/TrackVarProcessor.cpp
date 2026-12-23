@@ -263,7 +263,9 @@ void TrackVarProcessor::process_single_track_var_2d(
 	GenomeTrack2D &track = *(GenomeTrack2D *)var.track_n_imdf->track.get();
 
 	if (var.track_n_imdf->imdf2d && var.track_n_imdf->imdf2d->out_of_range) {
-		var.var[idx] = numeric_limits<double>::quiet_NaN();
+		// no object is there: a definite 0 for the functions that count objects
+		const bool counts_objects = var.val_func == TrackExpressionVars::Track_var::EXISTS || var.val_func == TrackExpressionVars::Track_var::SIZE;
+		var.var[idx] = counts_objects ? 0 : numeric_limits<double>::quiet_NaN();
 		return;
 	}
 
@@ -282,6 +284,24 @@ void TrackVarProcessor::process_single_track_var_2d(
 		break;
 	case TrackExpressionVars::Track_var::OCCUPIED_AREA:
 		var.var[idx] = track.last_occupied_area();
+		break;
+	case TrackExpressionVars::Track_var::EXISTS:
+		var.var[idx] = track.last_exists();
+		break;
+	case TrackExpressionVars::Track_var::SIZE:
+		var.var[idx] = track.last_size();
+		break;
+	case TrackExpressionVars::Track_var::FIRST:
+		var.var[idx] = track.last_first();
+		break;
+	case TrackExpressionVars::Track_var::LAST:
+		var.var[idx] = track.last_last();
+		break;
+	case TrackExpressionVars::Track_var::SAMPLE:
+		var.var[idx] = track.last_sample();
+		break;
+	case TrackExpressionVars::Track_var::QUANTILE:
+		var.var[idx] = track.last_quantile(var.percentile);
 		break;
 	default:
 		verror("Internal error: unsupported function %d", var.val_func);
@@ -465,7 +485,7 @@ double TrackVarProcessor::aggregate_quantile_with_filter(GenomeTrack1D &track, c
 {
 	// Create a combined percentiler and add all samples from all parts
 	StreamPercentiler<float> combined_sp;
-	combined_sp.init(iu.get_max_data_size(),
+	combined_sp.init(iu.max_window_sample(),
 	                 iu.get_quantile_edge_data_size(),
 	                 iu.get_quantile_edge_data_size());
 

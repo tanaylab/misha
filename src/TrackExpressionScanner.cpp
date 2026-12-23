@@ -5,6 +5,7 @@
  *      Author: hoichman
  */
 
+#include <cinttypes>
 #include <cstdint>
 #include <errno.h>
 #include <sys/time.h>
@@ -1194,7 +1195,7 @@ TrackExpressionIteratorBase *TrackExprScanner::create_expr_iterator(SEXP giterat
 		if (call_begin) 
 			((TrackExpressionCartesianGridIterator *)expr_itr)->begin(m_iu.get_chromkey(), &intervals1, Rf_isNull(VECTOR_ELT(giterator, 1)) ? NULL : &intervals2,
 																	  expansion1, expansion2, min_band_idx, max_band_idx, use_band_idx_limit, *scope2d, band,
-																	  m_iu.get_max_data_size());
+																	  m_iu.max_scope_tree_size());
 	} else if (Rf_isString(giterator) && Rf_length(giterator) == 1 && GIntervalsBigSet::isbig(CHAR(STRING_ELT(giterator, 0)), m_iu)) {
 		const char *intervset = CHAR(STRING_ELT(giterator, 0));
 		SEXP meta = GIntervalsMeta::load_meta(interv2path(m_iu.get_env(), intervset).c_str());
@@ -1207,7 +1208,7 @@ TrackExpressionIteratorBase *TrackExprScanner::create_expr_iterator(SEXP giterat
 			build_deferred_2d_scope(scope2d);
 			expr_itr = new TrackExpressionBigSet2DIterator(m_iu);
 			if (call_begin) 
-				((TrackExpressionBigSet2DIterator *)expr_itr)->begin(intervset, meta, *scope2d, band, m_iu.get_max_data_size());
+				((TrackExpressionBigSet2DIterator *)expr_itr)->begin(intervset, meta, *scope2d, band, m_iu.max_scope_tree_size());
 		}
 		runprotect(meta);
 	} else if (is_num_vector(giterator)) {
@@ -1250,7 +1251,7 @@ TrackExpressionIteratorBase *TrackExprScanner::create_expr_iterator(SEXP giterat
 				intervals2d.verify_no_overlaps(m_iu.get_chromkey());
 				expr_itr = new TrackExpressionIntervals2DIterator();
 				if (call_begin) 
-					((TrackExpressionIntervals2DIterator *)expr_itr)->begin(m_iu.get_chromkey(), intervals2d, *scope2d, band, m_iu.get_max_data_size());
+					((TrackExpressionIntervals2DIterator *)expr_itr)->begin(m_iu.get_chromkey(), intervals2d, *scope2d, band, m_iu.max_scope_tree_size());
 			}
 		}
 	}
@@ -1348,7 +1349,7 @@ for (unsigned ivar = 0; ivar < vars.get_num_track_vars(); ++ivar) {
 								       itrack_name->c_str(), chromid);
 							const int64_t expected_num_bins = (int64_t)ceil(all_genome_intervs[chromid].end / (double)bin_size);
 							if (num_samples != expected_num_bins)
-								verror("Number of bins in track %s, chrom %s do not match the chromosome size (expecting: %ld, reading: %ld)",
+								verror("Number of bins in track %s, chrom %s do not match the chromosome size (expecting: %" PRId64 ", reading: %" PRId64 ")",
 								       itrack_name->c_str(),
 								       m_iu.get_chromkey().id2chrom(chromid).c_str(),
 								       expected_num_bins, num_samples);
@@ -1444,7 +1445,7 @@ for (unsigned ivar = 0; ivar < vars.get_num_track_vars(); ++ivar) {
                         int64_t expected_num_bins = (int64_t)ceil(all_genome_intervs[chromid].end / (double)gtrack_fbin.get_bin_size());
 
                         if (gtrack_fbin.get_num_samples() != expected_num_bins){
-                            verror("Number of bins in track %s, chrom %s do not match the chromosome size (expecting: %ld, reading: %ld)",
+                            verror("Number of bins in track %s, chrom %s do not match the chromosome size (expecting: %" PRId64 ", reading: %" PRId64 ")",
                                     itrack_name->c_str(), m_iu.get_chromkey().id2chrom(chromid).c_str(), expected_num_bins, gtrack_fbin.get_num_samples());
 						}
 					}
@@ -1562,9 +1563,9 @@ for (unsigned ivar = 0; ivar < vars.get_num_track_vars(); ++ivar) {
 			expr_itr = new TrackExpressionTrackRectsIterator(m_iu);
 			if (call_begin) {
 				if (Rf_isString(giterator))
-					((TrackExpressionTrackRectsIterator *)expr_itr)->begin(track2path(m_iu.get_env(), CHAR(STRING_ELT(giterator, 0))), (GenomeTrack::Type)common_track_type, *scope2d, band, m_iu.get_max_data_size());
+					((TrackExpressionTrackRectsIterator *)expr_itr)->begin(track2path(m_iu.get_env(), CHAR(STRING_ELT(giterator, 0))), (GenomeTrack::Type)common_track_type, *scope2d, band, m_iu.max_scope_tree_size());
 				else
-					((TrackExpressionTrackRectsIterator *)expr_itr)->begin(track2path(m_iu.get_env(), track_names.front()), (GenomeTrack::Type)common_track_type, *scope2d, band, m_iu.get_max_data_size());
+					((TrackExpressionTrackRectsIterator *)expr_itr)->begin(track2path(m_iu.get_env(), track_names.front()), (GenomeTrack::Type)common_track_type, *scope2d, band, m_iu.max_scope_tree_size());
 			}
 		} else
 		verror("Unrecognized type of iterator");

@@ -23,35 +23,16 @@
     # library(misha), not in .Rprofile: this line runs at load time.
     options(gpermissions.umask = .misha_defaults$gpermissions.umask)
 
-    # Auto-configure process limits based on number of cores
-    num_cores <- parallel::detectCores(logical = TRUE)
-    if (is.na(num_cores) || num_cores < 1) {
-        num_cores <- 1
-    }
-
-    # Set gmax.processes based on cores:
-    # - Use 70% of cores for parallelism while leaving headroom for system
-    # - Cap at 32. Past that the fork + shared-memory + result-merge cost per worker
-    #   outweighs the extra parallelism: on a 128-core host, 70% of cores (89 workers)
-    #   measured slower than 32 on every workload tried, and up to 3x slower on
-    #   medium-sized scans. Cold-NFS whole-genome scans, where multitasking helps most,
-    #   saturate at ~32 workers too. The cap only binds above 46 cores, so smaller hosts
-    #   keep the 70% rule unchanged. Raise the option by hand for workloads that scale
-    #   further.
-    # - Floor at 1 so single-core / undetectable-core hosts don't get 0.
-    options(gmax.processes = max(1L, min(32L, as.integer(num_cores * 0.7))))
+    options(gmax.processes = .default_max_processes())
     options(gmax.processes2core = 2)
 
-    # Auto-configure gmax.data.size based on system memory and cores
+    # Auto-configure gmax.data.size based on system memory (or the memory limit of the job) and cores
     # This ensures the package "just works" for most users without manual tuning
     sys_mem <- get_system_memory()
-    optimal_size <- calculate_optimal_gmax_data_size(sys_mem)
-    options(gmax.data.size = optimal_size)
+    options(gmax.data.size = .default_max_data_size(sys_mem))
 
-    # Auto-configure gmax.mem.usage based on system memory
-    # Use 80% of RAM to avoid memory throttling with many parallel kids
-    optimal_mem_usage_kb <- max(10000000, floor(sys_mem * 0.8 / 1024))
-    options(gmax.mem.usage = optimal_mem_usage_kb)
+    # Auto-configure gmax.mem.usage based on the same memory
+    options(gmax.mem.usage = .default_max_mem_usage(sys_mem))
     options(gbig.intervals.size = 1000000)
     options(gbuf.size = 1000)
     options(gmin.scope4process = 10000)
@@ -73,7 +54,7 @@
     options(gpv.edge.precision = 10^(-9))
 
     options(gtrack.chunk.size = 100000)
-    options(gtrack.num.chunks = 0)
+    options(gtrack.num.chunks = 1000)
 
     # Worker count for the parallel empty-chrom signature-file path in
     # gtrack.create_sparse on non-indexed DBs. NFSv3 saturates around 4

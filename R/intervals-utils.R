@@ -137,6 +137,8 @@ gintervals.random <- function(size, n, dist_from_edge = 3e6, chromosomes = NULL,
         all_genome <- all_genome[valid_chroms, , drop = FALSE]
     }
 
+    .gverify_memory("gintervals.random", n, 184)
+
     # Call C++ function
     result <- .Call("C_grandom_genome",
         as.integer(size),
@@ -199,6 +201,8 @@ gintervals.random <- function(size, n, dist_from_edge = 3e6, chromosomes = NULL,
 #'
 #' @export gintervals.covered_bp
 gintervals.covered_bp <- function(intervals = NULL, src = NULL) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
+    src <- rescue_ALLGENOME(src, substitute(src))
     if (is.null(intervals)) {
         stop("Usage: gintervals.covered_bp(intervals, src = NULL)", call. = FALSE)
     }
@@ -208,13 +212,10 @@ gintervals.covered_bp <- function(intervals = NULL, src = NULL) {
         return(0)
     }
 
-    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
-
     if (!is.null(src)) {
         if (is.data.frame(src) && nrow(src) == 0) {
             return(0)
         }
-        src <- rescue_ALLGENOME(src, substitute(src))
         intervals <- gintervals.intersect(intervals, src)
         if (is.null(intervals) || nrow(intervals) == 0) {
             return(0)
@@ -269,6 +270,8 @@ gintervals.covered_bp <- function(intervals = NULL, src = NULL) {
 #'
 #' @export gintervals.coverage_fraction
 gintervals.coverage_fraction <- function(intervals1 = NULL, intervals2 = NULL) {
+    intervals1 <- rescue_ALLGENOME(intervals1, substitute(intervals1))
+    intervals2 <- rescue_ALLGENOME(intervals2, substitute(intervals2))
     if (is.null(intervals1)) {
         stop("Usage: gintervals.coverage_fraction(intervals1, intervals2 = NULL)", call. = FALSE)
     }
@@ -278,8 +281,6 @@ gintervals.coverage_fraction <- function(intervals1 = NULL, intervals2 = NULL) {
         return(0)
     }
 
-    intervals1 <- rescue_ALLGENOME(intervals1, substitute(intervals1))
-
     # If intervals2 is NULL, use entire genome
     if (is.null(intervals2)) {
         intervals2 <- gintervals.all()
@@ -288,7 +289,6 @@ gintervals.coverage_fraction <- function(intervals1 = NULL, intervals2 = NULL) {
         if (is.data.frame(intervals2) && nrow(intervals2) == 0) {
             return(0)
         }
-        intervals2 <- rescue_ALLGENOME(intervals2, substitute(intervals2))
     }
 
     # Calculate total bp in intervals2

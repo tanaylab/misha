@@ -60,6 +60,11 @@ public:
 						  bool verify = true, bool skip_missing_chroms = false) const;
 
 	// Converts C++ 1D intervals to R data frame
+	// Bytes of an interval in the data frame convert_intervs() makes: the columns of the chromosome, a
+	// factor, and of the coordinates, and the row names
+	static constexpr uint64_t INTERV1D_ROW_BYTES = 2 * sizeof(int) + 2 * sizeof(double);
+	static constexpr uint64_t INTERV2D_ROW_BYTES = 3 * sizeof(int) + 4 * sizeof(double);
+
 	SEXP convert_intervs(GIntervalsFetcher1D *intervals, unsigned num_cols = 3, 
 						 bool null_if_empty = true, bool use_original_index = false) const;
 

@@ -17,6 +17,7 @@
 #include "rdbinterval.h"
 #include "rdbutils.h"
 #include "BinsManager.h"
+#include "CpuCount.h"
 #include "GenomeTrack.h"
 #include "GIntervalsBigSet1D.h"
 #include "GIntervalsBigSet2D.h"
@@ -25,6 +26,7 @@
 #include "TrackExpressionCartesianGridIterator.h"
 #include "TrackExpressionIntervals2DIterator.h"
 #include "TrackExpressionTrackRectsIterator.h"
+#include "TrackExpressionFixedBinIterator.h"
 #include "TrackExpressionScanner.h"
 
 using namespace std;
@@ -128,6 +130,51 @@ bool calc_medians(StreamPercentiler<double> &sp, vector<Percentile> &percentiles
 	return estimated_results;
 }
 
+// iu.estimate_num_bins(), under the memory limit of a job also for the bins of the track, when no iterator is given
+static uint64_t estimate_num_values(IntervUtils &iu, SEXP expr, GIntervalsFetcher1D *intervals1d, GIntervalsFetcher2D *intervals2d, SEXP iterator_policy, SEXP band)
+{
+	uint64_t num_bins = iu.estimate_num_bins(iterator_policy, intervals1d, intervals2d);
+
+	if (!num_bins && iu.memory_budget()) {
+		TrackExprScanner scanner(iu);
+		TrackExpressionIteratorBase *expr_itr = scanner.create_expr_iterator(expr, intervals1d, intervals2d, iterator_policy, band, true);
+		if (auto *bin_itr = dynamic_cast<TrackExpressionFixedBinIterator *>(expr_itr)) {
+			SEXP binsize = rprotect_ptr(Rf_ScalarReal((double)bin_itr->get_bin_size()));
+			num_bins = iu.estimate_num_bins(binsize, intervals1d, intervals2d);
+			runprotect(1);
+		}
+	}
+	return num_bins;
+}
+
+// What the warning of approximate quantiles says of the limit
+static const char *sampling_limit_note(bool bounded_by_memory)
+{
+	return bounded_by_memory ? "(The samples were bounded by the memory limit of the job, at most gmax.mem.usage)" :
+		"(The limit can be controlled by gmax.data.size limit)";
+}
+
+// What an interval of gintervals.quantiles takes at the peak of the call beside its values: the quantiles while they
+// are computed and copied, and the data frame; in several processes also the quantiles handed over and the kids'
+// intervals, whose vectors double as they grow. Measured with 3 percentiles in 1D: 74 bytes in one process, 136 in 4.
+static uint64_t interv_quantiles_bytes(bool is_1d, uint64_t num_percentiles, bool multitask)
+{
+	const uint64_t row_bytes = is_1d ? IntervalConverter::INTERV1D_ROW_BYTES : IntervalConverter::INTERV2D_ROW_BYTES;
+	return row_bytes + sizeof(double) + 2 * num_percentiles * sizeof(double) + (multitask ? (num_percentiles + 1) * sizeof(double) + 2 * (is_1d ? sizeof(GInterval) : sizeof(GInterval2D)) : 0);
+}
+
+static void set_interv_quantiles_record_bytes(IntervUtils &iu, bool is_1d, uint64_t num_percentiles, bool multitask)
+{
+	iu.set_record_bytes("gintervals.quantiles", interv_quantiles_bytes(is_1d, num_percentiles, multitask), "intervals");
+}
+
+// The most values of an interval that each of num_processes processes keeps: 8 bytes each beside the results
+static uint64_t max_interv_sample_size(IntervUtils &iu, uint64_t num_intervals, uint64_t num_percentiles, uint64_t num_processes)
+{
+	const uint64_t other = num_intervals * interv_quantiles_bytes(true, num_percentiles, num_processes > 1);
+	return iu.max_sample_size(sizeof(double), num_processes, other);
+}
+
 extern "C" {
 
 SEXP C_gquantiles(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _iterator_policy, SEXP _band, SEXP _envir)
@@ -151,6 +198,7 @@ SEXP C_gquantiles(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _iterator
 		sort(percentiles.begin(), percentiles.end());
 
 		IntervUtils iu(_envir);
+		iu.set_record_func("gquantiles");
 		TrackExprScanner scanner(iu);
 		GIntervalsFetcher1D *intervals1d = NULL;
 		GIntervalsFetcher2D *intervals2d = NULL;
@@ -162,11 +210,16 @@ SEXP C_gquantiles(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _iterator
 		intervals2d->sort();
 		intervals2d->verify_no_overlaps(iu.get_chromkey());
 
-		uint64_t sampling_buf_size = iu.get_max_data_size();
-		uint64_t estimated_bins = iu.estimate_num_bins(_iterator_policy, intervals1d, intervals2d);
+		// Under the memory limit of a job, as many values as fit, in a vector of that size from the start: 8
+		// bytes a value, 16 while the vector grows
+		uint64_t sampling_buf_size = iu.max_sample_size(sizeof(double));
+		const bool bounded_by_memory = sampling_buf_size < iu.get_max_data_size();
+		uint64_t estimated_bins = estimate_num_values(iu, _expr, intervals1d, intervals2d, _iterator_policy, _band);
 		if (estimated_bins > 0 && estimated_bins < sampling_buf_size)
 			sampling_buf_size = estimated_bins;
 		StreamPercentiler<double> sp(sampling_buf_size, iu.get_quantile_edge_data_size(), iu.get_quantile_edge_data_size());
+		if (iu.memory_budget())
+			sp.samples_mutable().reserve(sampling_buf_size);
 
 		for (scanner.begin(_expr, intervals1d, intervals2d, _iterator_policy, _band); !scanner.isend(); scanner.next()) {
 			float val = scanner.last_real(0);
@@ -236,8 +289,7 @@ SEXP C_gquantiles(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _iterator
 				double w = idx - (double)i1;
 				auto pos1 = lower_bound(targets.begin(), targets.end(), i1) - targets.begin();
 				auto pos2 = lower_bound(targets.begin(), targets.end(), i2) - targets.begin();
-				medians[ip->index] = values_at_targets[pos1] * (1.0 - w) +
-				                     values_at_targets[pos2] * w;
+				medians[ip->index] = quantile_interpolate(values_at_targets[pos1], values_at_targets[pos2], w);
 			}
 		} else {
 			// Sub-sampling case (stream > reservoir): existing path uses tail
@@ -250,7 +302,8 @@ SEXP C_gquantiles(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _iterator
 				snprintf(msg, sizeof(msg),
 						"Data size (%llu) exceeds the limit (%llu).\n"
 						"The data was sampled to fit the limit and the resulted quantiles are hence approximate.\n"
-						"(The limit can be controlled by gmax.data.size limit)", (unsigned long long)sp.stream_size(), (unsigned long long)iu.get_max_data_size());
+						"%s", (unsigned long long)sp.stream_size(), (unsigned long long)min(iu.get_max_data_size(), iu.max_sample_size(sizeof(double))),
+						sampling_limit_note(bounded_by_memory));
 				add_pending_diagnostic(iu.get_env(), "warning", msg);
 			}
 		}
@@ -308,6 +361,7 @@ SEXP gquantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 		sort(percentiles.begin(), percentiles.end());
 
 		IntervUtils iu(_envir);
+		iu.set_record_func("gquantiles");
 		TrackExprScanner scanner(iu);
 		GIntervalsFetcher1D *intervals1d = NULL;
 		GIntervalsFetcher2D *intervals2d = NULL;
@@ -329,12 +383,13 @@ SEXP gquantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 		if (num_kids) {
 			// Each kid hands over its values, up to gmax.data.size of them, so that values are sampled only
 			// when all the kids' together exceed gmax.data.size, as in one process. Where they may take more
-			// than get_ram_shm_size(), a kid hands over at most its share of that, or of gmax.data.size if
-			// that is more.
+			// memory than there is (ram_values), a kid hands over at most its share of that. Without a memory
+			// limit of the job the share is at least that of gmax.data.size; under one, memory comes first.
 			const uint64_t max_data_size = iu.get_max_data_size();
-			const uint64_t kid_share = iu.get_kid_buf_size(num_kids, num_kids, sizeof(double));
-			const uint64_t ram_values = iu.get_ram_shm_size() / sizeof(double);
-			const uint64_t estimated_bins = iu.estimate_num_bins(_iterator_policy, intervals1d, intervals2d);
+			const uint64_t fixed_bytes = 4 * sizeof(uint64_t) + 2 * iu.get_quantile_edge_data_size() * sizeof(double);
+			uint64_t kid_share = iu.get_kid_buf_size(num_kids, num_kids, sizeof(double), fixed_bytes);
+			uint64_t ram_values = iu.get_ram_shm_size() / sizeof(double);
+			const uint64_t estimated_bins = estimate_num_values(iu, _expr, intervals1d, intervals2d, _iterator_policy, _band);
 			// The most values the scan can give, 0 if not known: a track's own iterator gives at most one per bp
 			uint64_t max_values = estimated_bins;
 			if (!max_values && Rf_isNull(_iterator_policy)) {
@@ -342,11 +397,38 @@ SEXP gquantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 					max_values += intervals1d->cur_interval().range();
 			}
 
+			if (process_memory_limit()) {
+				// A value takes 8 bytes in the kid, whose vector has its size from the start, and 8 in the
+				// shared memory, which does not get more than its part of the limit (get_ram_shm_size()) beside
+				// the kids' fixed-size parts
+				const uint64_t shm_size = iu.get_ram_shm_size(), fixed_size = num_kids * (fixed_bytes + 2 * sizeof(uint64_t));
+				ram_values = shm_size > fixed_size ? (shm_size - fixed_size) / 2 / sizeof(double) : num_kids;
+				if (iu.memory_budget()) {
+					// (with the default gmax.mem.usage the shared memory has the place for half the budget)
+					if (shm_size > fixed_size)
+						ram_values = (shm_size - fixed_size) / sizeof(double);
+					ram_values = min(ram_values, iu.memory_budget() / (2 * sizeof(double)));
+				}
+			}
+
+			const bool all_fit = (max_values && max_values <= ram_values) || max_data_size <= ram_values / num_kids;
+			// Values that fit in the memory of one process only are read in one
+			if (iu.memory_budget() && !all_fit && estimated_bins && estimated_bins <= iu.memory_budget() / sizeof(double))
+				throw rdb::SingleShard();
+
 			uint64_t kid_rnd_sampling_buf_size = max_data_size;
-			if (!max_values || max_values > ram_values)
-				kid_rnd_sampling_buf_size = min(max_data_size, max(ram_values / num_kids, kid_share));
+			vector<double> kids_scope_share;
+			if (!all_fit) {
+				if (process_memory_limit()) {
+					kids_scope_share = iu.get_kids_scope_share();
+					kid_share = min(max_data_size, max((uint64_t)(ram_values * *max_element(kids_scope_share.begin(), kids_scope_share.end())), (uint64_t)1));
+					kid_rnd_sampling_buf_size = kid_share;
+				} else
+					kid_rnd_sampling_buf_size = min(max_data_size, max(ram_values / num_kids, kid_share));
+			}
 			if (estimated_bins)
 				kid_rnd_sampling_buf_size = min(kid_rnd_sampling_buf_size, estimated_bins);
+			const bool bounded_by_ram = process_memory_limit() ? !all_fit && ram_values < max_data_size : iu.is_data_size_unlimited();
 
 			const uint64_t kid_lowest_vals_buf_size = iu.get_quantile_edge_data_size();
 			const uint64_t kid_highest_vals_buf_size = iu.get_quantile_edge_data_size();
@@ -357,7 +439,7 @@ SEXP gquantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 				if (__builtin_mul_overflow(kid_rnd_sampling_buf_size, (uint64_t)num_kids, &max_records))
 					max_records = numeric_limits<uint64_t>::max();
 				// when the kids' buffers together are larger than this, the values are known to fit into it
-				max_records = min(max_records, max(ram_values, kid_share * num_kids));
+				max_records = min(max_records, process_memory_limit() && !all_fit ? max(ram_values, (uint64_t)num_kids) : max(ram_values, kid_share * num_kids));
 				return iu.distribute_task(4 * sizeof(uint64_t) + (kid_lowest_vals_buf_size + kid_highest_vals_buf_size) * sizeof(double),
 										  sizeof(double), rdb::MT_MODE_MMAP, max_records, num_kids);
 			};
@@ -376,7 +458,15 @@ SEXP gquantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 
 			if (is_kid)
 			{ // child process
+				if (!kids_scope_share.empty())
+					kid_rnd_sampling_buf_size = min(kid_rnd_sampling_buf_size, max((uint64_t)(kids_scope_share[RdbInitializer::get_kid_idx()] * ram_values), (uint64_t)1));
 				StreamPercentiler<double> sp(kid_rnd_sampling_buf_size, kid_lowest_vals_buf_size, kid_highest_vals_buf_size);
+				if (iu.memory_budget()) {
+					uint64_t num_bins = iu.estimate_num_bins(_iterator_policy, iu.get_kid_intervals1d(), iu.get_kid_intervals2d());
+					if (!num_bins)
+						num_bins = max_values;    // of all the kids; what is not written takes no memory
+					sp.samples_mutable().reserve(num_bins ? min(num_bins, kid_rnd_sampling_buf_size) : kid_rnd_sampling_buf_size);
+				}
 				TrackExprScanner scanner(iu);
 
 				for (scanner.begin(_expr, iu.get_kid_intervals1d(), iu.get_kid_intervals2d(), _iterator_policy, _band); !scanner.isend(); scanner.next()) {
@@ -537,9 +627,7 @@ SEXP gquantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 						double w = idx - (double)i1;
 						auto pos1 = lower_bound(targets.begin(), targets.end(), i1) - targets.begin();
 						auto pos2 = lower_bound(targets.begin(), targets.end(), i2) - targets.begin();
-						double v1 = values_at_targets[pos1];
-						double v2 = values_at_targets[pos2];
-						medians[ip->index] = v1 * (1.0 - w) + v2 * w;
+						medians[ip->index] = quantile_interpolate(values_at_targets[pos1], values_at_targets[pos2], w);
 					}
 				} else {
 					// Sub-sampling path: the kids' values exceed gmax.data.size, or a
@@ -622,9 +710,12 @@ SEXP gquantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 					// calculate the percentiles
 					if (calc_medians(sp, percentiles, medians, 0))
 						add_pending_diagnostic(iu.get_env(), "warning",
-								iu.is_data_size_unlimited() ?
+								bounded_by_ram ?
+								(process_memory_limit() ?
 								"The data was sampled to fit the limit and the resulted quantiles are hence approximate.\n"
-								"(gmax.data.size sets no limit, so the samples were bounded by half the RAM, at most gmax.mem.usage)" :
+								"(The samples were bounded by the memory limit of the job, at most gmax.mem.usage)" :
+								"The data was sampled to fit the limit and the resulted quantiles are hence approximate.\n"
+								"(gmax.data.size sets no limit, so the samples were bounded by half the RAM, at most gmax.mem.usage)") :
 								"The data was sampled to fit the limit and the resulted quantiles are hence approximate.\n"
 								"(The limit can be controlled by gmax.data.size limit)");
 				}
@@ -697,6 +788,7 @@ SEXP gintervals_quantiles(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 		sort(percentiles.begin(), percentiles.end());
 
 		IntervUtils iu(_envir);
+		iu.set_record_func("gintervals.quantiles");
 		TrackExprScanner scanner(iu);
 		int64_t cur_interval_idx = -1;
 
@@ -731,10 +823,16 @@ SEXP gintervals_quantiles(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 			verror("The type of iterator is currently not supported by the function");
 
 		vector<double> medians;
-		uint64_t sampling_buf_size = iu.get_max_data_size();
+		set_interv_quantiles_record_bytes(iu, scanner.get_iterator()->is_1d(), num_percentiles, false);
+		if (!do_big_intervset_out)
+			iu.verify_memory(num_intervals);
+		uint64_t sampling_buf_size = max_interv_sample_size(iu, num_intervals, num_percentiles, 1);
+		const bool bounded_by_memory = sampling_buf_size < iu.get_max_data_size();
 		if (estimated_bins > 0 && estimated_bins < sampling_buf_size)
 			sampling_buf_size = estimated_bins;
 		StreamPercentiler<double> sp(sampling_buf_size, iu.get_quantile_edge_data_size(), iu.get_quantile_edge_data_size());
+		if (iu.memory_budget())
+			sp.samples_mutable().reserve(sampling_buf_size);
 		bool generate_warning = false;
 		SEXP answer = R_NilValue;
 
@@ -907,7 +1005,7 @@ SEXP gintervals_quantiles(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 			snprintf(msg, sizeof(msg),
 					"Data size in one or more intervals exceeds the limit (%llu).\n"
 					"The data was sampled to fit the limit and the resulted quantiles are hence approximate.\n"
-					"(The limit can be controlled by gmax.data.size limit)", (unsigned long long)iu.get_max_data_size());
+					"%s", (unsigned long long)(bounded_by_memory ? sampling_buf_size : iu.get_max_data_size()), sampling_limit_note(bounded_by_memory));
 			add_pending_diagnostic(iu.get_env(), "warning", msg);
 		}
 		
@@ -947,6 +1045,7 @@ SEXP gintervals_quantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentil
 		sort(percentiles.begin(), percentiles.end());
 
 		IntervUtils iu(_envir);
+		iu.set_record_func("gintervals.quantiles");
 
 		GIntervalsFetcher1D *intervals1d = NULL;
 		GIntervalsFetcher2D *intervals2d = NULL;
@@ -979,10 +1078,38 @@ SEXP gintervals_quantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentil
 
 		// a kid holds the values of one interval at a time, up to gmax.data.size of them, as one process does
 		uint64_t kid_rnd_sampling_buf_size = iu.get_max_data_size();
+		bool bounded_by_memory = false;
+		if (iu.memory_budget()) {
+			set_interv_quantiles_record_bytes(iu, is_1d_iterator, num_percentiles, true);
+			if (!do_big_intervset_out)
+				iu.verify_memory(num_intervals);
+			// (together, the kids hold at most the values of all the intervals)
+			const uint64_t num_bins = estimate_num_values(iu, _expr, intervals1d, intervals2d, _iterator_policy, _band);
+			const uint64_t one_fits = max_interv_sample_size(iu, num_intervals, num_percentiles, 1);
+			if (!num_bins || num_bins > one_fits) {
+				const uint64_t fits = max_interv_sample_size(iu, num_intervals, num_percentiles, num_kids);
+				bounded_by_memory = fits < kid_rnd_sampling_buf_size;
+				kid_rnd_sampling_buf_size = min(kid_rnd_sampling_buf_size, fits);
+
+				// an interval whose values fit in the memory of one process only
+				if (num_bins && bounded_by_memory && is_1d_iterator) {
+					GIntervals largest(1);
+					for (intervals1d->begin_iter(); !intervals1d->isend(); intervals1d->next()) {
+						if (intervals1d->cur_interval().range() > largest.front().range())
+							largest.front() = intervals1d->cur_interval();
+					}
+					const uint64_t most_bins = estimate_num_values(iu, _expr, &largest, intervals2d, _iterator_policy, _band);
+					if (most_bins > fits && most_bins <= one_fits)
+						throw rdb::SingleShard();
+				}
+			}
+		}
 		uint64_t estimated_bins = iu.estimate_num_bins(_iterator_policy, intervals1d, intervals2d);
 		if (estimated_bins > 0 && estimated_bins < kid_rnd_sampling_buf_size)
 			kid_rnd_sampling_buf_size = estimated_bins;
 		StreamPercentiler<double> sp(kid_rnd_sampling_buf_size, iu.get_quantile_edge_data_size(), iu.get_quantile_edge_data_size());
+		if (iu.memory_budget())
+			sp.samples_mutable().reserve(kid_rnd_sampling_buf_size);
 
 		if (do_big_intervset_out) {
 			vector<GIntervalsBigSet1D::ChromStat> chromstats1d;
@@ -1258,7 +1385,7 @@ SEXP gintervals_quantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentil
 			snprintf(msg, sizeof(msg),
 					"Data size in one or more intervals exceeds the limit (%llu).\n"
 					"The data was sampled to fit the limit and the resulted quantiles are hence approximate.\n"
-					"(The limit can be controlled by gmax.data.size limit)", (unsigned long long)iu.get_max_data_size());
+					"%s", (unsigned long long)(bounded_by_memory ? kid_rnd_sampling_buf_size : iu.get_max_data_size()), sampling_limit_note(bounded_by_memory));
 			add_pending_diagnostic(iu.get_env(), "warning", msg);
 		}
 		
@@ -1309,9 +1436,11 @@ SEXP gbins_quantiles(SEXP _track_exprs, SEXP _breaks, SEXP _include_lowest, SEXP
 		sort(percentiles.begin(), percentiles.end());
 
 		IntervUtils iu(_envir);
+		iu.set_record_func("gbins.quantiles");
 		TrackExprScanner scanner(iu);
 		unsigned totalbins = bins_manager.get_total_bins();
 		iu.verify_max_data_size(totalbins, "Result");
+		iu.verify_memory_now("gbins.quantiles", totalbins, sizeof(StreamPercentiler<double>) + 2 * percentiles.size() * sizeof(double), "bins");
 		vector< StreamPercentiler<double> > sps(bins_manager.get_total_bins());
 		vector<double> vals(bins_manager.get_num_bin_finders());
 		GIntervalsFetcher1D *intervals1d = NULL;
@@ -1334,6 +1463,9 @@ SEXP gbins_quantiles(SEXP _track_exprs, SEXP _breaks, SEXP _include_lowest, SEXP
 
 		int64_t data_size = 0;
 
+		// (the vectors of the values double as they grow)
+		iu.set_record_bytes("gbins.quantiles", 2 * sizeof(double), "values", sizeof(double));
+
 		for (scanner.begin(_track_exprs, intervals1d, intervals2d, _iterator_policy, _band); !scanner.isend(); scanner.next()) {
 			float val = scanner.last_real(0);
 
@@ -1348,6 +1480,7 @@ SEXP gbins_quantiles(SEXP _track_exprs, SEXP _breaks, SEXP _include_lowest, SEXP
 					uint64_t old_buf_size = sp.cur_rnd_sampling_buf_size();
 					sp.add(val, r_unif_rand);
 					data_size += sp.cur_rnd_sampling_buf_size() - old_buf_size;
+					iu.verify_collected(data_size);
 					if ((uint64_t)data_size > iu.get_max_data_size())
 						verror("Memory limit was reached. To reduce memory usage you can lower down the number of bins.\n"
 								"Note: the memory limit is controlled via gmax.data.size option (see options, getOptions).");

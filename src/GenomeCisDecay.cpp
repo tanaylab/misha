@@ -29,6 +29,7 @@ SEXP C_gcis_decay(SEXP _expr, SEXP _breaks, SEXP _src_intervals, SEXP _domain_in
 
 		IntervUtils iu(_envir);
 		iu.verify_max_data_size(bin_finder.get_numbins(), "Result");
+		iu.verify_memory_now("gcis_decay", bin_finder.get_numbins(), 4 * sizeof(double), "bins");
 		vector<uint64_t> inter_domain_dist(bin_finder.get_numbins(), 0);
 		vector<uint64_t> intra_domain_dist(bin_finder.get_numbins(), 0);
 

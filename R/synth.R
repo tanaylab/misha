@@ -99,8 +99,10 @@
 
 # The most bases a chunk of gsynth.train / gsynth.sample holds: max_chunk_size, by default
 # gmax.data.size times the bin size of the iterator, so that the bins of a chunk fit in one
-# gextract. Without a fixed bin size the default is one chunk.
-.gsynth_max_chunk_bases <- function(max_chunk_size, binsize) {
+# gextract. Without a fixed bin size the default is one chunk. Under a memory limit of the job the
+# bins of total_bases that do not fit together are cut into chunks that num_cores processes hold at
+# once.
+.gsynth_max_chunk_bases <- function(max_chunk_size, binsize, total_bases = 0, num_cores = NULL) {
     if (!is.null(max_chunk_size)) {
         if (!is.numeric(max_chunk_size) || length(max_chunk_size) != 1 || is.na(max_chunk_size) || max_chunk_size < 1) {
             stop("max_chunk_size must be a positive number of bases", call. = FALSE)
@@ -110,7 +112,14 @@
     if (is.null(binsize)) {
         return(Inf)
     }
-    .gmax_data_size() * binsize
+    max_bases <- .gsynth_max_bins() * binsize
+    if (total_bases > max_bases) .gsynth_max_bins(1 / .gsynth_process_budget(num_cores)) * binsize else max_bases
+}
+
+# The bins of a chunk whose values gextract holds, with those it was already made of: gmax.data.size, or
+# as many as fit under a memory limit of the job, at about 150 bytes each
+.gsynth_max_bins <- function(share = 1) {
+    if (.process_memory_limit() > 0) .gmax_rows(150, share) else .gmax_data_size()
 }
 
 # The processes that gsynth.train / gsynth.sample in chunks run at once: num_cores, by default
@@ -325,7 +334,7 @@
         )
     }
 
-    max_bins <- .gmax_data_size()
+    max_bins <- .gsynth_max_bins()
     if (is.null(binsize) || !is.finite(max_bins) || !nrow(intervals) ||
         sum(.gsynth_row_bases(intervals, binsize)) / binsize <= max_bins) {
         data <- gextract(exprs, intervals = intervals, iterator = iterator)
@@ -955,7 +964,7 @@ gsynth.cell_merge <- function(model, cell_merge, bin_merge = NULL) {
 #'
 #' @details
 #' \strong{Seeding caveat.} \code{\link{gsynth.sample}} initializes the first
-#' \code{k} bases of each sampling interval by uniform random draw, so those
+#' \code{k} bases of each sampling interval without a context, so those
 #' seed bases may themselves contain \code{pattern}. If the seed lands on a
 #' state k-mer that already contains \code{pattern} as a substring, every
 #' possible next base would extend that occurrence and thus be forbidden; such
@@ -1048,7 +1057,7 @@ gsynth.forbid_kmer <- function(model, pattern, check = TRUE) {
     # Any state whose k-mer already contains `pattern` as a substring has no
     # legal next base (every extension still contains the pattern). Such a
     # state is unreachable from a pattern-free Markov walk but IS reachable
-    # via the uniform-random seeding step in gsynth.sample (see seeding caveat
+    # via the seeding step in gsynth.sample (see seeding caveat
     # above). Fall back to uniform over all 4 bases so the chain can eventually
     # slide the pattern out of the k-mer state window.
     trapped_state <- rowSums(legal_next) == 0L
@@ -1516,7 +1525,7 @@ gsynth.train <- function(...,
     # summed counts of the chunks are those of all the intervals at once
     chunks <- .gsynth_chunk_rows(
         .gsynth_row_bases(intervals, binsize),
-        .gsynth_max_chunk_bases(max_chunk_size, binsize)
+        .gsynth_max_chunk_bases(max_chunk_size, binsize, sum(.gsynth_row_bases(intervals, binsize)), num_cores)
     )
     n_workers <- .gsynth_num_workers(allow_parallel, num_cores, length(chunks))
 
@@ -2152,6 +2161,28 @@ gsynth.convert <- function(input_file, output_file, compress = FALSE) {
     })
 }
 
+# The CDF of the model's marginal base distribution: the k-mer counts of all bins and contexts, summed
+# per base. The bases gsynth.sample() has no context or bin for are drawn from it. NULL (uniform) for a
+# model without counts.
+.gsynth_marginal_cdf <- function(model) {
+    counts <- model$model_data$counts
+    if (!length(counts)) {
+        return(NULL)
+    }
+    total <- numeric(4)
+    for (bin in counts) {
+        if (is.matrix(bin) && ncol(bin) == 4) {
+            total <- total + unname(colSums(bin))
+        }
+    }
+    if (!all(is.finite(total)) || sum(total) <= 0) {
+        return(NULL)
+    }
+    cdf <- cumsum(total / sum(total))
+    cdf[4] <- 1
+    cdf
+}
+
 #' Sample a synthetic genome from a trained Markov model
 #'
 #' Generates a synthetic genome by sampling from a trained stratified Markov
@@ -2262,15 +2293,16 @@ gsynth.convert <- function(input_file, output_file, compress = FALSE) {
 #' output, so gaps and centromeres remain N rather than being fabricated as
 #' ACGT. Where the sampler still has to fill an N-adjacent k-mer context
 #' (the first k bp inside an interval, or any k-mer window containing a
-#' preserved N), it falls back to uniform random base selection until a
-#' valid context is re-established. Similarly, if a bin has no learned
+#' preserved N), it draws bases from the model's marginal base distribution
+#' (its k-mer counts summed over all bins and contexts; uniform for a model
+#' without counts) until a valid context is re-established. Similarly, if a bin has no learned
 #' statistics (sparse bin with NA CDF), uniform sampling is used for that
 #' position. Pass \code{preserve_n = FALSE} to recover the pre-5.6.22
 #' behavior of sampling every position regardless of the reference.
 #'
 #' \strong{Positions without a bin:} A position without a bin (in a row
 #' without iterator intervals, or where a track value is \code{NaN} or outside
-#' the breaks) is drawn uniformly from A, C, G and T; with
+#' the breaks) is drawn from the model's marginal base distribution; with
 #' \code{preserve_n = TRUE} an N in the reference is still kept as N.
 #'
 #' \strong{Sparse bins:} If the model has sparse bins (from \code{min_obs} during
@@ -2558,6 +2590,7 @@ gsynth.sample <- function(model,
     # Create dummy breaks that give total_bins bins (length = total_bins + 1)
     dummy_breaks <- seq(0, model$total_bins, length.out = model$total_bins + 1)
 
+    fallback_cdf <- .gsynth_marginal_cdf(model)
     sample_chunk <- function(chunk_intervals, bins, path, format_int) {
         .gcall(
             "C_gsynth_sample",
@@ -2574,7 +2607,7 @@ gsynth.sample <- function(model,
             n_samples,
             as.integer(k),
             as.logical(preserve_n),
-            NULL, # bases without a valid context or bin are drawn uniformly
+            fallback_cdf, # bases without a valid context or bin
             .misha_env()
         )
     }
@@ -2582,7 +2615,7 @@ gsynth.sample <- function(model,
     # Chunks of whole rows, in genome order, as the C++ sampler outputs them: the chunks then
     # join in its order. A call of one chunk draws from seed as is.
     binsize <- if (n_dims == 0) NULL else .gsynth_binsize(.iterator)
-    max_bases <- .gsynth_max_chunk_bases(max_chunk_size, binsize)
+    max_bases <- .gsynth_max_chunk_bases(max_chunk_size, binsize, sum(.gsynth_row_bases(intervals, binsize)), num_cores)
     chunks <- list(seq_len(nrow(intervals)))
     if (sum(.gsynth_row_bases(intervals, binsize)) > max_bases) {
         chrom_order <- match(as.character(.gnormalize_chrom_names(intervals)$chrom), as.character(gintervals.all()$chrom))

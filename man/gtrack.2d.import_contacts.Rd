@@ -20,7 +20,8 @@ gtrack.2d.import_contacts(
 
 \item{contacts}{vector of contacts files}
 
-\item{fends}{name of fragment ends file}
+\item{fends}{name of fragment ends file, such as the '.fends' file of
+\code{\link{gdb.install_redb}}}
 
 \item{allow.duplicates}{if 'TRUE' duplicated contacts are allowed}
 

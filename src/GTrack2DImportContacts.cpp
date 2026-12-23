@@ -1,3 +1,4 @@
+#include <cinttypes>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -838,7 +839,7 @@ static uint64_t process_contacts_as_fends(IntervUtils &iu, SEXP _contacts, SEXP 
 			break;
 
 		if (fields.size() != fends_cols_total)
-			verror("Error reading fragment ends file %s, line %ld: invalid file format", fends_fname, lineno);
+			verror("Error reading fragment ends file %s, line %" PRId64 ": invalid file format", fends_fname, lineno);
 
 		const char *fendid_str = fields[fends_col_idx[COL_FEND]].c_str();
 		const char *chr_str = fields[fends_col_idx[COL_CHR]].c_str();
@@ -847,14 +848,14 @@ static uint64_t process_contacts_as_fends(IntervUtils &iu, SEXP _contacts, SEXP 
 		errno = 0;
 		fendid = strtoll(fendid_str, &endptr, 10);
 		if (*endptr || endptr == fendid_str)
-			verror("Error reading fragment ends file %s, line %ld: invalid %s", fends_fname, lineno, FENDS_COLS[COL_FEND]);
+			verror("Error reading fragment ends file %s, line %" PRId64 ": invalid %s", fends_fname, lineno, FENDS_COLS[COL_FEND]);
 
 		if (fendid < 0 || errno == ERANGE || fendid > MAX_FEND_ID)
-			verror("Error reading fragment ends file %s, line %ld: %s %s is out of range (0 - %lld)", fends_fname, lineno,
+			verror("Error reading fragment ends file %s, line %" PRId64 ": %s %s is out of range (0 - %lld)", fends_fname, lineno,
 				   FENDS_COLS[COL_FEND], fendid_str, (long long)MAX_FEND_ID);
 
 		if (fends.chromid(fendid) != FendIndex::NOT_LISTED)
-			verror("Error reading fragment ends file %s, line %ld: %s %lld appears more than once", fends_fname, lineno,
+			verror("Error reading fragment ends file %s, line %" PRId64 ": %s %lld appears more than once", fends_fname, lineno,
 				   FENDS_COLS[COL_FEND], (long long)fendid);
 
 		// Use chromosome name as-is (no forced chr prefix)
@@ -864,12 +865,12 @@ static uint64_t process_contacts_as_fends(IntervUtils &iu, SEXP _contacts, SEXP 
 
 		coord = strtoll(coord_str, &endptr, 10);
 		if (*endptr)
-			verror("Error reading fragment ends file %s, line %ld: invalid %s", fends_fname, lineno, FENDS_COLS[COL_COORD]);
+			verror("Error reading fragment ends file %s, line %" PRId64 ": invalid %s", fends_fname, lineno, FENDS_COLS[COL_COORD]);
 
 		if (chromid == FendIndex::UNKNOWN_CHROM)
 			unknown.record(chr_str);
 		else if (coord < 0 || coord >= (int64_t)iu.get_chromkey().get_chrom_size(chromid))
-			verror("Error reading fragment ends file %s, line %ld: %s is out of range", fends_fname, lineno, FENDS_COLS[COL_COORD]);
+			verror("Error reading fragment ends file %s, line %" PRId64 ": %s is out of range", fends_fname, lineno, FENDS_COLS[COL_COORD]);
 		else
 			matched_chromids.insert(chromid);
 
@@ -915,7 +916,7 @@ static uint64_t process_contacts_as_fends(IntervUtils &iu, SEXP _contacts, SEXP 
 					break;
 
 				if (fields.size() != contacts_cols_total)
-					verror("Error reading contacts ends file %s, line %ld: invalid file format", contacts_fname, lineno);
+					verror("Error reading contacts ends file %s, line %" PRId64 ": invalid file format", contacts_fname, lineno);
 
 				const char *fend1_str = fields[contacts_col_idx[COL_FEND1]].c_str();
 				const char *fend2_str = fields[contacts_col_idx[COL_FEND2]].c_str();
@@ -923,21 +924,21 @@ static uint64_t process_contacts_as_fends(IntervUtils &iu, SEXP _contacts, SEXP 
 
 				fend1 = strtoll(fend1_str, &endptr, 10);
 				if (*endptr)
-					verror("Error reading contacts file %s, line %ld: invalid %s", contacts_fname, lineno, CONTACTS_COLS[COL_FEND1]);
+					verror("Error reading contacts file %s, line %" PRId64 ": invalid %s", contacts_fname, lineno, CONTACTS_COLS[COL_FEND1]);
 				int chromid1 = fends.chromid(fend1);
 				if (chromid1 < 0)
 					continue;
 
 				fend2 = strtoll(fend2_str, &endptr, 10);
 				if (*endptr)
-					verror("Error reading contacts file %s, line %ld: invalid %s", contacts_fname, lineno, CONTACTS_COLS[COL_FEND2]);
+					verror("Error reading contacts file %s, line %" PRId64 ": invalid %s", contacts_fname, lineno, CONTACTS_COLS[COL_FEND2]);
 				int chromid2 = fends.chromid(fend2);
 				if (chromid2 < 0)
 					continue;
 
 				value = strtod(value_str, &endptr);
 				if (*endptr)
-					verror("Error reading contacts file %s, line %ld: invalid %s", contacts_fname, lineno, CONTACTS_COLS[COL_COUNT]);
+					verror("Error reading contacts file %s, line %" PRId64 ": invalid %s", contacts_fname, lineno, CONTACTS_COLS[COL_COUNT]);
 
 				int64_t coord1 = fends.coord(fend1);
 				int64_t coord2 = fends.coord(fend2);
@@ -963,7 +964,8 @@ static int64_t contacts_num_subtrees(const IntervUtils &iu, const PairFiles &pai
 {
 	int64_t num_contacts = pair_files.size / CONTACT_RECORD_SIZE;
 
-	return pair_num_subtrees(iu, pair_files.chromid1 == pair_files.chromid2 ? 2 * num_contacts : num_contacts);
+	return pair_num_subtrees(iu, pair_files.chromid1 == pair_files.chromid2 ? 2 * num_contacts : num_contacts,
+						   pair_files.chromid1 == pair_files.chromid2 ? CONTACT_MEM / 2 : CONTACT_MEM);
 }
 
 // STAGE 2 for a chromosome pair whose quad trees have several subtrees: splits its contacts into one file per
@@ -1086,7 +1088,7 @@ static void write_pair(IntervUtils &iu, const string &dirname, const PairFiles &
 				sum += contacts[j].value;
 
 			if (j - i > 1 && !allow_duplicates)
-				verror("Duplicated contact (%s, %ld)-(%s, %ld)", iu.id2chrom(chromid1).c_str(), coord1, iu.id2chrom(chromid2).c_str(), coord2);
+				verror("Duplicated contact (%s, %" PRId64 ")-(%s, %" PRId64 ")", iu.id2chrom(chromid1).c_str(), coord1, iu.id2chrom(chromid2).c_str(), coord2);
 
 			float value = sum;
 

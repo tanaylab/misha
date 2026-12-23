@@ -45,6 +45,12 @@ SEXP C_gsample(SEXP _expr, SEXP _num_samples, SEXP _intervals, SEXP _iterator_po
 		intervals2d->sort();
 		intervals2d->verify_no_overlaps(iu.get_chromkey());
 		TrackExprScanner scanner(iu);
+
+		// the reservoir and the vector made of it
+		iu.set_record_bytes("gsample", 2 * sizeof(double), "samples", sizeof(double));
+		const uint64_t num_bins = iu.estimate_num_bins(_iterator_policy, intervals1d, intervals2d);
+		if (num_bins)
+			iu.verify_memory(min((uint64_t)num_samples, num_bins));
 		StreamSampler<double> sampler(num_samples, true);
 
 		for (scanner.begin(_expr, intervals1d, intervals2d, _iterator_policy, _band); !scanner.isend(); scanner.next()) {

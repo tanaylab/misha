@@ -6,7 +6,10 @@
 #'
 #' This function intersects each two-dimensional interval from 'intervals' with
 #' 'band'. If the intersection is not empty, the interval is shrunk to the
-#' minimal rectangle that contains the band and added to the return value.
+#' minimal rectangle that contains the intersection and added to the return
+#' value. A band \code{c(d1, d2)} holds the points with
+#' \code{d1 <= x - y < d2}, so the rectangle stops one base before the 'd2'
+#' diagonal.
 #'
 #' If 'intervals.set.out' is not 'NULL' the result is saved as an intervals
 #' set. Use this parameter if the result size exceeds the limits of the
@@ -30,11 +33,12 @@
 #'
 #' @export gintervals.2d.band_intersect
 gintervals.2d.band_intersect <- function(intervals = NULL, band = NULL, intervals.set.out = NULL) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(intervals)) {
         stop("Usage: gintervals.2d.band_intersect(intervals, band = NULL, intervals.set.out = NULL)", call. = FALSE)
     }
 
-    intervals <- .gscope_expand_2d(rescue_ALLGENOME(intervals, substitute(intervals)))
+    intervals <- .gscope_expand_2d(intervals)
 
     intervals.set.out <- do.call(.gexpr2str, list(substitute(intervals.set.out)), envir = parent.frame())
 
@@ -328,11 +332,12 @@ gintervals.2d.union <- function(intervals1 = NULL, intervals2 = NULL) {
 #'
 #' @export gintervals.canonic
 gintervals.canonic <- function(intervals = NULL, unify_touching_intervals = TRUE) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(intervals)) {
         stop("Usage: gintervals.canonic(intervals, unify_touching_intervals = TRUE)", call. = FALSE)
     }
 
-    intervals <- .gscope_expand_2d(rescue_ALLGENOME(intervals, substitute(intervals)))
+    intervals <- .gscope_expand_2d(intervals)
 
     res <- .gcall("gintervcanonic", intervals, unify_touching_intervals, .misha_env())
     res
@@ -663,6 +668,8 @@ gintervals.force_range <- function(intervals = NULL, intervals.set.out = NULL) {
     # Fast path: for plain data frames, process all at once (vectorized)
     # This avoids per-chromosome iteration which is O(n*m) for n rows and m chromosomes
     if (is.data.frame(intervals) && is.null(intervals.set.out)) {
+        # (the coordinates are made again twice, with the names of the chromosomes)
+        .gverify_memory("gintervals.force_range", nrow(intervals), 160)
         intervals <- clip_to_range(intervals)
 
         .gverify_max_data_size(nrow(intervals), arguments = "intervals.set.out")
@@ -732,6 +739,7 @@ gintervals.expand <- function(intervals = NULL, expansion = NULL) {
     if (is.character(intervals)) {
         intervals <- gintervals.load(intervals)
     }
+    .gverify_memory("gintervals.expand", nrow(intervals), 170)
     intervals$start <- intervals$start - expansion
     intervals$end <- intervals$end + expansion
     gintervals.force_range(intervals)
@@ -779,6 +787,7 @@ gintervals.promoters <- function(intervals = NULL, upstream = 500, downstream = 
     if (!"strand" %in% colnames(intervals)) {
         stop("intervals must have a strand column (1, -1 or 0)", call. = FALSE)
     }
+    .gverify_memory("gintervals.promoters", nrow(intervals), 230)
     strand <- intervals$strand
     if (!all(strand %in% c(-1, 0, 1))) {
         stop("strand must be 1, -1 or 0", call. = FALSE)
@@ -1220,12 +1229,13 @@ gintervals.intersect <- function(intervals1 = NULL, intervals2 = NULL, intervals
 #'
 #' @export gintervals.chrom_sizes
 gintervals.chrom_sizes <- function(intervals = NULL) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(intervals)) {
         stop("Usage: gintervals.chrom_sizes(intervals)", call. = FALSE)
     }
     .gcheckroot()
 
-    intervals <- .gscope_expand_2d(rescue_ALLGENOME(intervals, substitute(intervals)))
+    intervals <- .gscope_expand_2d(intervals)
 
     if (.gintervals.is_bigset(intervals)) {
         if (.gintervals.big.is1d(intervals)) {

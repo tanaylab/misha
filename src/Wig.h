@@ -1,85 +1,46 @@
 #ifndef WIG_H_
 #define WIG_H_
 
+#include <cinttypes>
 #include <cstdint>
 #include <cstring>
 #include <string>
 #include <vector>
-#include "BufferedFile.h"
 #include "GenomeChromKey.h"
-#include "GIntervals.h"
-#include "UnknownChroms.h"
+#include "TGLException.h"
+#include "TrackImport.h"
 
 using namespace std;
 
 //----------------------------------------------------------------------------
-// Wig class parses file in WIG or BedGraph formats and returns its data
+// Wig class reads a file in WIG or BedGraph formats from start to end, and passes its records on as it
+// reads them.
+//
+// The records of a chromosome must be together, sorted, and must not overlap. A record that runs past the end
+// of its chromosome is clipped to it, and one that starts at or past the end is dropped. Records on
+// chromosomes that the database lacks are skipped, once their line is parsed.
 //
 // !!!!!!!!! IN CASE OF ERROR THIS CLASS THROWS TGLException  !!!!!!!!!!!!!!!!
 
 class Wig {
 public:
-	enum Errors { FILE_ERROR, INVALID_FORMAT, BAD_CHROM, BAD_START, BAD_STEP, BAD_SPAN, BAD_VAL, BAD_COORD };
+	// The errors that read() throws of type Wig: the text is not that of a WIG / BedGraph file
+	enum Errors { INVALID_FORMAT, BAD_START, BAD_STEP, BAD_SPAN, BAD_VAL, BAD_COORD };
 
-	Wig() {}
-	Wig(const GenomeChromKey &chromkey, const string &filename, bool ignore_unknown_chroms) { init(chromkey, filename, ignore_unknown_chroms); }
+	Wig(TextLines &text, const GenomeChromKey &chromkey, RecordSink &sink, ImportReport &report) :
+		m_text(text), m_chromkey(chromkey), m_sink(sink), m_report(report), m_seen(chromkey.get_num_chroms(), false) {}
 
-	void init(const GenomeChromKey &chromkey, const string &filename, bool ignore_unknown_chroms);
+	// Reads the file. The errors of single records do not end the reading: see get_error(). No record is
+	// passed on after the first of them.
+	void read();
 
-	// returns true if data for chromosome exists; (float)udata of each interval contains the value
-	bool get_data(int chromid, GIntervals &intervals);
-
-	// Chromosome names that appear in the file but do not exist in the genome database.
-	const UnknownChroms &get_unknown_chroms() const { return m_unknown_chroms; }
-
-	// Number of database chromosomes for which the file contains data.
-	uint64_t get_num_matched_chroms() const;
-
-	// Records read by get_data() that ran past the end of their chromosome: clipped to it, or
-	// dropped when they start at or past it; and the first of them in the file, "line N: (chrom,
-	// start, end), chromosome size N" ("" if none)
-	uint64_t get_num_clipped() const { return m_num_clipped; }
-	uint64_t get_num_dropped() const { return m_num_dropped; }
-	const string &get_first_clipped() const { return m_first_clipped; }
+	// The error of records that are not intervals, whose span exceeds the step, or that overlap. Empty if
+	// there is none.
+	const string &get_error() const { return m_overlap.chromid < m_bad_record.chromid ? m_overlap.msg : m_bad_record.msg; }
 
 private:
 	enum { CHROM_FIELD, START_FIELD, STEP_FIELD, SPAN_FIELD, NUM_FIELDS };
-	enum RecordType { FIXED_STEP_REC, VAR_STEP_REC, VAL_REC, COORD_VAL_REC, BEDGRAPH_REC };
-
-	struct FixedStepRec {
-		int     chromid;
-		int64_t start;
-		int64_t step;
-		int64_t span;
-	};
-
-	struct VarStepRec {
-		int     chromid;
-		int64_t span;
-	};
-
-	struct CoordValRec {
-		int64_t coord;
-		float   val;
-	};
-
-	struct BedGraph {
-		int     chromid;
-		int64_t start;
-		int64_t end;
-		float   val;
-	};
-
-	struct Rec {
-		RecordType type;
-		union {
-			FixedStepRec fixed_step;
-			VarStepRec   var_step;
-			CoordValRec  coord_val;
-			float        val;
-			BedGraph     bedgraph;
-		};
-	};
+	enum Section { NONE, FIXED_STEP, VAR_STEP, BEDGRAPH };
 
 	// A field of the line being parsed: NUL-terminated in the line buffer. len is its full
 	// length, which a NUL byte inside the field makes longer than strlen(str).
@@ -93,44 +54,32 @@ private:
 
 	static string FIELDS_STRS[NUM_FIELDS];
 
-	GenomeChromKey *m_chromkey;
-	vector<float>   m_chrom_data;
-	vector<long>    m_chrom_fpos;
-	vector<int64_t> m_chrom_lineno;
-	BufferedFile    m_bfile;
-	bool            m_ignore_unknown_chroms;
-	UnknownChroms   m_unknown_chroms;
+	TextLines            &m_text;
+	const GenomeChromKey &m_chromkey;
+	RecordSink           &m_sink;
+	ImportReport         &m_report;
+	vector<Field>         m_fields;
 
-	// The file is read a block at a time into m_buf and split into fields in place.
-	// [m_buf_pos, m_buf_end) is the part not parsed yet; m_buf[0] is at offset m_buf_fpos.
-	vector<char>    m_buf;
-	size_t          m_buf_pos{0};
-	size_t          m_buf_end{0};
-	int64_t         m_buf_fpos{0};
-	bool            m_file_end{false};
-	vector<Field>   m_fields;
+	vector<bool>          m_seen;                 // the database's chromosomes that the file named
+	string                m_last_chrom;           // the last name looked up and its id
+	int                   m_last_chromid{-1};
+	bool                  m_has_last_chrom{false};
 
-	uint64_t        m_num_clipped{0};
-	uint64_t        m_num_dropped{0};
-	string          m_first_clipped;
-	int64_t         m_first_clipped_line{-1};
+	// The chromosome of the records being read, -1 for one the database does not have
+	int                   m_chromid{-1};
+	int64_t               m_chromsize{0};
+	int64_t               m_last_end{0};          // of the previous record of the chromosome
 
-	// Notes a record that runs past the end of the chromosome; returns true if it is to be dropped
-	bool clip(int chromid, int64_t start, int64_t end, int64_t lineno);
+	RecordError           m_bad_record;
+	RecordError           m_overlap;
 
-	// The last chromosome name looked up and its id (-1: not in the database)
-	string          m_last_chrom;
-	int             m_last_chromid{-1};
-	bool            m_has_last_chrom{false};
+	void split_fields(char *line, size_t len);
+	void parse_line(int64_t lineno, Section &section, int64_t &start, int64_t &step, int64_t &span);
+	void set_chrom(const char *chrom);
+	void add(int64_t start, int64_t end, float val, int64_t lineno);
 
-	int64_t tell() const { return m_buf_fpos + m_buf_pos; }
-	void    seek(int64_t pos);
-	bool    next_line(char *&line, size_t &len, bool &terminated);
-	int     split_fields();
+	const char *fname() const { return m_text.name(); }
 
-	bool read_record(Rec &rec, int64_t &lineno);
-
-	int     str2chromid(const char *str, int64_t lineno);
 	int64_t str2span(const char *str, int64_t lineno);
 	int64_t str2step(const char *str, int64_t lineno);
 	int64_t str2start(const char *str, int64_t lineno);
@@ -141,35 +90,12 @@ private:
 
 //-------------------------------------IMPLEMENTATION -----------------------------------------
 
-// Consecutive records nearly always name the same chromosome: the last name is looked up once
-inline int Wig::str2chromid(const char *str, int64_t lineno)
-{
-	size_t len = strlen(str);
-
-	if (m_has_last_chrom && len == m_last_chrom.size() && !memcmp(str, m_last_chrom.data(), len))
-		return m_last_chromid;
-
-	int chromid;
-	try {
-		chromid = m_chromkey->chrom2id(str);
-	} catch (TGLException &e) {
-		if (!m_ignore_unknown_chroms)
-			TGLError<Wig>(BAD_CHROM, "WIG file %s, line %ld: %s\n", m_bfile.file_name().c_str(), lineno, e.msg());
-		m_unknown_chroms.record(str);
-		chromid = -1;
-	}
-	m_last_chrom.assign(str, len);
-	m_last_chromid = chromid;
-	m_has_last_chrom = true;
-	return chromid;
-}
-
 inline int64_t Wig::str2span(const char *str, int64_t lineno)
 {
 	char *endptr;
 	int64_t span = strtoll(str, &endptr, 10);
 	if (*endptr || span < 1)
-		TGLError<Wig>(BAD_SPAN, "WIG file %s, line %ld: invalid value of span", m_bfile.file_name().c_str(), lineno);
+		TGLError<Wig>(BAD_SPAN, "WIG file %s, line %" PRId64 ": invalid value of span", fname(), lineno);
 	return span;
 }
 
@@ -178,7 +104,7 @@ inline int64_t Wig::str2step(const char *str, int64_t lineno)
 	char *endptr;
 	int64_t step = strtoll(str, &endptr, 10);
 	if (*endptr || step < 1)
-		TGLError<Wig>(BAD_STEP, "WIG file %s, line %ld: invalid value of step", m_bfile.file_name().c_str(), lineno);
+		TGLError<Wig>(BAD_STEP, "WIG file %s, line %" PRId64 ": invalid value of step", fname(), lineno);
 	return step;
 }
 
@@ -187,7 +113,7 @@ inline int64_t Wig::str2start(const char *str, int64_t lineno)
 	char *endptr;
 	int64_t start = strtoll(str, &endptr, 10);
 	if (*endptr || start < 1)
-		TGLError<Wig>(BAD_START, "WIG file %s, line %ld: invalid value of start", m_bfile.file_name().c_str(), lineno);
+		TGLError<Wig>(BAD_START, "WIG file %s, line %" PRId64 ": invalid value of start", fname(), lineno);
 	return start - 1;
 }
 
@@ -196,16 +122,16 @@ inline int64_t Wig::str2coord(const char *str, int64_t base, int64_t lineno)
 	char *endptr;
 	int64_t coord = strtoll(str, &endptr, 10);
 	if (*endptr || coord < base)
-		TGLError<Wig>(BAD_COORD, "WIG file %s, line %ld: invalid coordinate", m_bfile.file_name().c_str(), lineno);
+		TGLError<Wig>(BAD_COORD, "WIG file %s, line %" PRId64 ": invalid coordinate", fname(), lineno);
 	return coord - base;
 }
 
 inline float Wig::str2val(const char *str, int64_t lineno)
 {
 	char *endptr;
-	float val = strtod(str, &endptr);
+	float val = parse_double(str, &endptr);
 	if (*endptr)
-		TGLError<Wig>(BAD_VAL, "WIG file %s, line %ld: invalid value", m_bfile.file_name().c_str(), lineno);
+		TGLError<Wig>(BAD_VAL, "WIG file %s, line %" PRId64 ": invalid value", fname(), lineno);
 	return val;
 }
 

@@ -532,7 +532,7 @@ void BigWig::get_data(int chromid, const GIntervals &query, GIntervals &interval
 	}
 }
 
-void BigWig::read_bed(BedRecords &records)
+void BigWig::read_bed(BedRecords &records, const function<void(uint64_t)> &verify_size)
 {
 	const char *fname = m_bfile.file_name().c_str();
 	uint64_t num_fields = m_fields.size();
@@ -604,6 +604,8 @@ void BigWig::read_bed(BedRecords &records)
 				}
 
 				records.intervals.push_back(GInterval(chromid, s, e, 0));
+				if (verify_size)
+					verify_size(records.intervals.size());
 			}
 		}
 	}

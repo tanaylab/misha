@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <memory>
 #include <new>
+#include <numeric>
 #include <setjmp.h>
 #include <stdarg.h>
 #include <unistd.h>
@@ -47,6 +48,8 @@
 #include <Rinterface.h>
 #include <Rembedded.h>
 #include <R_ext/Parse.h>
+
+#include "CpuCount.h"
 
 using namespace std;
 using namespace rdb;
@@ -113,6 +116,7 @@ sem_t               *RdbInitializer::s_shm_sem = SEM_FAILED;
 sem_t               *RdbInitializer::s_alloc_suspend_sem = SEM_FAILED;
 int                  RdbInitializer::s_kid_index;
 unsigned             RdbInitializer::s_num_planned_kids = 0;
+const rdb::IntervUtils *RdbInitializer::s_kids_iu = NULL;
 vector<RdbInitializer::LiveStat>     RdbInitializer::s_running_pids;
 // Kids given up on: still alive 30 s after SIGKILL, or left by a call whose scope leaked. A later
 // call reaps them once they end, so that they do not stay zombies for the rest of the session.
@@ -205,6 +209,7 @@ RdbInitializer::RdbInitializer()
 		s_shm = (Shm *)MAP_FAILED;
 		s_kid_index = 0;
 		s_num_planned_kids = 0;
+		s_kids_iu = NULL;
 		for (size_t i = 0; i < s_running_pids.size(); ++i)
 			s_abandoned_pids.push_back(s_running_pids[i].pid);
 		s_running_pids.clear();
@@ -374,6 +379,7 @@ void RdbInitializer::prepare4multitasking(uint64_t res_const_size, uint64_t res_
 		verror("Too many child processes");
 
 	s_num_planned_kids = num_planned_kids;
+	s_kids_iu = NULL;
 
 	if (s_shm_sem == SEM_FAILED) {
 		sem_unlink(get_shm_sem_name().c_str()); // remove a semaphore if it was somehow not cleaned from the previous invocation of the lib
@@ -428,6 +434,7 @@ void RdbInitializer::prepare4multitasking(uint64_t res_const_size, uint64_t res_
 			s_shm->kid_res_offset[i] = 0;
 			s_shm->kid_res_num_records[i] = 0;
 			s_shm->kid_res_capacity[i] = 0;
+			s_shm->kid_held[i] = 0;
 		}
 	}
 }
@@ -600,6 +607,7 @@ void RdbInitializer::check_kids_state(bool ignore_errors)
         }
         s_shm->num_kids_running--;
         s_shm->is_alive[kid_idx] = false;
+        s_shm->kid_held[kid_idx] = 0;
     }
 }
 
@@ -628,15 +636,18 @@ void RdbInitializer::wait_for_kids(rdb::IntervUtils &iu, unsigned num_results)
                 verror("%s", s_shm->error_msg);
         }
 
-        if (s_res_var_size) {
-            // update of data_size is atomic => don't use a semaphore
-            uint64_t res_num_records = 0;
+        // the memory holds the records of all the results
+        iu.verify_kids_memory();
 
-            for (int i = 0; i < get_num_kids(); ++i)
-                res_num_records += s_shm->kid_res_num_records[i];
+        if (s_res_var_size) {
+            const uint64_t res_num_records = get_kids_num_records();
             // The records of num_results results, each limited on its own: the largest holds at
             // least 1 / num_results of them
             iu.verify_max_data_size((res_num_records + num_results - 1) / num_results, "Result");
+            // The kids hold these records in memory of their own until they are done: under a cgroup's
+            // memory limit they are stopped once the arena cannot take them
+            if (s_res_size_from_ram && process_memory_limit() && res_num_records > s_max_res_size / s_res_var_size)
+                res_over_ram_error();
         }
 
         if (s_running_pids.empty()) 
@@ -808,6 +819,60 @@ void RdbInitializer::report_kid_write_error()
 	Rf_errorcall(R_NilValue, "%s", msg);
 }
 
+// Part of the error of allocate_res() about a result over half the memory limit
+static const char OVER_MEMORY_LIMIT[] = "Note: gmax.data.size allows more than the memory limit";
+
+void RdbInitializer::res_over_ram_error()
+{
+	// under a memory limit half of it, unless gmax.mem.usage is less: see reruns_in_one_process()
+	const uint64_t limit = process_memory_limit();
+	if (limit && s_max_mem_usage >= limit / 2)
+		verror("Result size exceeded the maximal allowed.\n"
+				"Try to bound the scope of the function.\n"
+				"%s of this session (%.1f GB), so the result\n"
+				"had to fit into half of it.", OVER_MEMORY_LIMIT, limit / 1e9);
+	verror("Result size exceeded the maximal allowed.\n"
+			"Try to bound the scope of the function.\n"
+			"Note: gmax.data.size sets no limit or more than can be mapped, so the result had to fit\n"
+			"into half the RAM, at most gmax.mem.usage (see options, getOptions).");
+}
+
+bool RdbInitializer::reruns_in_one_process(const char *msg)
+{
+	return !s_is_kid && strstr(msg, "Result size exceeded the maximal allowed") && !strstr(msg, OVER_MEMORY_LIMIT);
+}
+
+unsigned rdb::get_num_planned_kids() { return RdbInitializer::s_num_planned_kids; }
+
+void rdb::set_kids_iu(const IntervUtils *iu) { RdbInitializer::s_kids_iu = iu; }
+
+// update of both is atomic => don't use a semaphore
+uint64_t RdbInitializer::get_kids_num_records()
+{
+	return accumulate(s_shm->kid_res_num_records, s_shm->kid_res_num_records + min(max((int)s_num_planned_kids, s_kid_index + 1), MAX_KIDS), (uint64_t)0);
+}
+
+uint64_t RdbInitializer::get_kids_held()
+{
+	return accumulate(s_shm->kid_held, s_shm->kid_held + min(max((int)s_num_planned_kids, s_kid_index + 1), MAX_KIDS), (uint64_t)0);
+}
+
+void RdbInitializer::update_kid_held(uint64_t bytes)
+{
+	if (s_is_kid)
+		s_shm->kid_held[s_kid_index] = bytes;
+}
+
+void rdb::free_kid_res(const void *from, const void *to)
+{
+#ifdef MADV_REMOVE
+	const uintptr_t page_size = (uintptr_t)sysconf(_SC_PAGESIZE);
+	const uintptr_t first = ((uintptr_t)from + page_size - 1) & ~(page_size - 1), end = (uintptr_t)to & ~(page_size - 1);
+	if (end > first)
+		madvise((void *)first, end - first, MADV_REMOVE);
+#endif
+}
+
 void *RdbInitializer::allocate_res(uint64_t res_num_records)
 {
 	if (!s_is_kid)
@@ -824,11 +889,11 @@ void *RdbInitializer::allocate_res(uint64_t res_num_records)
 		__builtin_add_overflow(res_size, s_res_const_size, &res_size) ||
 		res_size > s_max_res_size - min(s_shm->res_offset, s_max_res_size))
 	{
+		// the kids' records are more than their function's memory allows (IntervUtils::set_record_bytes)
+		if (s_kids_iu)
+			s_kids_iu->verify_kids_memory();
 		if (s_res_size_from_ram)
-			verror("Result size exceeded the maximal allowed.\n"
-					"Try to bound the scope of the function.\n"
-					"Note: gmax.data.size sets no limit or more than can be mapped, so the result had to fit\n"
-					"into half the RAM, at most gmax.mem.usage (see options, getOptions).");
+			res_over_ram_error();
 		verror("Result size exceeded the maximal allowed.\n"
 				"Try to bound the scope of the function.\n"
 				"Note: the maximum data size is controlled via gmax.data.size option (see options, getOptions).");

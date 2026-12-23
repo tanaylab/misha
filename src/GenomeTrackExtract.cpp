@@ -24,8 +24,10 @@
 #include <unistd.h>
 #include <vector>
 
+#include "CpuCount.h"
 #include "rdbinterval.h"
 #include "rdbutils.h"
+#include "DataFrameUtils.h"
 #include "GenomeTrack.h"
 #include "GIntervalsBigSet1D.h"
 #include "GIntervalsBigSet2D.h"
@@ -173,6 +175,34 @@ static bool allow_multichrom_range_split_for_gextract(SEXP iterator_policy, cons
 	return !Rf_isNull(iterator_policy) && intervset_out.empty();
 }
 
+// intervals_join modes recognized by gextract C entrypoints.
+enum class IntervalsJoinMode {
+	ID,        // keep intervalID (default; current behavior)
+	NONE,      // drop intervalID, attach nothing
+	INTERVALS  // drop intervalID, attach all columns from input intervals data frame
+};
+
+// What a row of gextract takes at the peak of the call, for IntervUtils::set_record_bytes().
+// The rows of a fixed-bin iterator are counted and written straight into the columns of the data frame, or,
+// in several processes, into the shared memory, which is freed as the columns are made of it: a row of the
+// data frame, a value of 2 bytes more an expression for what R holds of evaluating it, and the
+// chromosomes that .gnormalize_chrom_names() makes again. Measured: 44 bytes with 1 expression, 68 to 77 with 4.
+// Of any other iterator the rows are collected in vectors first, and copied to the data frame or to the shared
+// memory. Measured in 1D: 80 bytes with 1 expression, beside the sparse tracks loaded.
+// To an intervals set, the rows of a chromosome are the same, each kid's of its own.
+static void set_extract_record_bytes(IntervUtils &iu, bool is_1d, bool counted, unsigned num_exprs, SEXP intervals, IntervalsJoinMode join_mode)
+{
+	const uint64_t df_bytes = (is_1d ? IntervalConverter::INTERV1D_ROW_BYTES : IntervalConverter::INTERV2D_ROW_BYTES) + sizeof(int) + num_exprs * sizeof(double);
+	const uint64_t collected_bytes = (is_1d ? sizeof(GInterval) : sizeof(GInterval2D)) + sizeof(unsigned) + num_exprs * sizeof(double);
+	const uint64_t chroms_bytes = (is_1d ? 2 : 4) * sizeof(int);
+	const uint64_t join_bytes = join_mode == IntervalsJoinMode::INTERVALS ? DataFrameUtils::row_bytes(intervals) : 0;
+
+	if (counted)
+		iu.set_record_bytes("gextract", df_bytes + 2 * num_exprs + chroms_bytes + join_bytes, "rows", df_bytes);
+	else
+		iu.set_record_bytes("gextract", max(collected_bytes + max(df_bytes, collected_bytes), df_bytes + chroms_bytes + join_bytes), "rows", collected_bytes);
+}
+
 static SEXP build_rintervals_extract(GIntervalsFetcher1D *out_intervals1d, GIntervalsFetcher2D *out_intervals2d, const vector< vector<double> > &values,
 									 vector<unsigned> *interv_ids, SEXP _exprs, SEXP _colnames, IntervUtils &iu)
 {
@@ -238,13 +268,6 @@ static void set_extract_value_column_names(SEXP answer, unsigned num_interv_cols
 	runprotect(1); // col_names
 }
 
-// intervals_join modes recognized by gextract C entrypoints.
-enum class IntervalsJoinMode {
-	ID,        // keep intervalID (default; current behavior)
-	NONE,      // drop intervalID, attach nothing
-	INTERVALS  // drop intervalID, attach all columns from input intervals data frame
-};
-
 static IntervalsJoinMode parse_intervals_join(SEXP _intervals_join) {
 	if (Rf_isNull(_intervals_join))
 		return IntervalsJoinMode::ID;
@@ -259,16 +282,14 @@ static IntervalsJoinMode parse_intervals_join(SEXP _intervals_join) {
 }
 
 // Pick a reasonable thread count for parallel column gathering. Capped by
-// hardware concurrency and by gmax.processes (so users keep one knob to tune
+// the CPUs of the process and by gmax.processes (so users keep one knob to tune
 // total in-process parallelism). Returns >= 1.
 static unsigned pick_gather_threads(IntervUtils &iu, R_xlen_t nrows, int n_in)
 {
 	// No benefit from threads for tiny outputs.
 	if (nrows < 200000 || n_in <= 1)
 		return 1;
-	unsigned hw = std::thread::hardware_concurrency();
-	if (hw == 0)
-		hw = 1;
+	unsigned hw = process_cpu_count();
 	unsigned cap = (unsigned)iu.get_max_processes();
 	if (cap == 0)
 		cap = hw;
@@ -979,6 +1000,7 @@ SEXP C_gextract(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iterator_pol
 		string intervset_out = Rf_isNull(_intervals_set_out) ? "" : CHAR(STRING_ELT(_intervals_set_out, 0));
 		unsigned num_exprs = (unsigned)Rf_length(_exprs);
 		IntervUtils iu(_envir);
+		iu.set_record_func("gextract");
 
 		GIntervalsFetcher1D *intervals1d = NULL;
 		GIntervalsFetcher2D *intervals2d = NULL;
@@ -1105,6 +1127,7 @@ SEXP C_gextract(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iterator_pol
 				GIntervalsBigSet2D::begin_save(intervset_out.c_str(), iu, chromstats2d);
 
 			scanner.begin(_exprs, intervals1d, intervals2d, _iterator_policy, _band);
+			set_extract_record_bytes(iu, is_1d_iterator, false, num_exprs, _intervals, join_mode);
 
 			while (!scanner.isend()) {
 				for (unsigned iexpr = 0; iexpr < num_exprs; ++iexpr)
@@ -1169,7 +1192,17 @@ SEXP C_gextract(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iterator_pol
 		// When we have a good size estimate: pre-allocate R vectors and write directly.
 		// When we don't (sparse/intervals iterators): accumulate in C++ vectors,
 		// then copy directly to R vectors (skipping convert_intervs virtual iteration).
-		uint64_t estimated = estimate_records_for_expr(iu, _exprs, intervals1d, intervals2d, _iterator_policy, _band);
+		int64_t binsize1d = 0;
+		uint64_t estimated = estimate_records_for_expr(iu, _exprs, intervals1d, intervals2d, _iterator_policy, _band, &binsize1d);
+
+		if (iu.memory_budget()) {
+			// the exact number of rows, so that the columns are not made again at their length
+			if (binsize1d > 0)
+				estimated = count_fixed_bin_rows(intervals1d, binsize1d);
+			set_extract_record_bytes(iu, iu.is_1d_iterator(_exprs, intervals1d, intervals2d, _iterator_policy), binsize1d > 0, num_exprs, _intervals, join_mode);
+			if (binsize1d > 0)
+				iu.verify_memory(estimated);
+		}
 
 		if (estimated == 0) {
 			// Unknown result size — use safe C++ push_back accumulation,
@@ -1616,6 +1649,7 @@ SEXP gextract_multitask(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iter
 		vector<unsigned> interv_ids;
 		vector< vector<double> > values(num_exprs);
 		IntervUtils iu(_envir);
+		iu.set_record_func("gextract");
 
 		GIntervalsFetcher1D *intervals1d = NULL;
 		GIntervalsFetcher2D *intervals2d = NULL;
@@ -1770,6 +1804,12 @@ SEXP gextract_multitask(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iter
 		// Estimate number of records to cap shared-memory allocation size
 		int64_t binsize1d = 0;
 		uint64_t base_estimated_records = estimate_records_for_expr(iu, _exprs, intervals1d, intervals2d, _iterator_policy, _band, &binsize1d);
+		if (iu.memory_budget()) {
+			const bool counted = is_1d_iterator && binsize1d > 0 && intervset_out.empty();
+			set_extract_record_bytes(iu, is_1d_iterator, counted, num_exprs, _intervals, join_mode);
+			if (counted)
+				iu.verify_memory(count_fixed_bin_rows(intervals1d, binsize1d));
+		}
 		double max_records_factor = iu.get_multitask_max_records_factor();
 		uint64_t estimated_records = inflate_estimated_records(iu, base_estimated_records, max_records_factor);
 
@@ -2051,14 +2091,14 @@ SEXP gextract_multitask(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iter
 		clear_pending_diagnostics(_envir);
 		single_shard = true;
 	} catch (TGLException &e) {
-		string msg(e.msg());
 		// Only the parent may re-run the call serially. In a child process this is
 		// reached when the shared-memory result arena overflows (allocate_res()), and
 		// returning from here would hand control back to R inside the fork: the child
 		// would run the caller's R code and then exit through R's own shutdown, whose
 		// R_CleanTempDir() deletes the session tempdir the parent is still using.
-		// rerror() instead publishes the message to the parent, which retries.
-		if (msg.find("Result size exceeded the maximal allowed") != string::npos && !RdbInitializer::is_kid()) {
+		// rerror() instead publishes the message to the parent, which retries. Not for a
+		// result over half the job's memory limit: one process may be killed for it.
+		if (RdbInitializer::reruns_in_one_process(e.msg())) {
 			return C_gextract(_intervals, _exprs, _colnames, _iterator_policy, _band, _file, _intervals_set_out, _intervals_join, _envir);
 		}
 		rerror("%s", e.msg());

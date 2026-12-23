@@ -386,18 +386,20 @@ gintervals.rm <- function(intervals.set = NULL, force = FALSE, db = NULL) {
 #'
 #' @export gintervals.save
 gintervals.save <- function(intervals.set.out = NULL, intervals = NULL) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(substitute(intervals.set.out)) || is.null(intervals)) {
         stop("Usage: gintervals.save(intervals.set.out, intervals)", call. = FALSE)
     }
     .gcheckroot()
 
-    intervals <- .gscope_expand_2d(rescue_ALLGENOME(intervals, substitute(intervals)))
+    intervals <- .gscope_expand_2d(intervals)
 
     intervals.set.out <- do.call(.gexpr2str, list(substitute(intervals.set.out)), envir = parent.frame())
 
     # aliases ("1", "MT") by their canonical names: the big-set path below takes each chromosome's
     # rows by the canonical name, and would drop the others
     if (is.data.frame(intervals)) {
+        .gverify_memory("gintervals.save", nrow(intervals), 150)
         intervals <- .gintervals.canonical_chroms(intervals)
     }
 
@@ -506,12 +508,11 @@ gintervals.save <- function(intervals.set.out = NULL, intervals = NULL) {
 #'
 #' @export gintervals.update
 gintervals.update <- function(intervals.set = NULL, intervals = "", chrom = NULL, chrom1 = NULL, chrom2 = NULL) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(substitute(intervals.set)) || identical(intervals, "")) {
         stop("Usage: gintervals.update(intervals.set, intervals, chrom = NULL, chrom1 = NULL, chrom2 = NULL)", call. = FALSE)
     }
     .gcheckroot()
-
-    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
 
     if (identical(intervals.set, intervals)) {
         return(retv <- NULL)

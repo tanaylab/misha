@@ -676,7 +676,7 @@ A **2D track** (or two-dimensional track) maps numeric values \(V_0, ..., V_n\) 
 
 2D tracks are stored internally in **chunks** with each chunk containing multiple track values. When accessing a track value, its entire chunk is loaded into memory. The byte size of a chunk, determined by the `gtrack.chunk.size` option, is a tradeoff between single value access (smaller chunk) and multiple value access (larger chunk).
 
-When accessing multiple track values, multiple chunks might be loaded into memory. Given the potential size of 2D tracks, the total number of chunks in memory can be limited using the `gtrack.num.chunks` parameter.
+When accessing multiple track values, multiple chunks might be loaded into memory. Given the potential size of 2D tracks, the number of chunks that each open 2D track keeps in memory is limited by the `gtrack.num.chunks` option: 1000 by default, or unlimited if the option is 0. A limit does not change the results.
 
 Typically, 2D tracks use the **Rectangles** format. However, a more space-efficient **Points** format exists, similar in behavior to Rectangles. There's also a **Computed** format, which is beyond the scope of this documentation.
 
@@ -982,16 +982,19 @@ To boost the run time performance various functions in the library support multi
 The `misha` package automatically configures itself based on your system's resources when loaded. This happens transparently without any user intervention:
 
 **Automatic Process Limits:**
-The package detects the number of CPU cores and sets `gmax.processes = 70% of cores`. This ensures optimal parallelism while leaving headroom for the system. For example:
+The package sets `gmax.processes` to 70% of the CPU cores of the machine, which leaves headroom for the system. A session that may use only some of the cores (a batch job bound to some of the cores of a node, or a container with a CPU limit) uses all of these. Either way it is at most 32. For example:
 - On a 4-core laptop: `gmax.processes = 2` (70% of 4)
 - On a 16-core workstation: `gmax.processes = 11` (70% of 16)
-- On a 128-core server: `gmax.processes = 89` (70% of 128)
+- In a batch job that was given 8 cores of a 128-core server: `gmax.processes = 8` (all of them)
+- On a 128-core server: `gmax.processes = 32` (the maximum)
 
 **Automatic Limit on Records:**
 `gmax.data.size` is a maximal number of records (rows of a result, values, bases) that a call holds in memory: `gextract`, `gscreen` and the like fail above it, and `gquantiles` samples. It is a count, not a size in bytes. The package sets it from RAM and cores to the number `min(RAM in bytes * 0.7 / (70% of the cores), 1e10)`. For example:
 - On a 4-core, 8GB laptop: `gmax.data.size = 2.8e9` records
 - On a 16-core, 32GB workstation: `gmax.data.size = 2.0e9` records
 - On a 128-core, 256GB server: `gmax.data.size = 2.0e9` records
+
+When the memory of the session is limited by its cgroup, as a batch job's or a container's is, `gmax.data.size` is at most `limit * 0.7 / processes` (the processes are the default of `gmax.processes` before the maximum of 32), and `gmax.mem.usage` is 80% of the limit. The kernel kills a session that exceeds its limit, so each function then also compares the number of records times the bytes that a record takes while the result is made with what `gmax.mem.usage` leaves beside what the session already holds. A call that needs more is an error, raised before the work where the size of the result is known in advance; `gquantiles` and `gintervals.quantiles` sample, with a warning. `options(gmax.mem.usage = Inf)` switches this check off.
 
 A record takes more than one byte (a row of `gextract` holds its coordinates and one double per expression), so this bounds memory only loosely. A result too big for memory can be written to a file instead (`gextract(..., file = "x.tsv")` or `file = "x.parquet"`), which the limit does not bound.
 

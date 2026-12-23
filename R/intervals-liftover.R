@@ -83,6 +83,7 @@ gintervals.liftover <- function(intervals = NULL,
                                 params = NULL,
                                 na.rm = TRUE,
                                 min_n = NULL) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(intervals) || is.null(chain)) {
         stop("Usage: gintervals.liftover(intervals, chain, src_overlap_policy = \"error\", tgt_overlap_policy = \"auto\", min_score = NULL, include_metadata = FALSE, canonic = FALSE, value_col = NULL, multi_target_agg = \"mean\", params = NULL, na.rm = TRUE, min_n = NULL)", call. = FALSE)
     }
@@ -92,7 +93,7 @@ gintervals.liftover <- function(intervals = NULL,
         stop("include_metadata must be TRUE or FALSE", call. = FALSE)
     }
 
-    intervals <- .gscope_expand_2d(rescue_ALLGENOME(intervals, substitute(intervals)))
+    intervals <- .gscope_expand_2d(intervals)
 
     if (is.character(chain)) {
         # Chain file path provided - validate and use the policies

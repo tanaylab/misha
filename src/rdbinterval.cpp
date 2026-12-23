@@ -20,6 +20,7 @@
 #include <sys/types.h>
 #include <utility>
 
+#include "CpuCount.h"
 #include "rdbinterval.h"
 #include "ConfigurationDefaults.h"
 #include "rdbutils.h"
@@ -554,7 +555,7 @@ int IntervUtils::prepare4multitasking(GIntervalsFetcher1D *scope1d, GIntervalsFe
 	if ((scope1d && scope1d->size() && scope2d && scope2d->size()) || (!scope1d && !scope2d)) 
 		verror("Cannot determine iterator policy");
 
-	int num_cores = max(1, (int)sysconf(_SC_NPROCESSORS_ONLN));
+	int num_cores = process_cpu_count();
 	int max_num_pids = min(get_max_processes2core() * num_cores, get_max_processes());
 	int num_chroms = scope1d && scope1d->size() ? scope1d->num_chroms() : scope2d->num_chrom_pairs();
 
@@ -818,7 +819,7 @@ int IntervUtils::prepare4multitasking_whole_intervals(GIntervals::const_iterator
 	if (!total_work)
 		return 0;
 
-	int num_cores = max(1, (int)sysconf(_SC_NPROCESSORS_ONLN));
+	int num_cores = process_cpu_count();
 	uint64_t max_num_pids = max<uint64_t>(1, min(get_max_processes2core() * (uint64_t)num_cores, get_max_processes()));
 
 	// The chromosome-based splitters are implicitly bounded by the number of chromosomes; this one
@@ -914,16 +915,35 @@ uint64_t IntervUtils::estimate_num_bins(SEXP iterator_policy, GIntervalsFetcher1
 	return 0;
 }
 
+vector<double> IntervUtils::get_kids_scope_share() const
+{
+	const size_t num_kids = m_kids_intervals1d.size() + m_kids_intervals2d.size();
+	vector<double> share;
+	double range = 0;
+
+	for (GIntervalsFetcher1D *intervs : m_kids_intervals1d) {
+		share.push_back(intervs->range());
+		range += share.back();
+	}
+	if (!m_kids_intervals2d.empty() || range <= 0)
+		return vector<double>(num_kids, 1. / max(num_kids, (size_t)1));
+	for (double &s : share)
+		s /= range;
+	return share;
+}
+
 uint64_t IntervUtils::get_ram_shm_size() const
 {
-	// Half the physical RAM: once the kids are done the parent copies their results out of the
-	// arena into R objects of about the same size, so arena and copy together fit in RAM. This is
-	// also within the 70% of RAM that the default gmax.data.size budgets for all processes
-	// (R/utils-memory.R). Never more than gmax.mem.usage, the memory the user lets misha's
-	// processes use (by default 80% of RAM).
-	long pages = sysconf(_SC_PHYS_PAGES);
-	long page_size = sysconf(_SC_PAGE_SIZE);
-	uint64_t ram = pages > 0 && page_size > 0 ? (uint64_t)pages * (uint64_t)page_size : (uint64_t)8e9; // 8 GB, the fallback of get_system_memory()
+	// Half the physical RAM, or half the memory limit of the process's cgroup (a batch job's, a
+	// container's), which the arena's pages are charged to: once the kids are done the parent
+	// copies their results out of the arena into R objects of about the same size, so arena and
+	// copy together fit in it. Never more than gmax.mem.usage, the memory the user lets misha's
+	// processes use (by default 80% of the same).
+	uint64_t ram = process_memory_limit();
+	if (!ram)
+		ram = physical_memory();
+	if (!ram)
+		ram = (uint64_t)8e9; // 8 GB, the fallback of get_system_memory()
 	return max(min(ram / 2, get_max_mem_usage()), misha::config::MIN_RAM_SHM_SIZE);
 }
 
@@ -932,11 +952,16 @@ bool IntervUtils::is_data_size_unlimited() const
 	return get_max_data_size() >= misha::config::MAX_DATA_SIZE_NO_LIMIT;
 }
 
-uint64_t IntervUtils::get_kid_buf_size(unsigned num_kids, uint64_t num_bufs, uint64_t record_size) const
+uint64_t IntervUtils::get_kid_buf_size(unsigned num_kids, uint64_t num_bufs, uint64_t record_size, uint64_t fixed_size) const
 {
-	if (!is_data_size_unlimited())
-		return (uint64_t)ceil(get_max_data_size() / (double)num_kids);
-	return max(get_ram_shm_size() / (max(num_bufs, (uint64_t)1) * record_size), (uint64_t)1);
+	const uint64_t size = is_data_size_unlimited() ? numeric_limits<uint64_t>::max() : (uint64_t)ceil(get_max_data_size() / (double)num_kids);
+	uint64_t ram = get_ram_shm_size();
+	if (process_memory_limit()) {
+		const uint64_t fixed = num_kids * (fixed_size + 2 * sizeof(uint64_t));
+		ram = ram > fixed ? (ram - fixed) / 2 : 0;
+	} else if (!is_data_size_unlimited())
+		return size;
+	return min(size, max(ram / (max(num_bufs, (uint64_t)1) * record_size), (uint64_t)1));
 }
 
 // Original 2-parameter version for backward compatibility
@@ -982,8 +1007,23 @@ bool IntervUtils::distribute_task(uint64_t res_const_size,    // data size in by
 		max_res_size > ((uint64_t)1 << 62))
 		max_res_size = (uint64_t)1 << 62;
 
+	// Under a cgroup's memory limit an arena larger than that allows is mapped all the same, and the
+	// kernel kills a process that writes too much of it: size it from the limit from the start,
+	// unless the kids' fixed-size blocks do not fit into it. A result that exceeds it fails in
+	// allocate_res().
+	// With set_record_bytes() the records that fit in the memory are counted, and the arena takes them.
+	uint64_t ram_shm_size = get_ram_shm_size();
+	uint64_t records_size;
+	if (res_record_size && max_memory_records() != numeric_limits<uint64_t>::max() &&
+		!__builtin_mul_overflow(max_memory_records() + 1, res_record_size, &records_size) &&
+		!__builtin_add_overflow(records_size, const_size, &records_size))
+		ram_shm_size = max(ram_shm_size, records_size);
+	const bool res_size_from_limit = process_memory_limit() && max_res_size > ram_shm_size && const_size <= ram_shm_size;
+	if (res_size_from_limit)
+		max_res_size = ram_shm_size;
+
 	try {
-		rdb::prepare4multitasking(res_const_size, res_record_size, max_res_size, get_max_mem_usage(), m_num_planned_kids);
+		rdb::prepare4multitasking(res_const_size, res_record_size, max_res_size, get_max_mem_usage(), m_num_planned_kids, res_size_from_limit);
 	} catch (TGLException &e) {
 		// The arena is sized for the most the limit allows, which cannot always be mapped:
 		// gmax.data.size = Inf or unset means no limit, and a large finite limit can ask for more
@@ -995,23 +1035,28 @@ bool IntervUtils::distribute_task(uint64_t res_const_size,    // data size in by
 		// when the kids' fixed-size blocks fit into it: otherwise every kid would scan its share
 		// and then fail, which a finite limit too large to map (gquantiles, gcor) used to report
 		// at once.
-		uint64_t ram_shm_size = get_ram_shm_size();
 		if (max_records_limit != data_size_limit || max_res_size <= ram_shm_size || const_size > ram_shm_size ||
 			!strstr(e.msg(), "Failed to allocate shared memory"))
 			throw;
 		rdb::prepare4multitasking(res_const_size, res_record_size, ram_shm_size, get_max_mem_usage(), m_num_planned_kids, true);
 	}
 
+	rdb::set_kids_iu(this);
+
 	rdb::warn_if_forks_are_slow(m_envir, m_kids_intervals1d.size() + m_kids_intervals2d.size());
 
 	for (vector<GIntervalsFetcher1D *>::const_iterator ikid_intervs = m_kids_intervals1d.begin(); ikid_intervs != m_kids_intervals1d.end(); ++ikid_intervs) {
-		if (!launch_process())
+		if (!launch_process()) {
+			m_config.start_kid();
 			return true;
+		}
 	}
 
 	for (vector<GIntervalsFetcher2D *>::const_iterator ikid_intervs = m_kids_intervals2d.begin(); ikid_intervs != m_kids_intervals2d.end(); ++ikid_intervs) {
-		if (!launch_process())
+		if (!launch_process()) {
+			m_config.start_kid();
 			return true;
+		}
 	}
 
 	wait_for_kids(*this, num_results);
