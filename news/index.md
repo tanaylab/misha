@@ -88,6 +88,9 @@
   [`ggenome.transplant()`](https://tanaylab.github.io/misha/reference/ggenome.transplant.md)
   refuse a `trackdb_path` that is the output directory or one above it;
   with `overwrite = TRUE` that directory was deleted.
+- Errors that name a track which is on disk but not known to the
+  session, such as one another session created, say so and suggest
+  [`gdb.reload()`](https://tanaylab.github.io/misha/reference/gdb.reload.md).
 - A failed write of track or interval set attributes, a track variable,
   the read-only attributes, the column names of an array track or an
   updated interval set
