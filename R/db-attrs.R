@@ -34,7 +34,7 @@ gdb.set_readonly_attrs <- function(attrs) {
             stop("Attribute name cannot be an empty string", call. = FALSE)
         }
 
-        .gwith_umask(.gserialize_file(attrs, filename))
+        .greplace_file(filename, serialize(attrs, NULL))
     }
     retv <- 0 # suppress return value
 }

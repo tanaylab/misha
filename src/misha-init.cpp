@@ -167,6 +167,7 @@ extern "C" {
     extern SEXP C_gfile_ids(SEXP);
     extern SEXP C_gfile_nlinks(SEXP);
     extern SEXP C_gexpr_vtracks(SEXP, SEXP);
+    extern SEXP C_greplace_file(SEXP, SEXP);
     extern SEXP C_gpublish_trylock(SEXP, SEXP);
     extern SEXP C_gpublish_unlock(SEXP, SEXP);
     extern SEXP C_save_rng_state();
@@ -330,6 +331,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_take_write_error", (DL_FUNC)&C_take_write_error, 1},
     {"C_gfile_ids", (DL_FUNC)&C_gfile_ids, 1},
     {"C_gexpr_vtracks", (DL_FUNC)&C_gexpr_vtracks, 2},
+    {"C_greplace_file", (DL_FUNC)&C_greplace_file, 2},
     {"C_gpublish_trylock", (DL_FUNC)&C_gpublish_trylock, 2},
     {"C_gpublish_unlock", (DL_FUNC)&C_gpublish_unlock, 2},
     {"C_gfile_nlinks", (DL_FUNC)&C_gfile_nlinks, 1},

@@ -22,6 +22,7 @@
 #include "GenomeTrack.h"
 #include "TrackIndex.h"
 #include "TrackIndex2D.h"
+#include "ReplaceFile.h"
 #include "TGLException.h"
 
 const char *GenomeTrack::TYPE_NAMES[GenomeTrack::NUM_TYPES] = { "dense", "sparse", "array", "rectangles", "points", "computed", "obsolete rectangles", "obsolete rectangles", "obsolete computed", "obsolete computed", "obsolete computed" };
@@ -631,18 +632,16 @@ void GenomeTrack::save_attrs(const char *track, const char *filename, const Trac
 			TGLError<GenomeTrack>(BAD_ATTRS, "Track %s: attribute name is an empty string", track); 
 	}
 
-	BufferedFile bfile;
-
-	if (bfile.open(filename, "wb"))
-		TGLError<GenomeTrack>(FILE_ERROR, "Failed to write attributes file %s: %s", filename, strerror(errno));
+	string data;
 
 	for (TrackAttrs::const_iterator iattr = attrs.begin(); iattr != attrs.end(); ++iattr) {
 		if (!iattr->second.empty())  {
-			bfile.write(iattr->first.c_str(), iattr->first.length() + 1);
-			bfile.write(iattr->second.c_str(), iattr->second.length() + 1);
+			data.append(iattr->first.c_str(), iattr->first.length() + 1);
+			data.append(iattr->second.c_str(), iattr->second.length() + 1);
 		}
 	}
 
-	if (bfile.error())
-		TGLError<GenomeTrack>(FILE_ERROR, "Failed to write attributes file %s: %s", filename, strerror(errno));
+	int err = replace_file(filename, data.data(), data.size());
+	if (err)
+		TGLError<GenomeTrack>(FILE_ERROR, "Failed to write attributes file %s: %s", filename, strerror(err));
 }

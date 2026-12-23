@@ -649,7 +649,7 @@ gintervals.update <- function(intervals.set = NULL, intervals = "", chrom = NULL
             aliases <- setdiff(names_of(chrom), chrom)
             aliases <- exists_or_link(aliases[chrom_of(aliases) %in% chrom])
             # removed once the write succeeded: they may hold the chromosome's only data
-            .gintervals.big.save(fullpath, intervals, chrom = chrom)
+            .gintervals.big.save(fullpath, intervals, chrom = chrom, replace = TRUE)
             remove_aliases(aliases, chrom)
         } else {
             if (is.null(chrom1) || is.null(chrom2)) {
@@ -675,14 +675,14 @@ gintervals.update <- function(intervals.set = NULL, intervals = "", chrom = NULL
             both <- both[!duplicated(k[both])]
             aliases <- exists_or_link(aliases[k[both][id1[both] == chrom1 & id2[both] == chrom2]])
             # removed once the write succeeded: they may hold the pair's only data
-            .gintervals.big.save(fullpath, intervals, chrom1 = chrom1, chrom2 = chrom2)
+            .gintervals.big.save(fullpath, intervals, chrom1 = chrom1, chrom2 = chrom2, replace = TRUE)
             remove_aliases(aliases, paste(chrom1, chrom2, sep = "-"))
         }
 
         if (nrow(stats) > 1) {
             rownames(stats) <- 1:nrow(stats)
         }
-        .gintervals.big.save_meta(fullpath, stats, zeroline)
+        .gintervals.big.save_meta(fullpath, stats, zeroline, replace = TRUE)
 
         if (!.gintervals.needs_bigset(intervals.set)) {
             .gintervals.big2small(intervals.set)
@@ -728,11 +728,7 @@ gintervals.update <- function(intervals.set = NULL, intervals = "", chrom = NULL
         if (.gintervals.needs_bigset(tgt.intervals)) {
             .gintervals.small2big(intervals.set, tgt.intervals)
         } else {
-            tryCatch(.gintervals.save_file(fullpath, tgt.intervals), error = function(e) {
-                # the failed write removed the set's file ("wb" had already truncated the old one)
-                .gdb.rm_intervals.set(intervals.set)
-                stop(e)
-            })
+            .gintervals.save_file(fullpath, tgt.intervals, replace = TRUE)
         }
     }
 
