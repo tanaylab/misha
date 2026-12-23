@@ -34,7 +34,9 @@ processes in KB before the limiting algorithm is invoked. \cr \tab \tab
 NA or a negative value is an error. When gmax.data.size sets no \cr \tab \tab
 limit, it also bounds the shared memory for the results of \cr \tab \tab
 child processes (half the RAM at most) and gquantiles' samples. \cr
-gmax.processes \tab AUTO \tab Auto-configured to min(32, 70\% of CPU cores). \cr \tab
+gmax.processes \tab AUTO \tab Auto-configured to 70\% of the CPU cores, or to all the \cr \tab \tab
+cores the R session may use (its affinity mask and cgroup limit) \cr \tab \tab
+when they are fewer than the machine's; at most 32. \cr \tab
 \tab Maximal number of processes for multitasking. Each is a fork of \cr
 \tab \tab the R session; from a session holding 20 GB in 4 KB pages \cr
 \tab \tab a fork took 0.7 s (see the user manual). \cr gmax.processes2core
@@ -50,8 +52,9 @@ gmultitask.max.records.factor \tab 64 \tab Multiplier to inflate multitask
 \cr \tab \tab max_records estimates to avoid under-allocation. \cr
 gtrack.chunk.size \tab
 100000 \tab Chunk size in bytes of a 2D track. If '0' chunk size \cr \tab \tab
-is unlimited. \cr gtrack.num.chunks \tab 0 \tab Maximal number of 2D track
-chunks simultaneously stored \cr \tab \tab in memory. \cr gmultitasking \tab
+is unlimited. \cr gtrack.num.chunks \tab 1000 \tab Maximal number of
+chunks of each open 2D track \cr \tab \tab simultaneously stored in memory. If '0'
+the number of \cr \tab \tab chunks is unlimited. \cr gmultitasking \tab
 TRUE \tab Enable/disable automatic parallelization. Some functions \cr \tab
 \tab may choose single-threaded mode for very small workloads. \cr
 gpermissions.umask \tab "0007" \tab umask applied around misha's own writes \cr

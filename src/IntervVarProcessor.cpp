@@ -178,33 +178,35 @@ void IntervVarProcessor::process_neighbor_count(
 		eval_intervals.push_back(eval_interval);
 	}
 
+	// A source at distance exactly dist_margin counts, as distance.edge and gintervals.neighbors
+	// report it: its expanded interval may touch the query rather than overlap it.
 	size_t neighbor_count = 0;
 	if (!var.imdf1d && !var.filter) {
 		GIntervals::const_iterator &eiter = var.eiinterv;
 		const GIntervals &expanded = var.eintervs;
 
-		// The scan below needs every interval before eiter to end by the query
+		// The scan below needs every interval before eiter to end before the query
 		// start. A query that moves back (overlapping scope intervals) breaks that.
 		// The intervals are sorted by start, not by end, so a long interval can sit
 		// before shorter ones that end earlier: step back while the running max
-		// end, not the interval's own end, reaches past the query start.
+		// end, not the interval's own end, reaches the query start.
 		while (eiter != expanded.begin()) {
 			GIntervals::const_iterator prev = eiter - 1;
 			if (prev->chromid != eval_interval.chromid)
 				break;
-			if (var.emax_end[prev - expanded.begin()] > eval_interval.start)
+			if (var.emax_end[prev - expanded.begin()] >= eval_interval.start)
 				--eiter;
 			else
 				break;
 		}
 
 		while (eiter != expanded.end() && (eiter->chromid < eval_interval.chromid ||
-			   (eiter->chromid == eval_interval.chromid && eiter->end <= eval_interval.start)))
+			   (eiter->chromid == eval_interval.chromid && eiter->end < eval_interval.start)))
 			++eiter;
 
 		GIntervals::const_iterator scan = eiter;
-		while (scan != expanded.end() && scan->chromid == eval_interval.chromid && scan->start < eval_interval.end) {
-			if (scan->end > eval_interval.start)
+		while (scan != expanded.end() && scan->chromid == eval_interval.chromid && scan->start <= eval_interval.end) {
+			if (scan->end >= eval_interval.start)
 				++neighbor_count;
 			++scan;
 		}
@@ -215,20 +217,20 @@ void IntervVarProcessor::process_neighbor_count(
 
 		for (const auto &eval_int : eval_intervals) {
 			// Start at the first interval of this chromosome whose running max end
-			// passes the query start: every interval before it ends by the query start.
+			// reaches the query start: every interval before it ends before the query start.
 			// emax_end does not decrease within a chromosome, so this is a binary search.
 			size_t hi = lower_bound(expanded.begin(), expanded.end(), eval_int, GIntervals::compare_by_start_coord) - expanded.begin();
 			size_t lo = partition_point(expanded.begin(), expanded.begin() + hi,
 				[&](const GInterval &g) { return g.chromid < eval_int.chromid; }) - expanded.begin();
 			lo = partition_point(var.emax_end.begin() + lo, var.emax_end.begin() + hi,
-				[&](int64_t e) { return e <= eval_int.start; }) - var.emax_end.begin();
+				[&](int64_t e) { return e < eval_int.start; }) - var.emax_end.begin();
 			auto it = expanded.begin() + lo;
 
-			// Scan forward checking all intervals on this chromosome for overlaps
+			// Scan forward checking all intervals on this chromosome that meet the query
 			for (; it != expanded.end() && it->chromid == eval_int.chromid; ++it) {
-				if (it->end <= eval_int.start)
+				if (it->end < eval_int.start)
 					continue;
-				if (it->start >= eval_int.end)
+				if (it->start > eval_int.end)
 					break;
 
 				size_t expanded_idx = it - expanded.begin();

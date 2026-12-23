@@ -282,9 +282,8 @@ test_that("gseq.pwm_edits direction=below with bidirectional scanning", {
     # "GT" forward strand scores ~-9.21 (already below -1.0 -> 0 edits)
     # "GT" revcomp "AC" scores ~-0.06 (above -1.0 -> needs edits)
     # A genomic substitution changes both readings and both must end up below,
-    # so, as in the pwm.edit_distance vtrack, the harder strand decides: the
-    # reverse strand with 1 edit, and the edit is on its reading. (This used to
-    # pick the strand needing the fewest edits, the forward one with 0.)
+    # so, as in the pwm.edit_distance vtrack, the substitutions are searched for
+    # over both: one edit, reported as the forward reading of the window.
     result <- gseq.pwm_edits("GT", pssm,
         score.thresh = -1.0,
         score.min = -Inf,
@@ -293,9 +292,11 @@ test_that("gseq.pwm_edits direction=below with bidirectional scanning", {
 
     expect_equal(nrow(result), 1L)
     expect_equal(result$n_edits[1], 1L)
-    expect_equal(result$strand[1], -1L)
-    expect_equal(result$window_seq[1], "AC")
+    expect_equal(result$strand[1], 1L)
+    expect_equal(result$window_seq[1], "GT")
+    expect_equal(result$mutated_seq[1], "GA")
     expect_lte(result$score_after[1], -1.0)
+    expect_lte(gseq.pwm("GA", pssm, mode = "max", prior = 0, bidirect = TRUE), -1.0)
 
     # "AC": forward scores ~-0.06 and its reverse "GT" ~-9.21, both already at
     # or below -0.01, so 0 edits (a tie goes to the forward strand)
