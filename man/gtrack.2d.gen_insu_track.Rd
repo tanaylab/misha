@@ -10,6 +10,7 @@ gtrack.2d.gen_insu_track(
   res,
   min_diag_d = 1000,
   new_track,
+  ignore_below = 0,
   description = NULL
 )
 }
@@ -25,6 +26,14 @@ contacts are summed}
 diagonal) are not counted. Less than \code{2 * scale}}
 
 \item{new_track}{name of the new track (a character string)}
+
+\item{ignore_below}{as in the lab's Hi-C code: contacts with
+\code{y - x <= ignore_below} are not counted either, and \code{ins} leaves
+out the last 'ignore_below' bases of the bin for \code{x} and its first
+'ignore_below' bases for \code{y}: it sums
+\code{[s - scale, e - ignore_below) x [s + ignore_below, e + scale)}. When it
+is less than 'min_diag_d', only the second applies. Less than
+\code{2 * scale} and than \code{res - 1}}
 
 \item{description}{description of the new track; by default (\code{NULL}) one
 that names the tracks and the parameters}
@@ -55,7 +64,10 @@ several tracks (\code{gtrack.2d.gen_joint_insu_prof}), except that a bin with
 no contact across it is \code{NaN} where a patched one-track copy writes
 \code{-Inf}. The copies write a 'Sparse' track of the same bins. They read
 each window sum as a float, so where the values are not whole numbers theirs
-differ from these in the last digits.
+differ from these in the last digits. The values are those the copies give
+with misha up to 5.24.0; with later versions, whose 2D band ends one base
+earlier, the copies miss the contacts at \code{x = e - 1} and at
+\code{y = s}.
 
 Chromosomes are split across up to \code{getOption("gmax.processes")}
 worker processes when \code{gmultitasking} is on. The contacts of a

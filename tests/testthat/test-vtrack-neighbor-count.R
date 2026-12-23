@@ -120,17 +120,16 @@ test_that("neighbor.count handles touching intervals correctly", {
     )
     gvtrack.create("near_touch", src, "neighbor.count", 1)
 
-    # With params=1: touching intervals (distance=0) count due to expansion overlap
-    # In half-open coordinates, distance=1 doesn't count (expanded intervals touch but don't overlap)
+    # With params=1 the sources at distance 0 (touching) and 1 count
     query <- rbind(
-        gintervals(1, 150, 160), # overlaps [150,200), also [100,150) expanded to [99,151) overlaps → count=2
-        gintervals(1, 200, 250), # distance=0 from [150,200), expansion makes them overlap → count=1
-        gintervals(1, 350, 400), # distance=0 from [300,350), expansion makes them overlap → count=1
-        gintervals(1, 351, 400) # distance=1 from [300,350), [299,351) touches [351,400) but no overlap → count=0
+        gintervals(1, 150, 160), # overlaps [150,200), distance=0 from [100,150) → count=2
+        gintervals(1, 200, 250), # distance=0 from [150,200) → count=1
+        gintervals(1, 350, 400), # distance=0 from [300,350) → count=1
+        gintervals(1, 351, 400) # distance=1 from [300,350) → count=1
     )
     res <- gextract("near_touch", query, iterator = query)
 
-    expect_equal(res$near_touch, c(2, 1, 1, 0))
+    expect_equal(res$near_touch, c(2, 1, 1, 1))
 })
 
 test_that("neighbor.count with varying distances", {
@@ -139,10 +138,11 @@ test_that("neighbor.count with varying distances", {
 
     src <- gintervals(1, 500, 600)
 
-    # Test different distance thresholds (distance <= params, but half-open overlap semantics apply)
+    # Test different distance thresholds (distance <= params)
     gvtrack.create("near_dist5", src, "neighbor.count", 5)
     gvtrack.create("near_dist20", src, "neighbor.count", 20)
-    gvtrack.create("near_dist101", src, "neighbor.count", 101)
+    gvtrack.create("near_dist99", src, "neighbor.count", 99)
+    gvtrack.create("near_dist100", src, "neighbor.count", 100)
 
     query <- rbind(
         gintervals(1, 300, 400), # distance=100 from [500,600)
@@ -152,13 +152,13 @@ test_that("neighbor.count with varying distances", {
 
     res5 <- gextract("near_dist5", query, iterator = query)
     res20 <- gextract("near_dist20", query, iterator = query)
-    res101 <- gextract("near_dist101", query, iterator = query)
+    res99 <- gextract("near_dist99", query, iterator = query)
+    res100 <- gextract("near_dist100", query, iterator = query)
 
-    # distance=100: needs params>=101 due to half-open interval overlap semantics
-    # distance=10: counts with params>=11
     expect_equal(res5$near_dist5, c(0, 0, 0))
     expect_equal(res20$near_dist20, c(0, 1, 0))
-    expect_equal(res101$near_dist101, c(1, 1, 1))
+    expect_equal(res99$near_dist99, c(0, 1, 0))
+    expect_equal(res100$near_dist100, c(1, 1, 1))
 })
 
 test_that("neighbor.count handles completely overlapping query", {
@@ -232,13 +232,13 @@ test_that("neighbor.count across multiple chromosomes", {
         gintervals(chrom2, 100, 200),
         gintervals(chrom3, 100, 200)
     )
-    gvtrack.create("near_multi_chrom", src, "neighbor.count", 51)
+    gvtrack.create("near_multi_chrom", src, "neighbor.count", 50)
 
     query <- rbind(
         gintervals(chrom1, 150, 160), # overlaps 1 on chrom1
-        gintervals(chrom1, 400, 450), # distance=50 from [500,600), expansion to [449,651) overlaps
-        gintervals(chrom2, 50, 90), # distance=10 from [100,200), expansion to [49,251) overlaps
-        gintervals(chrom3, 300, 400), # distance=100 from [100,200), expansion to [49,251) doesn't reach
+        gintervals(chrom1, 400, 450), # distance=50 from [500,600)
+        gintervals(chrom2, 50, 90), # distance=10 from [100,200)
+        gintervals(chrom3, 300, 400), # distance=100 from [100,200)
         gintervals(chrom2, 150, 160) # overlaps 1 on chrom2
     )
     res <- gextract("near_multi_chrom", query, iterator = query)
@@ -274,17 +274,16 @@ test_that("neighbor.count with half-open coordinate edge cases", {
     gvtrack.create("near_exact", src, "neighbor.count", 50)
 
     query <- rbind(
-        gintervals(1, 250, 300), # distance=50, [100,200) expanded to [50,250) touches but doesn't overlap
-        gintervals(1, 249, 300), # distance=49, [100,200) expanded to [50,250) overlaps with [249,300)
+        gintervals(1, 250, 300), # distance=50, counts
+        gintervals(1, 249, 300), # distance=49, counts
         gintervals(1, 251, 300), # distance=51 > 50, doesn't count
-        gintervals(1, 0, 50), # distance=50, touches expanded interval but doesn't overlap
-        gintervals(1, 0, 51) # distance=49, overlaps expanded interval [50,250)
+        gintervals(1, 0, 50), # distance=50, counts
+        gintervals(1, 0, 51) # distance=49, counts
     )
     res <- gextract("near_exact", query, iterator = query)
 
     # Results in genomic order: [0,50), [0,51), [249,300), [250,300), [251,300)
-    # With half-open coordinates: distance=50 doesn't count (touching ≠ overlapping), distance=49 counts
-    expect_equal(res$near_exact, c(0, 1, 1, 0, 0))
+    expect_equal(res$near_exact, c(1, 1, 1, 1, 0))
 })
 
 test_that("neighbor.count with many nearby sources", {
@@ -364,8 +363,8 @@ test_that("neighbor.count distance calculation with gaps", {
     )
 
     gvtrack.create("near_gap25", src, "neighbor.count", 25)
-    gvtrack.create("near_gap51", src, "neighbor.count", 51)
-    gvtrack.create("near_gap91", src, "neighbor.count", 91)
+    gvtrack.create("near_gap50", src, "neighbor.count", 50)
+    gvtrack.create("near_gap90", src, "neighbor.count", 90)
 
     # Query in the middle gaps
     query <- rbind(
@@ -374,14 +373,14 @@ test_that("neighbor.count distance calculation with gaps", {
     )
 
     res25 <- gextract("near_gap25", query, iterator = query)
-    res51 <- gextract("near_gap51", query, iterator = query)
-    res91 <- gextract("near_gap91", query, iterator = query)
+    res50 <- gextract("near_gap50", query, iterator = query)
+    res90 <- gextract("near_gap90", query, iterator = query)
 
-    # Query 1: distances=20,20 → counts with all params (20<=25, 20<=51, 20<=91)
-    # Query 2: distances=50,90 → needs params>=51 for first (half-open semantics), params>=91 for second
+    # Query 1: distances=20,20 → counts with all params
+    # Query 2: distances=50,90 → needs params>=50 for the first, params>=90 for the second
     expect_equal(res25$near_gap25, c(2, 0))
-    expect_equal(res51$near_gap51, c(2, 1))
-    expect_equal(res91$near_gap91, c(2, 2))
+    expect_equal(res50$near_gap50, c(2, 1))
+    expect_equal(res90$near_gap90, c(2, 2))
 })
 
 test_that("neighbor.count with filter catches early overlapping expanded intervals", {
@@ -470,14 +469,10 @@ test_that("neighbor.count matches gintervals.neighbors with distance threshold",
     gvtrack.create("near_dist51", src, "neighbor.count", 51)
     vtrack_res <- gextract("near_dist51", query, iterator = query)
 
-    # For each query, find neighbors within expanded distance
-    # With distance=51, intervals expand by 51 on each side
-    # So we look for overlaps with expanded intervals
     expected_counts <- numeric(nrow(query))
     for (i in seq_len(nrow(query))) {
         q <- query[i, ]
-        # Find all source intervals where expanded interval overlaps query
-        neighbors <- gintervals.neighbors(q, src, maxneighbors = 1000, mindist = -1000, maxdist = 51)
+        neighbors <- gintervals.neighbors(q, src, maxneighbors = 1000, mindist = -51, maxdist = 51)
         expected_counts[i] <- if (is.null(neighbors)) 0 else nrow(neighbors)
     }
 
@@ -529,12 +524,10 @@ test_that("neighbor.count matches gintervals.neighbors for multiple queries with
     vtrack_res <- gextract("near_multi", query, iterator = query)
 
     # Get reference counts using gintervals.neighbors
-    # For distance=100, intervals expand by 100 on each side
-    # gintervals.neighbors should agree when using maxdist=100
     expected_counts <- numeric(nrow(query))
     for (i in seq_len(nrow(query))) {
         q <- query[i, ]
-        neighbors <- gintervals.neighbors(q, src, maxneighbors = 1000, mindist = -1000, maxdist = 100)
+        neighbors <- gintervals.neighbors(q, src, maxneighbors = 1000, mindist = -100, maxdist = 100)
         expected_counts[i] <- if (is.null(neighbors)) 0 else nrow(neighbors)
     }
 
@@ -620,5 +613,53 @@ test_that("neighbor.count with shifts or a filter finds a long source interval b
     gvtrack.create("nc_filt", src, "neighbor.count", 0)
     gvtrack.filter("nc_filt", rbind(gintervals(1, 600, 650), gintervals(2, 1500, 1600)))
     res <- gextract("nc_filt", scope, iterator = 100)
-    expect_equal(res$nc_filt, c(3, rep(1, 9), 0, 1, 2, rep(1, 13), NaN, rep(1, 4), 0))
+    # an interval that ends where the bin starts, or starts where it ends, is at distance 0
+    expect_equal(res$nc_filt, c(3, rep(1, 9), 1, 2, 2, rep(1, 13), NaN, rep(1, 4), 1))
+})
+
+test_that("neighbor.count is the number of sources whose distance is at most params", {
+    remove_all_vtracks()
+    withr::defer(remove_all_vtracks())
+    withr::local_seed(60427)
+
+    random_intervals <- function(n, max_len) {
+        chrom <- sample(1:2, n, replace = TRUE)
+        start <- sample(0:20000, n, replace = TRUE)
+        iv <- gintervals(chrom, start, start + sample(max_len, n, replace = TRUE))
+        iv[!duplicated(iv), ]
+    }
+    # the bases between two intervals: 0 when they overlap or touch
+    edge_distance <- function(start, end, src) pmax(src$start - end, start - src$end, 0)
+
+    src <- random_intervals(80, 500)
+    query <- random_intervals(120, 300)
+    query <- rbind(query, gintervals(1, src$end[src$chrom == "chr1"][1:3] + 50, src$end[src$chrom == "chr1"][1:3] + 60))
+    mask <- gintervals.canonic(random_intervals(60, 100))
+    for (dist in c(0, 1, 50, 50.5, 100)) {
+        gvtrack.create("nc", src, "neighbor.count", dist)
+        gvtrack.create("nc_mask", src, "neighbor.count", dist)
+        gvtrack.filter("nc_mask", mask)
+        gvtrack.create("nc_shift", src, "neighbor.count", dist)
+        gvtrack.iterator("nc_shift", sshift = 7, eshift = 30)
+        gvtrack.create("edge", src, "distance.edge")
+        got <- gextract("nc", "nc_mask", "nc_shift", "edge", query, iterator = query)
+
+        count <- function(chrom, start, end) {
+            on_chrom <- src[src$chrom == chrom, ]
+            near <- rep(FALSE, nrow(on_chrom))
+            for (i in seq_along(start)) near <- near | edge_distance(start[i], end[i], on_chrom) <= dist
+            sum(near)
+        }
+        expected <- mapply(count, as.character(got$chrom), got$start, got$end, USE.NAMES = FALSE)
+        expect_equal(got$nc, expected, info = paste("params", dist))
+        expect_equal(got$nc > 0, abs(got$edge) <= dist, info = paste("params", dist))
+        expect_equal(got$nc_shift, mapply(count, as.character(got$chrom), got$start + 7, got$end + 30, USE.NAMES = FALSE), info = paste("params", dist))
+
+        # with a filter: the sources near one of the unmasked parts
+        unmasked <- sapply(seq_len(nrow(got)), function(i) {
+            parts <- gintervals.diff(got[i, 1:3], mask)
+            if (is.null(parts) || !nrow(parts)) NaN else count(as.character(got$chrom[i]), parts$start, parts$end)
+        })
+        expect_equal(got$nc_mask, unmasked, info = paste("params", dist))
+    }
 })

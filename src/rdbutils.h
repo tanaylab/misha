@@ -140,9 +140,9 @@ bool is_time_elapsed(int64_t delay_msec, const struct timespec &start_time);
 // on the current contents of TGLException::s_error_handler - a mutable global with a
 // public setter. Static analysers read it too: rchk otherwise walks the impossible
 // fall-through past "runprotect(n); verror(...)" and reports the imbalance it invents.
-[[noreturn]] void rerror(const char *fmt, ...);
+[[noreturn, gnu::format(printf, 1, 2)]] void rerror(const char *fmt, ...);
 
-[[noreturn]] void verror(const char *fmt, ...);
+[[noreturn, gnu::format(printf, 1, 2)]] void verror(const char *fmt, ...);
 
 // Returns true the first time it is called with a given key within one top-level
 // .Call, and always false inside a multitasking child process. Use it to run a
@@ -507,7 +507,7 @@ static inline int fclose_synced(FILE *fp) {
 }
 
 
-// res_size_from_ram: max_res_size is the RAM-sized fallback of distribute_task(), not what
+// res_size_from_ram: max_res_size is the size distribute_task() takes from the RAM or the memory limit, not what
 // gmax.data.size asks for; the "Result size exceeded" error then says so.
 void prepare4multitasking(uint64_t res_const_size, uint64_t res_var_size, uint64_t max_res_size, uint64_t max_mem_usage, unsigned num_planned_kids, bool res_size_from_ram = false);
 
@@ -654,6 +654,12 @@ public:
 	~RdbInitializer();
 
 	static bool   is_kid() { return s_is_kid; }
+	// Whether the parent runs a multitasked call again in one process after this error: the result did
+	// not fit into the shared memory, and that is not because of the memory limit of the job
+	static bool reruns_in_one_process(const char *msg);
+	// The error for results of the kids that do not fit into the shared memory sized from the RAM or
+	// the memory limit
+	[[noreturn]] static void res_over_ram_error();
 
 	// Counts the R evaluations that eval_in_R() is running, one inside the other (see handle_error)
 	struct EvalDepth {
@@ -683,7 +689,7 @@ public:
 
 	// allows to safely write to stdout even from a child process
 	// (before doing so please make sure launch_process() does not close stdout)
-	static void vdebug_print(const char *fmt, ...);
+	[[gnu::format(printf, 1, 2)]] static void vdebug_print(const char *fmt, ...);
 
 private:
 	struct LiveStat {

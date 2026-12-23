@@ -144,7 +144,7 @@ gtrack.2d.create("hic.derived", "Per-rectangle scores",
 
 **Goal.** From a 2D track of contact counts (as `gtrack.2d.import_contacts` writes, not a track of scores), build 1D per-bin scores of local TAD structure - *insulation* (low at a TAD border, high inside) and the *directionality index* (whether a bin contacts more upstream or downstream) - then call borders and domains.
 
-**Insulation track.** `gtrack.2d.gen_insu_track` writes a Dense track with one value per bin of `res` bp: `log2(ins / (big + 10))`, where `ins` sums the contacts across the bin (one end up to `scale` bp before the bin's start, the other up to `scale` bp after its end) and `big` the contacts of the square `[start - scale, end + scale)` around it, both without the contacts within `min_diag_d` of the diagonal. It reads each chromosome's contacts once, the chromosomes in parallel. Bins with no contact across them are NaN.
+**Insulation track.** `gtrack.2d.gen_insu_track` writes a Dense track with one value per bin of `res` bp: `log2(ins / (big + 10))`, where `ins` sums the contacts across the bin (one end up to `scale` bp before the bin's start, the other up to `scale` bp after its end) and `big` the contacts of the square `[start - scale, end + scale)` around it, both without the contacts within `min_diag_d` of the diagonal. It reads each chromosome's contacts once, the chromosomes in parallel. Bins with no contact across them are NaN. `ignore_below` is that of the lab's Hi-C scripts (see `?gtrack.2d.gen_insu_track`).
 
 ```r
 gtrack.2d.gen_insu_track("hic.es.obs", 1e5, 1000, min_diag_d = 1000,
@@ -202,10 +202,10 @@ contact_counts <- function(track, W, res, min_diag = 1000) {
         r$dn[is.na(r$dn)] <- 0
         r
     }
-    # one triangle (x < y: the track holds each cis contact twice, as (x, y) and (y, x)),
-    # minus the band next to the diagonal
-    far <- counts(c(-2 * W, 0))
-    near <- counts(c(-min_diag, 0))
+    # one triangle (x <= y: the track holds each cis contact twice, as (x, y) and (y, x)),
+    # minus the band next to the diagonal, which holds the diagonal itself too
+    far <- counts(c(-2 * W, 1))
+    near <- counts(c(-min_diag, 1))
     data.frame(chrom = far$chrom1, start = far$start1, end = far$end1,
                up = far$up - near$up, dn = far$dn - near$dn)
 }
@@ -218,7 +218,7 @@ gtrack.create_dense("hic.es.di_100k", "Directionality index, 100kb",
                     prof[, c("chrom", "start", "end")], prof$di, res)
 ```
 
-The near-diagonal band is taken off with a second extract because a band that ends below 0 also shrinks each diagonal square to its part inside the band before the shifts apply, which moves the edges of the windows by `min_diag`; a band that ends at 0 leaves the square as it is.
+The near-diagonal band is taken off with a second extract because a band that ends at or below 0 also shrinks each diagonal square to its part inside the band before the shifts apply, which moves the edges of the windows (by `min_diag + 1` for a band that ends at `-min_diag`, by one base for one that ends at 0); a band that ends at 1 leaves the square as it is.
 
 **Avoid:**
 - An integer `iterator` (or a 1D scope) with a 2D vtrack - a 2D track needs a 2D iterator such as the diagonal squares above.
@@ -301,7 +301,7 @@ For de-novo motifs, train a PSSM from labelled sequences with `prego::regress_pw
 
 **`score.thresh` is mandatory for `pwm.count`** (and for `gseq.pwm(mode = "count")`), with no default. A PWM score is a log-likelihood, so its usable range depends entirely on the PSSM, the `prior` and any spatial weights - a threshold of 0 counts nothing for any realistic matrix, and a threshold far below the matrix's minimum counts every window. Calibrate first: run the same scan with `pwm.max` (or `gseq.pwm(mode = "max")`) over the intervals you care about, look at the score range, and pick a threshold inside it.
 
-**Edit-distance knobs.** `direction = "above"` (default) finds the minimum edits to *raise* the score across `score.thresh` - "how close is this site to becoming a hit". `direction = "below"` finds the minimum edits to *disrupt* an existing hit - "how robust is this site". `max_edits` caps the total budget (exhaustive search for `max_edits <= 2`, greedy heuristic for `max_edits >= 3`). `max_indels` allows insertions / deletions in addition to substitutions. `score.min` / `score.max` clip the per-window score range before the edit search to keep the optimization bounded. With `bidirect = TRUE`, an edit's effect is evaluated against both strands and the better orientation is kept.
+**Edit-distance knobs.** `direction = "above"` (default) finds the minimum edits to *raise* the score across `score.thresh` - "how close is this site to becoming a hit". `direction = "below"` finds the minimum edits to *disrupt* an existing hit - "how robust is this site"; with `bidirect = TRUE` both readings of a window must end up below the threshold and one substitution changes both, so the search runs over the two readings at once (and `gseq.pwm_edits` reports the window as its forward reading). `max_edits` caps the total budget (exhaustive search for `max_edits <= 2`, greedy heuristic for `max_edits >= 3`). `max_indels` allows insertions / deletions in addition to substitutions. `score.min` / `score.max` clip the per-window score range before the edit search to keep the optimization bounded. With `bidirect = TRUE`, an edit's effect is evaluated against both strands and the better orientation is kept.
 
 The iterator-bin width and the **PSSM width** interact. With `iterator = 20` and a 12bp PSSM, every 20bp bin contains 9 candidate windows (offsets 0..8 within the bin). With `iterator = 1`, each bin contains a single window.
 

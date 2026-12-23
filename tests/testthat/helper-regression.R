@@ -59,3 +59,13 @@ load_regression_file <- function(id, snapshot_dir = "/net/mraid20/export/tgdata/
     }
     readr::read_rds(file_path)
 }
+
+# The rows of a snapshot that was taken when a 2D band reached one base past its d2 diagonal, with that base cut:
+# the band holds the points with d1 <= x - y < d2, so no box touches the diagonal x - y == d2.
+cut_band_edge <- function(df, band) {
+    edge_y <- df$start1 - df$start2 == band[2]
+    edge_x <- df$end1 - df$end2 == band[2]
+    df$start2 <- df$start2 + edge_y
+    df$end1 <- df$end1 - edge_x
+    df
+}

@@ -1,6 +1,7 @@
 #ifndef STATQUADTREECACHEDSERIALIZER_H_
 #define STATQUADTREECACHEDSERIALIZER_H_
 
+#include <cinttypes>
 #include <cstdint>
 #include <errno.h>
 #include <exception>
@@ -293,7 +294,7 @@ void StatQuadTreeCachedSerializer<T, Size>::insert(const T &obj)
 			TGLError< StatQuadTreeCachedSerializer<T, Size> >("Objects are inserted to StatQuadTreeCachedSerializer unordered");
 
 		if (m_check_overlaps && m_cur_qtree.do_intersect(Rectangle(obj.get_x1(), obj.get_y1(), obj.get_x2(), obj.get_y2())))
-			TGLError< StatQuadTreeCachedSerializer<T, Size> >("Inserted object (%ld, %ld)-(%ld, %ld) intersects existing ones",
+			TGLError< StatQuadTreeCachedSerializer<T, Size> >("Inserted object (%" PRId64 ", %" PRId64 ")-(%" PRId64 ", %" PRId64 ") intersects existing ones",
 															  obj.get_x1(), obj.get_y1(), obj.get_x2(), obj.get_y2());
 
 		m_cur_qtree.insert(obj);
@@ -339,7 +340,7 @@ void StatQuadTreeCachedSerializer<T, Size>::seal_qtree()
 		const T &obj = m_border_objs[*iptr];
 
 		if (m_check_overlaps && m_cur_qtree.do_intersect(Rectangle(obj.get_x1(), obj.get_y1(), obj.get_x2(), obj.get_y2())))
-			TGLError< StatQuadTreeCachedSerializer<T, Size> >("Inserted object (%ld, %ld)-(%ld, %ld) intersects existing ones",
+			TGLError< StatQuadTreeCachedSerializer<T, Size> >("Inserted object (%" PRId64 ", %" PRId64 ")-(%" PRId64 ", %" PRId64 ") intersects existing ones",
 															  obj.get_x1(), obj.get_y1(), obj.get_x2(), obj.get_y2());
 
 		m_cur_qtree.insert(obj);

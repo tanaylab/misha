@@ -144,7 +144,9 @@ SEXP C_gseq_kmer_dist(SEXP _intervals, SEXP _k, SEXP _mask, SEXP _envir) {
                 ++mask_cursor;
             }
 
-            // Scan with k-mer sliding window
+            // Scan with k-mer sliding window, in genome order. The sequence of a minus strand
+            // interval is reverse complemented: the k-mer of genome positions
+            // [genome_pos, genome_pos + k) is found counting from its end.
             int64_t seq_size = static_cast<int64_t>(seq.size());
             for (int64_t pos = 0; pos <= seq_size - k; ++pos) {
                 int64_t genome_pos = iv.start + pos;
@@ -158,7 +160,7 @@ SEXP C_gseq_kmer_dist(SEXP _intervals, SEXP _k, SEXP _mask, SEXP _envir) {
                 }
 
                 // Encode k-mer
-                int kmer_idx = encode_kmer(&seq[pos], k);
+                int kmer_idx = encode_kmer(&seq[iv.strand == -1 ? seq_size - k - pos : pos], k);
                 if (kmer_idx < 0) {
                     ++total_n;
                     continue;

@@ -955,7 +955,7 @@ gsynth.cell_merge <- function(model, cell_merge, bin_merge = NULL) {
 #'
 #' @details
 #' \strong{Seeding caveat.} \code{\link{gsynth.sample}} initializes the first
-#' \code{k} bases of each sampling interval by uniform random draw, so those
+#' \code{k} bases of each sampling interval without a context, so those
 #' seed bases may themselves contain \code{pattern}. If the seed lands on a
 #' state k-mer that already contains \code{pattern} as a substring, every
 #' possible next base would extend that occurrence and thus be forbidden; such
@@ -1048,7 +1048,7 @@ gsynth.forbid_kmer <- function(model, pattern, check = TRUE) {
     # Any state whose k-mer already contains `pattern` as a substring has no
     # legal next base (every extension still contains the pattern). Such a
     # state is unreachable from a pattern-free Markov walk but IS reachable
-    # via the uniform-random seeding step in gsynth.sample (see seeding caveat
+    # via the seeding step in gsynth.sample (see seeding caveat
     # above). Fall back to uniform over all 4 bases so the chain can eventually
     # slide the pattern out of the k-mer state window.
     trapped_state <- rowSums(legal_next) == 0L
@@ -2152,6 +2152,28 @@ gsynth.convert <- function(input_file, output_file, compress = FALSE) {
     })
 }
 
+# The CDF of the model's marginal base distribution: the k-mer counts of all bins and contexts, summed
+# per base. The bases gsynth.sample() has no context or bin for are drawn from it. NULL (uniform) for a
+# model without counts.
+.gsynth_marginal_cdf <- function(model) {
+    counts <- model$model_data$counts
+    if (!length(counts)) {
+        return(NULL)
+    }
+    total <- numeric(4)
+    for (bin in counts) {
+        if (is.matrix(bin) && ncol(bin) == 4) {
+            total <- total + unname(colSums(bin))
+        }
+    }
+    if (!all(is.finite(total)) || sum(total) <= 0) {
+        return(NULL)
+    }
+    cdf <- cumsum(total / sum(total))
+    cdf[4] <- 1
+    cdf
+}
+
 #' Sample a synthetic genome from a trained Markov model
 #'
 #' Generates a synthetic genome by sampling from a trained stratified Markov
@@ -2262,15 +2284,16 @@ gsynth.convert <- function(input_file, output_file, compress = FALSE) {
 #' output, so gaps and centromeres remain N rather than being fabricated as
 #' ACGT. Where the sampler still has to fill an N-adjacent k-mer context
 #' (the first k bp inside an interval, or any k-mer window containing a
-#' preserved N), it falls back to uniform random base selection until a
-#' valid context is re-established. Similarly, if a bin has no learned
+#' preserved N), it draws bases from the model's marginal base distribution
+#' (its k-mer counts summed over all bins and contexts; uniform for a model
+#' without counts) until a valid context is re-established. Similarly, if a bin has no learned
 #' statistics (sparse bin with NA CDF), uniform sampling is used for that
 #' position. Pass \code{preserve_n = FALSE} to recover the pre-5.6.22
 #' behavior of sampling every position regardless of the reference.
 #'
 #' \strong{Positions without a bin:} A position without a bin (in a row
 #' without iterator intervals, or where a track value is \code{NaN} or outside
-#' the breaks) is drawn uniformly from A, C, G and T; with
+#' the breaks) is drawn from the model's marginal base distribution; with
 #' \code{preserve_n = TRUE} an N in the reference is still kept as N.
 #'
 #' \strong{Sparse bins:} If the model has sparse bins (from \code{min_obs} during
@@ -2558,6 +2581,7 @@ gsynth.sample <- function(model,
     # Create dummy breaks that give total_bins bins (length = total_bins + 1)
     dummy_breaks <- seq(0, model$total_bins, length.out = model$total_bins + 1)
 
+    fallback_cdf <- .gsynth_marginal_cdf(model)
     sample_chunk <- function(chunk_intervals, bins, path, format_int) {
         .gcall(
             "C_gsynth_sample",
@@ -2574,7 +2598,7 @@ gsynth.sample <- function(model,
             n_samples,
             as.integer(k),
             as.logical(preserve_n),
-            NULL, # bases without a valid context or bin are drawn uniformly
+            fallback_cdf, # bases without a valid context or bin
             .misha_env()
         )
     }
