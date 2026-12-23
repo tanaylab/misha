@@ -46,7 +46,8 @@ value skips that role.}
 sources that ship multiple GTFs (currently \code{ucsc-hub}). First found wins.}
 
 \item{overwrite}{If \code{FALSE} (default), error on existing target sets.
-If \code{TRUE}, remove existing sets before saving.}
+If \code{TRUE}, remove existing sets before saving. The existing set is
+removed also when the source has no intervals for it.}
 
 \item{registry}{Optional path to a registry YAML; overrides the resolution chain.}
 
