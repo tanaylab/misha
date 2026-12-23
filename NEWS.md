@@ -25,8 +25,12 @@
 * **Behavior fix:** `gintervals.annotate()` saves its result to `intervals.set.out` also when no neighbor is found.
 * **Behavior fix:** the `utr5` and `utr3` sets of `gintervals.import_genes()` are the parts of the exons outside the coding region (they were 1 bp); sets created earlier need to be imported again.
 * `gtrack.array.extract(intervals.set.out = )` no longer fails on an empty result.
+* **Behavior fix:** `gwilcox()` returns chromosome coordinates also for a scope that does not start at 0, its intervals end within the scope, and those of different scope intervals are not merged.
+* `gwilcox(intervals.set.out = )` saves the intervals of all the scope intervals of a chromosome, not only of the last one.
+* `gwilcox(intervals.set.out = )` saves a valid set when the last chromosome of the scope has no significant interval; such a set could not be loaded.
 * `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
 * `ggenome.implant()` and `ggenome.transplant()` refuse a `trackdb_path` that is the output directory or one above it; with `overwrite = TRUE` that directory was deleted.
+* A failed write of track or interval set attributes, a track variable, the read-only attributes, the column names of an array track or an updated interval set (`gintervals.update()`) leaves the old file as it was. It was lost or cut off.
 
 ### Performance
 
