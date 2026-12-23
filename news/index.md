@@ -18,6 +18,9 @@
 - [`gtrack.2d.import_contacts()`](https://tanaylab.github.io/misha/reference/gtrack.2d.import_contacts.md)
   reads 4DN `.pairs` files (plain, gzipped or bgzipped) and gains
   `min.mapq`.
+- [`gtrack.2d.import_contacts()`](https://tanaylab.github.io/misha/reference/gtrack.2d.import_contacts.md)
+  accepts `fends` with `.pairs` files: reads are assigned to restriction
+  fragment ends.
 - New
   [`gtrack.2d.export_cool()`](https://tanaylab.github.io/misha/reference/gtrack.2d.export_cool.md)
   writes 2D contact tracks to `.cool` and `.mcool` files, for cooler,
