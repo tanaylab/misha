@@ -36,6 +36,7 @@
 * **Behavior fix:** a quantile that falls on an infinite value is that infinity instead of `NaN` (`gquantiles()`, `gintervals.quantiles()`, `gbins.quantiles()` and `quantile` virtual tracks).
 * **Behavior fix:** the `utr5` and `utr3` sets of `gintervals.import_genes()` are the parts of the exons outside the coding region (they were 1 bp); sets created earlier need to be imported again.
 * `gtrack.array.extract(intervals.set.out = )` no longer fails on an empty result.
+* **Behavior fix:** `gsynth.sample()` draws the bases without a k-mer context (the first `k` of an interval, those after an N) from the model's base composition instead of uniformly.
 * **Behavior fix:** the default `gmax.processes`, and the processes and threads of a call, count the CPUs the R session may use (its affinity mask and cgroup limit) instead of all the CPUs of the node.
 * **Behavior fix:** in a session with a memory limit (a batch job, a container) the default `gmax.data.size` and `gmax.mem.usage` and the memory for the results of child processes follow the limit, not the RAM of the node.
 * **Behavior fix:** a session that may use fewer CPUs than the node has (a batch job, a container) defaults to `gmax.processes` of all of them, at most 32, not 70%. With more than 70% of the node's CPUs, the default `gmax.data.size` is divided by that count and is smaller.
