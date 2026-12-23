@@ -30,9 +30,8 @@ static int attrs_file_access(const string &path)
 {
 	string target = link_target(path);
 
-	if (access(target.c_str(), W_OK) && errno != ENOENT)
-		return errno;
-	return access(target.substr(0, target.rfind('/') + 1).c_str(), W_OK) ? errno : 0;
+	int err = check_writable(target);
+	return err && err != ENOENT ? err : check_writable(target.substr(0, target.rfind('/') + 1));
 }
 
 // Applies row itrack of the table to the attributes of a track. With replace_all only the read-only

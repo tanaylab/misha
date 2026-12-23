@@ -152,7 +152,7 @@ test_that("gdb.subset(link = TRUE) hard links the files", {
     db <- make_subset_db("per-chromosome")
     sub <- gdb.subset(file.path(db$base, "sub"), tracks = "dense", link = TRUE, verbose = FALSE)
     src <- file.path(db$root, "tracks", "dense.track")
-    files <- list.files(src, all.files = TRUE, no.. = TRUE)
+    files <- setdiff(list.files(src, all.files = TRUE, no.. = TRUE), ".attributes.lock")
     for (f in files[!dir.exists(file.path(src, files))]) {
         expect_equal(inode(file.path(src, f)), inode(file.path(sub, "tracks", "dense.track", f)))
     }
