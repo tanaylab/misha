@@ -76,6 +76,10 @@
   sets created earlier need to be imported again.
 - `gtrack.array.extract(intervals.set.out = )` no longer fails on an
   empty result.
+- Scripts written for misha before 4.2.0 that pass `ALLGENOME`,
+  `ALLGENOME[[1]]` or `ALLGENOME[[2]]` as the intervals of a function
+  run again, with a deprecation warning; many functions failed with
+  “object ‘ALLGENOME’ not found”.
 - **Behavior fix:**
   [`gwilcox()`](https://tanaylab.github.io/misha/reference/gwilcox.md)
   returns chromosome coordinates also for a scope that does not start at

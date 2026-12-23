@@ -76,6 +76,7 @@
 <strong>Behavior fix:</strong> the <code>utr5</code> and <code>utr3</code> sets of <code><a href="../reference/gintervals.import_genes.html">gintervals.import_genes()</a></code> are the parts of the exons outside the coding region (they were 1 bp); sets created earlier need to be imported again.</li>
 <li>
 <code>gtrack.array.extract(intervals.set.out = )</code> no longer fails on an empty result.</li>
+<li>Scripts written for misha before 4.2.0 that pass <code>ALLGENOME</code>, <code>ALLGENOME[[1]]</code> or <code>ALLGENOME[[2]]</code> as the intervals of a function run again, with a deprecation warning; many functions failed with “object ‘ALLGENOME’ not found”.</li>
 <li>
 <strong>Behavior fix:</strong> <code><a href="../reference/gwilcox.html">gwilcox()</a></code> returns chromosome coordinates also for a scope that does not start at 0, its intervals end within the scope, and those of different scope intervals are not merged.</li>
 <li>
