@@ -25,13 +25,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - package: shaman
+          # without its Suggests: Gviz needs many Bioconductor packages built from source
+          - {package: shaman, dependencies: '"hard"', extra: 'any::testthat'}
           - package: umi4cpackage
           - package: misha.browser
           - package: iceqream
           # testthat.R without test files fails by itself
           - {package: misha.ext, args: ', "--no-tests"'}
-          - {package: gpatterns, args: ', "--no-tests"'}
+          - {package: gpatterns, args: ', "--no-tests"', extra: 'github::tanaylab/tgutil'}
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
@@ -56,8 +57,8 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           working-directory: package
-          extra-packages: any::rcmdcheck
-          needs: check
+          dependencies: ${{ matrix.dependencies || '"all"' }}
+          extra-packages: any::rcmdcheck, ${{ matrix.extra }}
 
       # Last, over the misha that the dependencies brought
       - name: Install this misha
