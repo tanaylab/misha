@@ -314,7 +314,10 @@ gtrack.2d.import <- function(track = NULL, description = NULL, file = NULL) {
 #' pairtools), so the strand columns are not read, and the track is the one
 #' that importing the same lines as 1 bp intervals [pos - 1, pos) of value 1
 #' in "intervals-value" format gives. A line with "!" as a chromosome (an
-#' unmapped read, as pairtools writes it) is skipped. 'min.mapq' skips the
+#' unmapped read, as pairtools writes it) is skipped. If the "#columns" line
+#' names a 'pair_type' column, the lines whose 'pair_type' is exactly "DD" (the
+#' duplicates that 'pairtools dedup --mark-dups' keeps in the file) are skipped
+#' and a message gives their number. 'min.mapq' skips the
 #' lines whose 'mapq1' or 'mapq2' is below it. A chromosome whose size in a
 #' "#chromsize" line differs from the database's is reported with a warning.
 #' A plain or bgzipped '.pairs' file is read in parts of about 32 MB, so that

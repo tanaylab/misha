@@ -30,6 +30,7 @@
 * `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
 * `ggenome.implant()` and `ggenome.transplant()` refuse a `trackdb_path` that is the output directory or one above it; with `overwrite = TRUE` that directory was deleted.
 * A failed write of track or interval set attributes, a track variable, the read-only attributes, the column names of an array track or an updated interval set (`gintervals.update()`) leaves the old file as it was. It was lost or cut off.
+* **Behavior fix:** `gtrack.2d.import_contacts()` skips the lines of a `.pairs` file that are marked as duplicates (`pair_type` DD) and reports their number.
 
 ### Performance
 
