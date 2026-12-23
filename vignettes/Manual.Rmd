@@ -680,7 +680,7 @@ When accessing multiple track values, multiple chunks might be loaded into memor
 
 Typically, 2D tracks use the **Rectangles** format. However, a more space-efficient **Points** format exists, similar in behavior to Rectangles. There's also a **Computed** format, which is beyond the scope of this documentation.
 
-Rectangles tracks: `gtrack.create`, `gtrack.2d.create`.
+Rectangles tracks: `gtrack.create`, `gtrack.2d.create`, and `gtrack.2d.import_cool` for a contact matrix in a cooler file (`.cool`, `.mcool`).
 
 Points tracks: `gtrack.2d.import_contacts`.
 

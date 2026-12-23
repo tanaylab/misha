@@ -32,6 +32,7 @@ Suggests:
     data.table,
     dplyr,
     glue,
+    hdf5r,
     knitr,
     readr,
     rmarkdown,

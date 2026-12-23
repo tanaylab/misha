@@ -6,7 +6,7 @@
 
 .gtrack.var.get <- function(trackname, varname) {
     if (is.na(match(trackname, get("GTRACKS", envir = .misha)))) {
-        stop(sprintf("Track %s does not exist", trackname), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackname), trackname), call. = FALSE)
     }
 
     trackdir <- .track_dir(trackname)
@@ -22,21 +22,19 @@
 
 .gtrack.var.set <- function(trackname, varname, value) {
     if (is.na(match(trackname, get("GTRACKS", envir = .misha)))) {
-        stop(sprintf("Track %s does not exist", trackname), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackname), trackname), call. = FALSE)
     }
 
     # if vars directory does not exist, create it
     trackdir <- .track_dir(trackname)
     dirname <- paste(trackdir, "vars", sep = "/")
-    .gwith_umask({
-        if (!file.exists(dirname)) {
-            dir.create(dirname, mode = "0777")
-        }
+    if (!file.exists(dirname)) {
+        .gwith_umask(dir.create(dirname, mode = "0777"))
+    }
 
-        # save the variable
-        filename <- paste(dirname, varname, sep = "/")
-        .gserialize_file(value, filename)
-    })
+    # save the variable
+    .greplace_file(paste(dirname, varname, sep = "/"), serialize(value, NULL))
+    invisible()
 }
 
 
@@ -113,7 +111,7 @@ gtrack.var.ls <- function(track = NULL, pattern = "", ignore.case = FALSE, perl 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
 
     if (is.na(match(trackstr, get("GTRACKS", envir = .misha)))) {
-        stop(sprintf("Track %s does not exist", trackstr), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
 
     trackdir <- .track_dir(trackstr)
@@ -163,7 +161,7 @@ gtrack.var.rm <- function(track = NULL, var = NULL) {
 
     trackname <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
     if (is.na(match(trackname, get("GTRACKS", envir = .misha)))) {
-        stop(sprintf("Track %s does not exist", trackname), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackname), trackname), call. = FALSE)
     }
 
     trackdir <- .track_dir(trackname)

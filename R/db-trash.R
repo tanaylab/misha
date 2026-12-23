@@ -69,6 +69,16 @@
     sprintf(".%s.tmp.%s-%d.%s", base, .gdb.host_tag(), Sys.getpid(), basename(tempfile("")))
 }
 
+# What .gdb.staging_name() gives, of any process and version
+.gdb.staging_pattern <- "^\\..*\\.tmp\\.[A-Za-z0-9_-]+\\.[^.]+$"
+
+# Which files of a track or interval set directory are the lock files or the temporary files of its
+# writers, which a copy of the directory leaves out
+.gdb.is_writer_file <- function(files) {
+    names <- basename(files)
+    names %in% .gdb.attributes_lock_names | grepl(.gdb.staging_pattern, names)
+}
+
 # TRUE when a staging directory's owning process is provably gone: same host,
 # and no process with that pid. Anything else (another host, a live pid, an
 # unparseable or pre-5.11.22 name without a host tag) is left to the age rule.
@@ -106,7 +116,7 @@
         return(invisible(0L))
     }
     trash <- list.files(parent, pattern = "^\\.trash\\.", all.files = TRUE, full.names = TRUE)
-    staging <- list.files(parent, pattern = "^\\..*\\.tmp\\.[A-Za-z0-9_-]+\\.[^.]+$", all.files = TRUE, full.names = TRUE)
+    staging <- list.files(parent, pattern = .gdb.staging_pattern, all.files = TRUE, full.names = TRUE)
     staging <- setdiff(staging, trash)
     entries <- c(trash, staging)
     if (!length(entries)) {

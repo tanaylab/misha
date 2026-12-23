@@ -89,7 +89,7 @@ import_both_ways <- function(import, max_data_size = NULL, max_mem_usage = NULL)
         res[[if (mt) "parallel" else "serial"]] <- list(
             md5 = track_files_md5(track),
             data = gextract(track, gintervals.2d.all(), colnames = "v"),
-            hidden = setdiff(hidden, ".attributes"),
+            hidden = setdiff(hidden, c(".attributes", ".attributes.lock")),
             kids_cpu = dt[["user.child"]] + dt[["sys.child"]]
         )
     }

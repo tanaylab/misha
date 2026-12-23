@@ -133,6 +133,17 @@
     .gclose_written(f, path)
 }
 
+# Replaces the file at `path`, or creates it, with one that holds the raw vector `data`
+# (replace_file() in src/ReplaceFile.cpp): a write that fails raises an error naming the file and
+# leaves the old one as it was.
+.greplace_file <- function(path, data) {
+    why <- .gwith_umask(.Call("C_greplace_file", path, data, PACKAGE = "misha"))
+    if (!is.null(why)) {
+        stop(sprintf("Failed to write %s: %s", path, why), call. = FALSE)
+    }
+    invisible()
+}
+
 # Removes the diagnostics queued by the C++ layer, if any, and returns them: a list of
 # c(severity, text) character pairs, oldest first.
 .gtake_pending_diagnostics <- function() {
@@ -829,30 +840,28 @@ gcluster.run <- function(..., opt.flags = "", max.jobs = 400, debug = FALSE, R =
     }
 }
 
-# intervals_expr: substitute() of the caller's intervals argument (a name given as a string is
-# taken as it is)
+# The scope given by the old global ALLGENOME (or ALLGENOME[[1]], ALLGENOME[[2]]), which is .misha$ALLGENOME
+# since 4.2.0. intervals_expr: substitute() of the caller's intervals argument (a name given as a string is
+# taken as it is). Call it before anything evaluates the argument: there is no object ALLGENOME.
 rescue_ALLGENOME <- function(intervals, intervals_expr) {
-    intervals_name <- .gscope_arg_name(intervals_expr)
-    if (length(intervals_name) == 0) {
+    name <- .gscope_arg_name(intervals_expr)
+    if (!isTRUE(name %in% c("ALLGENOME", "ALLGENOME[[1]]", "ALLGENOME[[2]]"))) {
         return(intervals)
     }
-    if (intervals_name[1] == "ALLGENOME") {
-        warning("ALLGENOME was deprecated at version 4.2.0. Use .misha$ALLGENOME instead.", call. = FALSE)
-        intervals <- .misha$ALLGENOME
+    # an element of the caller's own ALLGENOME
+    if (is.call(intervals_expr) && exists("ALLGENOME", envir = parent.frame(2))) {
+        return(intervals)
     }
-    if (intervals_name[1] == "ALLGENOME[[1]]") {
-        warning("ALLGENOME[[1]] was deprecated at version 4.2.0. Use .misha$ALLGENOME[[1]] instead.", call. = FALSE)
-        intervals <- .misha$ALLGENOME[[1]]
-    }
-    if (intervals_name[1] == "ALLGENOME[[2]]") {
-        warning("ALLGENOME[[2]] was deprecated at version 4.2.0. Use .misha$ALLGENOME[[2]] instead.", call. = FALSE)
-        intervals <- .misha$ALLGENOME[[2]]
-
-        # Check if 2D is deferred and generate on demand
-        if (.is_2d_deferred(intervals)) {
-            warning("2D genome structure is deferred for this multi-contig genome. Use gintervals.2d.all() to generate the full structure, or gintervals.2d() for specific pairs.", call. = FALSE)
-            # Return deferred structure as-is - users should use gintervals.2d.all()
-        }
+    .gcheckroot()
+    warning(sprintf("%s was deprecated at version 4.2.0. Use .misha$%s instead.", name, name), call. = FALSE)
+    intervals <- switch(name,
+        "ALLGENOME" = .misha$ALLGENOME,
+        "ALLGENOME[[1]]" = .misha$ALLGENOME[[1]],
+        "ALLGENOME[[2]]" = .misha$ALLGENOME[[2]]
+    )
+    if (name == "ALLGENOME[[2]]" && .is_2d_deferred(intervals)) {
+        warning("2D genome structure is deferred for this multi-contig genome. Use gintervals.2d.all() to generate the full structure, or gintervals.2d() for specific pairs.", call. = FALSE)
+        # Return deferred structure as-is - users should use gintervals.2d.all()
     }
 
     # The whole-genome scope passed as a whole (.misha$ALLGENOME) keeps its 2D part as it is, the
@@ -862,13 +871,18 @@ rescue_ALLGENOME <- function(intervals, intervals_expr) {
     return(intervals)
 }
 
-# The name an intervals argument was passed by, for rescue_ALLGENOME: a symbol (ALLGENOME), a call or
-# a string ("ALLGENOME[[1]]") has one. Anything else is a value passed as it is - do.call(), Map() and
-# purrr pass the data frame itself, which is then its own substitute() - and as.character() of a
-# data frame deparses every one of its values: gsummary() over 2M intervals took 39 s instead of 0.6 s.
+# The name an intervals argument was passed by, for rescue_ALLGENOME: a symbol (ALLGENOME), an element of
+# ALLGENOME (ALLGENOME[[1]]) or a string has one. Anything else is not deparsed: do.call(),
+# Map() and purrr pass the data frame itself, which is then its own substitute(), and as.character() of a data
+# frame deparses every one of its values (gsummary() over 2M intervals took 39 s instead of 0.6 s).
 .gscope_arg_name <- function(expr) {
-    if (is.symbol(expr) || is.call(expr) || is.character(expr)) {
+    if (is.symbol(expr)) {
         as.character(expr)
+    } else if (is.character(expr)) {
+        expr
+    } else if (is.call(expr) && length(expr) == 3 && identical(expr[[1]], as.name("[[")) &&
+        identical(expr[[2]], as.name("ALLGENOME")) && is.numeric(expr[[3]])) {
+        sprintf("ALLGENOME[[%g]]", expr[[3]])
     } else {
         character(0)
     }

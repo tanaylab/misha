@@ -43,66 +43,13 @@ public:
 	}
 };
 
-static const int64_t INTERVAL_RECORD_SIZE = 4 * sizeof(int64_t) + sizeof(float);
-
 // Peak memory of building a chromosome pair, in bytes per record (see pair_mem): the quad tree's objects
 // (24 bytes a point, 40 a rectangle), object pointers and nodes, as the vectors holding them grow. Measured as
 // the peak RSS of a serial import of one pair of 2M - 40M Hi-C-like records: at most 74.8 bytes a point and
-// 98.4 a rectangle. Rounded up to a multiple of 8.
+// 98.4 a rectangle (RECT_MEM). Rounded up to a multiple of 8.
 static const uint64_t POINT_MEM = 80;
-static const uint64_t RECT_MEM = 104;
 
-static bool read_interval(BufferedFile &f, int64_t &start1, int64_t &end1, int64_t &start2, int64_t &end2, float &val)
-{
-	f.read(&start1, sizeof(start1));
-	f.read(&end1, sizeof(end1));
-	f.read(&start2, sizeof(start2));
-	f.read(&end2, sizeof(end2));
-	f.read(&val, sizeof(val));
-
-	if (f.eof())
-		return false;
-
-	if (f.error())
-		verror("Reading file %s: %s\n", f.file_name().c_str(), strerror(errno));
-
-	return true;
-}
-
-static void write_interval(BufferedFile &f, int64_t start1, int64_t end1, int64_t start2, int64_t end2, float val)
-{
-	f.write(&start1, sizeof(start1));
-	f.write(&end1, sizeof(end1));
-	f.write(&start2, sizeof(start2));
-	f.write(&end2, sizeof(end2));
-	f.write(&val, sizeof(val));
-	if (f.error())
-		verror("Writing file %s: %s\n", f.file_name().c_str(), strerror(errno));
-}
-
-// Calls f on every interval of the intermediate files, in order, and deletes each file once it is read
-template <typename F>
-static void for_each_interval(const vector<string> &files, F f)
-{
-	int64_t start1, end1, start2, end2;
-	float val;
-
-	for (const string &fname : files) {
-		BufferedFile file;
-
-		if (file.open(fname.c_str(), "r"))
-			verror("Opening an intermediate file %s: %s\n", fname.c_str(), strerror(errno));
-
-		while (read_interval(file, start1, end1, start2, end2, val)) {
-			f(start1, end1, start2, end2, val);
-			check_interrupt();
-		}
-		file.close();
-		unlink(fname.c_str());
-	}
-}
-
-//------------------------------- SHARED WITH GTrack2DImportContacts.cpp ---------------------------
+//------------------------- SHARED WITH GTrack2DImportContacts.cpp AND GTrack2DImportCool.cpp --------
 
 int import_num_kids(const IntervUtils &iu, uint64_t num_tasks)
 {
@@ -466,6 +413,65 @@ void build_pairs(IntervUtils &iu, const vector<PairFiles> &pairs, const vector<u
 	}, false);
 }
 
+void split_and_build(SEXP envir, const vector<PairFiles> &pairs, int64_t record_size,
+					 const function<int64_t(IntervUtils &, const PairFiles &)> &num_subtrees,
+					 const function<uint64_t(IntervUtils &, const PairFiles &)> &split, uint64_t bytes_per_record,
+					 const function<void(IntervUtils &, const PairFiles &)> &build)
+{
+	// the records that the memory estimate of each pair counts: all of them, or those of its largest subtree
+	vector<uint64_t> part_records;
+
+	// STAGE 2: split the pairs of several subtrees into one file per subtree
+	{
+		RdbInitializer rdb_init;
+		IntervUtils iu(envir);
+		vector<PairFiles> to_split;
+		vector<int> split_idx;
+		uint64_t num_split_records = 0;
+
+		REprintf("Writing the track...\n");
+
+		for (size_t ipair = 0; ipair < pairs.size(); ++ipair) {
+			int64_t num_records = pairs[ipair].size / record_size;
+
+			part_records.push_back(num_records);
+			if (num_subtrees(iu, pairs[ipair]) > 1) {
+				to_split.push_back(pairs[ipair]);
+				split_idx.push_back(ipair);
+				num_split_records += num_records;
+			}
+		}
+
+		if (!to_split.empty()) {
+			int num_kids = import_num_kids(iu, min((uint64_t)to_split.size(), num_split_records / misha::config::MIN_RECORDS_PER_PROCESS));
+			vector<uint64_t> res = split_pairs(iu, to_split, num_kids, [&](const PairFiles &pair_files) { return split(iu, pair_files); });
+
+			for (size_t i = 0; i < to_split.size(); ++i)
+				part_records[split_idx[i]] = res[i];
+		}
+		check_interrupt();
+	}
+
+	// STAGE 3: build the quad trees
+	{
+		RdbInitializer rdb_init;
+		IntervUtils iu(envir);
+		uint64_t num_records = 0;
+
+		for (const PairFiles &pair_files : pairs)
+			num_records += pair_files.size / record_size;
+
+		int num_kids = import_num_kids(iu, min((uint64_t)pairs.size(), num_records / misha::config::MIN_RECORDS_PER_PROCESS));
+		vector<uint64_t> mem;
+
+		for (uint64_t num_part_records : part_records)
+			mem.push_back(pair_mem(num_part_records, bytes_per_record));
+
+		build_pairs(iu, pairs, mem, num_kids, [&](const PairFiles &pair_files) { build(iu, pair_files); });
+		check_interrupt();
+	}
+}
+
 //--------------------------------------------------------------------------------------------------
 
 // STAGE 1 of one kid: reads files [fbegin, fend) into the kid's intermediate files, one per chromosome pair.
@@ -689,7 +695,7 @@ SEXP gtrack_2d_import(SEXP _track, SEXP _files, SEXP _envir)
 
 		// Each stage has its own RdbInitializer: the multitasking state (shared memory, kid bookkeeping)
 		// is set up once per RdbInitializer, so the kids of each stage need a fresh one. A new RdbInitializer
-		// also clears a pending Ctrl-C, so stages 1 and 2 check for one before they end.
+		// also clears a pending Ctrl-C, so the stages check for one before they end.
 		{
 			RdbInitializer rdb_init;
 
@@ -750,64 +756,15 @@ SEXP gtrack_2d_import(SEXP _track, SEXP _files, SEXP _envir)
 			check_interrupt();
 		}
 
-		// the records that the memory estimate of each pair counts: all of them, or those of its largest subtree
-		vector<uint64_t> part_records;
+		split_and_build(_envir, pairs, INTERVAL_RECORD_SIZE,
+			[](IntervUtils &iu, const PairFiles &pair_files) { return pair_num_subtrees(iu, pair_files.size / INTERVAL_RECORD_SIZE); },
+			[&](IntervUtils &iu, const PairFiles &pair_files) { return split_pair(iu, dirname, pair_files); },
+			are_all_points ? POINT_MEM : RECT_MEM,
+			[&](IntervUtils &iu, const PairFiles &pair_files) { write_pair(iu, dirname, pair_files, are_all_points); });
 
-		// STAGE 2: split the pairs of several subtrees into one file per subtree
-		{
-			RdbInitializer rdb_init;
-			IntervUtils iu(_envir);
-			vector<PairFiles> split;
-			vector<int> split_idx;
-			uint64_t num_split_records = 0;
-
-			REprintf("Writing the track...\n");
-
-			for (size_t ipair = 0; ipair < pairs.size(); ++ipair) {
-				int64_t num_records = pairs[ipair].size / INTERVAL_RECORD_SIZE;
-
-				part_records.push_back(num_records);
-				if (pair_num_subtrees(iu, num_records) > 1) {
-					split.push_back(pairs[ipair]);
-					split_idx.push_back(ipair);
-					num_split_records += num_records;
-				}
-			}
-
-			if (!split.empty()) {
-				int num_kids = import_num_kids(iu, min((uint64_t)split.size(), num_split_records / misha::config::MIN_RECORDS_PER_PROCESS));
-				vector<uint64_t> res = split_pairs(iu, split, num_kids, [&](const PairFiles &pair_files) {
-						return split_pair(iu, dirname, pair_files);
-					});
-
-				for (size_t i = 0; i < split.size(); ++i)
-					part_records[split_idx[i]] = res[i];
-			}
-			check_interrupt();
-		}
-
-		// STAGE 3: build the quad trees
-		{
-			RdbInitializer rdb_init;
-			IntervUtils iu(_envir);
-			uint64_t num_records = 0;
-
-			for (const PairFiles &pair_files : pairs)
-				num_records += pair_files.size / INTERVAL_RECORD_SIZE;
-
-			int num_kids = import_num_kids(iu, min((uint64_t)pairs.size(), num_records / misha::config::MIN_RECORDS_PER_PROCESS));
-			vector<uint64_t> mem;
-
-			for (uint64_t num_part_records : part_records)
-				mem.push_back(pair_mem(num_part_records, are_all_points ? POINT_MEM : RECT_MEM));
-
-			build_pairs(iu, pairs, mem, num_kids, [&](const PairFiles &pair_files) {
-					write_pair(iu, dirname, pair_files, are_all_points);
-				});
-
-			// the chromosomes that got data, not all the names that matched
-			report_skipped_chroms(srcname.c_str(), unknown, pairs_num_chroms(pairs), _envir);
-		}
+		// the chromosomes that got data, not all the names that matched
+		RdbInitializer rdb_init;
+		report_skipped_chroms(srcname.c_str(), unknown, pairs_num_chroms(pairs), _envir);
 	} catch (TGLException &e) {
 		rerror("%s", e.msg());
 	} catch (const bad_alloc &e) {

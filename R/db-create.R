@@ -18,7 +18,8 @@
 #' }
 #'
 #' If 'genes.file' is not 'NULL' four sets of intervals are created in the
-#' database: \code{tss}, \code{exons}, \code{utr3} and \code{utr5}. See
+#' database: \code{tss}, \code{exons}, \code{utr3} and \code{utr5}. A set
+#' without intervals is not created. See
 #' \link{gintervals.import_genes} for more details about importing genes
 #' intervals.
 #'
@@ -209,7 +210,7 @@ gdb.create <- function(groot = NULL, fasta = NULL, genes.file = NULL, annots.fil
                 intervs <- gintervals.import_genes(genes.file, annots.file, annots.names)
                 if (!is.null(intervs)) {
                     for (i in seq_along(intervs)) {
-                        if (!is.null(intervs$tss)) {
+                        if (!is.null(intervs[[i]])) {
                             .gcall_noninteractive(.gintervals.save_file, sprintf("%s/tracks/%s.interv", groot, names(intervs)[i]), intervs[[i]])
                         }
                     }
@@ -683,7 +684,7 @@ gdb.subset <- function(path, tracks = NULL, intervals = NULL, chroms = NULL, lin
 .gdb.subset_copy_dir <- function(src, dst, skip, link) {
     dir.create(dst, recursive = TRUE, showWarnings = FALSE)
     files <- list.files(src, all.files = TRUE, recursive = TRUE, no.. = TRUE)
-    files <- files[!files %in% skip]
+    files <- files[!files %in% skip & !.gdb.is_writer_file(files)]
     for (f in files) {
         dir.create(dirname(file.path(dst, f)), recursive = TRUE, showWarnings = FALSE)
         .gdb.subset_place(file.path(src, f), file.path(dst, f), link)

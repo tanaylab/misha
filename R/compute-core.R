@@ -46,10 +46,10 @@
 #' inside 'intervals' argument overlap gextract returns the overlapped
 #' coordinate more than once.
 #'
-#' The order inside the result might not be the same as the order of intervals.
-#' An additional column 'intervalID' is added to the return value. Use this
-#' column to refer to the index of the original interval from the supplied
-#' 'intervals'.
+#' Unless 'keep_order' is 'TRUE', the order inside the result might not be the
+#' same as the order of intervals. An additional column 'intervalID' is added to
+#' the return value. Use this column to refer to the index of the original
+#' interval from the supplied 'intervals'.
 #'
 #' If 'file' parameter is not 'NULL' the result is outputted to a tab-delimited
 #' text file (without 'intervalID' column) rather than returned to the user.
@@ -105,6 +105,10 @@
 #' \code{"intervals"} mode is only supported when the result is returned in
 #' memory; combining it with \code{file} or \code{intervals.set.out} raises an
 #' error.
+#' @param keep_order if \code{TRUE}, the rows are returned in the order of the
+#' input 'intervals': the rows of each input interval together, in the order
+#' they have without 'keep_order', and the input intervals in their order. Not
+#' supported with \code{file} or \code{intervals.set.out}.
 #' @return If 'file' and 'intervals.set.out' are 'NULL' a set of intervals with
 #' an additional column for each of the track expressions and 'intervalID'
 #' column.
@@ -128,15 +132,23 @@
 #'     gintervals.2d("chr1", 0, 4000, "chr2", 2000, 5000)
 #' )
 #'
+#' ## rows in the order of the input intervals
+#' intervs <- data.frame(chrom = c("chr2", "chr1"), start = 0, end = 400)
+#' gextract("dense_track", intervs, iterator = 200, keep_order = TRUE)
+#'
 #' @inheritSection misha-NaN NaN values
 #' @export gextract
 gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, band = NULL, file = NULL, intervals.set.out = NULL,
-                     intervals_join = c("id", "intervals", "none")) {
+                     intervals_join = c("id", "intervals", "none"), keep_order = FALSE) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     args <- as.list(substitute(list(...)))[-1L]
     if (is.null(intervals) && length(args) < 2 || !is.null(intervals) && length(args) < 1) {
-        stop("Usage: gextract([expr]+, intervals, colnames = NULL, iterator = NULL, band = NULL, file = NULL, intervals.set.out = NULL, intervals_join = 'id')", call. = FALSE)
+        stop("Usage: gextract([expr]+, intervals, colnames = NULL, iterator = NULL, band = NULL, file = NULL, intervals.set.out = NULL, intervals_join = 'id', keep_order = FALSE)", call. = FALSE)
     }
     intervals_join <- match.arg(intervals_join)
+    if (!is.logical(keep_order) || length(keep_order) != 1 || is.na(keep_order)) {
+        stop("keep_order must be TRUE or FALSE", call. = FALSE)
+    }
     .gextract_check_colnames(colnames)
     if (identical(intervals_join, "intervals")) {
         if (!is.null(file)) {
@@ -152,10 +164,8 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
     }
     .gcheckroot()
 
-    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
-
     if (is.null(intervals)) {
-        intervals <- eval.parent(args[[length(args)]])
+        intervals <- rescue_ALLGENOME(eval.parent(args[[length(args)]]), args[[length(args)]])
         args <- args[1:(length(args) - 1)]
     }
 
@@ -182,6 +192,28 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
     # (the deferred 2D part of the whole-genome scope: built for a 2D computation only)
     intervals <- .gscope_lazy_2d(intervals)
     intervals.set.out <- do.call(.gexpr2str, list(substitute(intervals.set.out)), envir = parent.frame())
+
+    # with keep_order the result is sorted by the row of its input interval: intervalID, or, when the
+    # columns of the intervals are attached instead, a column of the row number among them
+    order_col <- "intervalID"
+    drop_order_col <- FALSE
+    if (keep_order) {
+        if (!is.null(file) || !is.null(intervals.set.out)) {
+            stop("keep_order = TRUE is not supported with file or intervals.set.out, which are written in genome order", call. = FALSE)
+        }
+        if (identical(intervals_join, "none")) {
+            intervals_join <- "id"
+            drop_order_col <- TRUE
+        } else if (identical(intervals_join, "intervals") && !is.null(intervals)) {
+            # (an intervals set name: the same error as without keep_order, which C++ raises)
+            if (!is.data.frame(intervals)) {
+                stop("intervals_join='intervals' requires intervals to be a data frame", call. = FALSE)
+            }
+            order_col <- ".gextract_input_row"
+            intervals[[order_col]] <- seq_len(nrow(intervals))
+            drop_order_col <- TRUE
+        }
+    }
 
     if (!is.null(intervals.set.out)) {
         fullpath <- .gintervals.check_new_set(intervals.set.out)
@@ -242,6 +274,20 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
         x
     }
 
+    if (keep_order && is.data.frame(res)) {
+        input_rows <- res[[order_col]]
+        if (is.null(input_rows)) {
+            stop(sprintf("gextract: the result has no column %s to order its rows by", order_col), call. = FALSE)
+        }
+        if (drop_order_col) {
+            res[[order_col]] <- NULL
+        }
+        if (is.unsorted(input_rows)) {
+            ord <- order(input_rows) # stable
+            res[] <- lapply(res, `[`, ord)
+        }
+    }
+
     # Output normalization (chrom aliases) is only needed for per-chromosome DBs.
     # Indexed multi-contig stores canonical chrom names already; skip to avoid extra O(N) passes.
     # Additionally skip when intervals_join='intervals' already pre-normalized
@@ -269,7 +315,8 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
 #'
 #' Evaluates track expressions in fixed bins over each interval, like
 #' \code{\link{gextract}} with an iterator, and returns the values as a matrix
-#' with one row per interval and one column per bin.
+#' with one row per interval and one column per bin. For 2D intervals it returns
+#' one matrix of cells per interval (see below).
 #'
 #' All intervals must have the same width \code{W}, and \code{iterator} must
 #' divide it. Row \code{i} of the result holds the values of row \code{i} of
@@ -283,7 +330,8 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
 #' column \code{j} of row \code{i} covers \code{[start_i + (j - 1) * iterator,
 #' start_i + j * iterator)}. When every start is a multiple of \code{iterator}
 #' these are the bins of gextract's numeric iterator. As in gextract, an
-#' interval that extends past the end of its chromosome is an error.
+#' interval that starts before 0 or extends past the end of its chromosome is an
+#' error, unless 'pad' is 'TRUE'.
 #'
 #' Each value is the one gextract returns for that bin as an iterator interval,
 #' NaN included. For a dense track, a bin that overlaps several of the track's
@@ -292,17 +340,49 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
 #' on consecutive chunks of 'intervals', so memory use stays close to the size
 #' of the result.
 #'
+#' @section 2D intervals:
+#' For 2D intervals 'iterator' is the size \code{c(w, h)} of a cell, as in
+#' gextract's 2D iterator. All intervals must have the same width
+#' \code{W1 = end1 - start1} and the same height \code{W2 = end2 - start2} (the
+#' two may differ), \code{w} must divide \code{W1} and \code{h} must divide
+#' \code{W2}. Element \code{[i, j, k]} of the result (\code{[i, j, k, e]} for
+#' several expressions) is the cell \code{[start1_i + (j - 1) * w, start1_i + j *
+#' w)} x \code{[start2_i + (k - 1) * h, start2_i + k * h)} of row \code{i}. When
+#' every 'start1' is a multiple of \code{w} and every 'start2' a multiple of
+#' \code{h}, these are the cells of \code{gextract(expr, intervals, iterator =
+#' c(w, h))}; otherwise they start at each interval's corner, and each value is
+#' the one gextract returns with the cells themselves as a 2D intervals iterator.
+#' Rows may be cis or trans, on several chromosome pairs, unsorted, duplicated or
+#' overlapping.
+#'
+#' A cell without data holds what gextract gives it: 0 for an 'area' virtual
+#' track, NaN for the others (a 2D track itself, 'avg', 'weighted.sum', 'min',
+#' 'max', ...). A cell for which gextract returns no row, outside the band or
+#' (with a band) in a trans interval, is NaN. Both triangles
+#' of a cis region are read as the track stores them; contacts imported by
+#' \code{\link{gtrack.2d.import_contacts}} are stored in both orientations. The
+#' cells are computed in blocks of at most about a million per gextract call.
+#'
 #' @param ... track expressions, as in \code{\link{gextract}}
-#' @param intervals 1D intervals of equal width: a data frame or the name of
-#' an intervals set
+#' @param intervals 1D intervals of equal width, or 2D intervals of equal width
+#' and height: a data frame or the name of an intervals set
 #' @param iterator bin size: a positive integer that divides the width of the
-#' intervals
-#' @param colnames names of the third dimension when there are several
+#' intervals. For 2D intervals, the size \code{c(w, h)} of a cell, two positive
+#' integers.
+#' @param colnames names of the last dimension when there are several
 #' expressions. If 'NULL' the names are the track expressions.
+#' @param pad if \code{TRUE}, an interval may run past either end of its
+#' chromosome: a bin that is not wholly inside the chromosome is NaN, and every
+#' other bin has the value it has without 'pad'. If \code{FALSE} (the default),
+#' such an interval is an error. 1D intervals only.
+#' @param band diagonal band for 2D intervals, as in \code{\link{gextract}}. If
+#' 'NULL' no band is used.
 #' @return For one track expression, a numeric matrix with \code{nrow(intervals)}
 #' rows and \code{W / iterator} columns. For several, a numeric array of
 #' dimensions \code{nrow(intervals)}, \code{W / iterator} and the number of
-#' expressions.
+#' expressions. For 2D intervals, an array of dimensions
+#' \code{nrow(intervals)}, \code{W1 / w} and \code{W2 / h}, and a fourth, the
+#' number of expressions, for several.
 #' @seealso \code{\link{gextract}}, \code{\link{giterator.intervals}}
 #' @keywords ~extract
 #' @examples
@@ -335,12 +415,27 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
 #'     iterator = 32
 #' )
 #'
+#' ## a window that starts 25 bp before chr1: its first three bins are NaN
+#' gextract.matrix("dense_track",
+#'     intervals = data.frame(chrom = "chr1", start = -25, end = 75),
+#'     iterator = 10, pad = TRUE
+#' )
+#'
+#' ## a 200 kb x 100 kb region of a 2D track in 10 kb cells: a 20 x 10 matrix
+#' gvtrack.create("rects_area", "rects_track", "area")
+#' region <- gintervals.2d(1, 0, 200000, 1, 100000, 200000)
+#' m <- gextract.matrix("rects_area", intervals = region, iterator = c(10000, 10000))
+#' dim(m[1, , ])
+#'
 #' @inheritSection misha-NaN NaN values
 #' @export gextract.matrix
-gextract.matrix <- function(..., intervals = NULL, iterator = 1, colnames = NULL) {
+gextract.matrix <- function(..., intervals = NULL, iterator = 1, colnames = NULL, pad = FALSE, band = NULL) {
     args <- as.list(substitute(list(...)))[-1L]
     if (is.null(intervals) && length(args) < 2 || !is.null(intervals) && length(args) < 1) {
-        stop("Usage: gextract.matrix([expr]+, intervals, iterator = 1, colnames = NULL)", call. = FALSE)
+        stop("Usage: gextract.matrix([expr]+, intervals, iterator = 1, colnames = NULL, pad = FALSE, band = NULL)", call. = FALSE)
+    }
+    if (!is.logical(pad) || length(pad) != 1 || is.na(pad)) {
+        stop("pad must be TRUE or FALSE", call. = FALSE)
     }
     .gcheckroot()
     # gextract looks up the R variables of the expressions in the frame it is called from: it is
@@ -368,11 +463,21 @@ gextract.matrix <- function(..., intervals = NULL, iterator = 1, colnames = NULL
     if (is.character(intervals) && length(intervals) == 1) {
         intervals <- gintervals.load(intervals)
     }
-    if (!is.data.frame(intervals) || !isTRUE(.gintervals.is1d(intervals))) {
-        stop("intervals must be 1D intervals", call. = FALSE)
+    is_2d <- is.data.frame(intervals) && isTRUE(.gintervals.is2d(intervals))
+    if (!is_2d && !(is.data.frame(intervals) && isTRUE(.gintervals.is1d(intervals)))) {
+        stop("intervals must be 1D or 2D intervals", call. = FALSE)
     }
     if (!nrow(intervals)) {
         stop("intervals is empty", call. = FALSE)
+    }
+    if (is_2d) {
+        if (pad) {
+            stop("pad = TRUE supports 1D intervals only: cut 2D intervals at the chromosome ends", call. = FALSE)
+        }
+        return(.gextract_matrix_2d(exprs, intervals, iterator, colnames, band, envir))
+    }
+    if (!is.null(band)) {
+        stop("band is supported with 2D intervals only", call. = FALSE)
     }
     if (!is.numeric(iterator) || length(iterator) != 1 || !is.finite(iterator) || iterator <= 0 || iterator != round(iterator)) {
         stop("iterator must be a positive integer bin size", call. = FALSE)
@@ -399,13 +504,31 @@ gextract.matrix <- function(..., intervals = NULL, iterator = 1, colnames = NULL
     num_exprs <- length(exprs)
     res_size <- num_intervals * num_bins
 
-    res <- array(NA_real_, dim = c(num_intervals, num_bins, num_exprs))
+    res <- array(NaN, dim = c(num_intervals, num_bins, num_exprs))
     intervals <- intervals[, c("chrom", "start", "end")]
+    # the intervals given to gextract and the row of the result of each
+    result_rows <- seq_len(num_intervals)
+    if (pad) {
+        chroms <- .gchroms(as.character(intervals$chrom))
+        genome <- get("ALLGENOME", envir = .misha)[[1]]
+        lengths <- genome$end[match(chroms, as.character(genome$chrom))]
+        # the bins wholly inside the chromosome: those after the first 'skip' ones, up to 'last'
+        skip <- pmin(pmax(-(starts %/% iterator), 0), num_bins)
+        last <- pmin(pmax((lengths - starts) %/% iterator, 0), num_bins)
+        if (any(skip > 0 | last < num_bins)) {
+            result_rows <- which(last > skip)
+            intervals <- data.frame(
+                chrom = chroms[result_rows],
+                start = starts[result_rows] + skip[result_rows] * iterator,
+                end = starts[result_rows] + last[result_rows] * iterator
+            )
+        }
+    }
     # about 1e7 values per gextract call, within gmax.data.size rows
     chunk_rows <- max(1, floor(min(1e7 / num_exprs, .ggetOption("gmax.data.size", 1e7)) / num_bins))
 
-    for (first in seq(1, num_intervals, by = chunk_rows)) {
-        rows <- first:min(first + chunk_rows - 1, num_intervals)
+    for (first in seq(1, by = chunk_rows, length.out = ceiling(nrow(intervals) / chunk_rows))) {
+        rows <- first:min(first + chunk_rows - 1, nrow(intervals))
         if (relative) {
             bins <- giterator.intervals(NULL, intervals[rows, ], iterator = iterator, interval_relative = TRUE)
             bin_rows <- bins$intervalID
@@ -414,14 +537,14 @@ gextract.matrix <- function(..., intervals = NULL, iterator = 1, colnames = NULL
             # of different intervals are merged into one block, but each scope
             # interval gets its own row, with intervalID pointing into bins
             vals <- do.call(gextract, list(exprs, intervals = bins, iterator = bins), envir = envir)
-            win <- bin_rows[vals$intervalID]
+            win <- result_rows[rows][bin_rows[vals$intervalID]]
             rm(bins, bin_rows)
         } else {
             vals <- do.call(gextract, list(exprs, intervals = intervals[rows, ], iterator = iterator), envir = envir)
-            win <- vals$intervalID
+            win <- result_rows[rows][vals$intervalID]
         }
         # rows of vals map to cells by interval and start, not by their order
-        idx <- (first - 1) + win + (vals$start - starts[rows][win]) / iterator * num_intervals
+        idx <- win + (vals$start - starts[win]) / iterator * num_intervals
         for (i in seq_len(num_exprs)) {
             res[idx + (i - 1) * res_size] <- vals[[3 + i]]
         }
@@ -437,6 +560,132 @@ gextract.matrix <- function(..., intervals = NULL, iterator = 1, colnames = NULL
         dimnames(res) <- list(NULL, NULL, colnames)
     }
     res
+}
+
+# gextract.matrix() of 2D intervals. Each interval is cut into blocks of whole rows of cells (or of parts of a
+# row when a row alone is too large), and a gextract call computes blocks of at most about chunk_cells cells that
+# do not overlap: the intervals are first put into layers of disjoint ones, and a call takes the blocks of one
+# layer. The iterator of a call is the cell size or, when the cells are not on gextract's grid, the cells
+# themselves. A row gextract returns lies in one cell, found from its start1 and start2: a cell that the band
+# cuts is returned with the coordinates of its part in the band.
+.gextract_matrix_2d <- function(exprs, intervals, iterator, colnames, band, envir) {
+    if (!is.numeric(iterator) || length(iterator) != 2 || !all(is.finite(iterator)) || any(iterator <= 0 | iterator != round(iterator))) {
+        stop("iterator must be a pair of positive integers c(width, height) for 2D intervals", call. = FALSE)
+    }
+    w <- as.numeric(iterator[1])
+    h <- as.numeric(iterator[2])
+    starts1 <- as.numeric(intervals$start1)
+    starts2 <- as.numeric(intervals$start2)
+    if (any(starts1 != round(starts1)) || any(starts2 != round(starts2))) {
+        stop("Interval coordinates must be whole numbers", call. = FALSE)
+    }
+    width <- intervals$end1[1] - starts1[1]
+    height <- intervals$end2[1] - starts2[1]
+    if (!isTRUE(all(intervals$end1 - starts1 == width & intervals$end2 - starts2 == height)) || width <= 0 || height <= 0) {
+        stop("All intervals must have the same positive width and the same positive height", call. = FALSE)
+    }
+    if (width %% w != 0) {
+        stop(sprintf("iterator (%g) does not divide the width of the intervals (%g)", w, width), call. = FALSE)
+    }
+    if (height %% h != 0) {
+        stop(sprintf("iterator (%g) does not divide the height of the intervals (%g)", h, height), call. = FALSE)
+    }
+    # gextract's c(w, h) iterator places the cells at multiples of w and h
+    relative <- any(starts1 %% w != 0 | starts2 %% h != 0)
+
+    num_intervals <- nrow(intervals)
+    n1 <- width / w
+    n2 <- height / h
+    num_exprs <- length(exprs)
+    res_size <- num_intervals * n1 * n2
+    res <- array(NaN, dim = c(num_intervals, n1, n2, num_exprs))
+
+    # a row of a 2D result, its coordinates and values, takes several hundred bytes at the peak
+    chunk_cells <- max(1, floor(min(2e6 / (num_exprs + 1), .ggetOption("gmax.data.size", 1e7))))
+    # the blocks of an interval: rows of cells, or parts of one row
+    block_cols <- min(n2, chunk_cells)
+    block_rows <- max(1, min(n1, chunk_cells %/% block_cols))
+    blocks <- expand.grid(col = seq(0, n2 - 1, by = block_cols), row = seq(0, n1 - 1, by = block_rows))
+    per_call <- max(1, chunk_cells %/% (block_rows * block_cols))
+
+    chroms1 <- .gchroms(as.character(intervals$chrom1))
+    chroms2 <- .gchroms(as.character(intervals$chrom2))
+    for (layer in split(seq_len(num_intervals), .gintervals_2d_layers(chroms1, starts1, chroms2, starts2, width, height))) {
+        num_blocks <- length(layer) * nrow(blocks)
+        for (first in seq(1, num_blocks, by = per_call)) {
+            b <- first:min(first + per_call - 1, num_blocks) - 1
+            win <- layer[b %/% nrow(blocks) + 1]
+            b <- b %% nrow(blocks) + 1
+            scope <- data.frame(
+                chrom1 = chroms1[win],
+                start1 = starts1[win] + blocks$row[b] * w,
+                end1 = starts1[win] + pmin(blocks$row[b] + block_rows, n1) * w,
+                chrom2 = chroms2[win],
+                start2 = starts2[win] + blocks$col[b] * h,
+                end2 = starts2[win] + pmin(blocks$col[b] + block_cols, n2) * h
+            )
+            vals <- do.call(gextract, list(
+                exprs,
+                intervals = scope, iterator = if (relative) .gintervals_2d_cells(scope, w, h) else c(w, h),
+                band = band, colnames = paste0("v", seq_len(num_exprs))
+            ), envir = envir)
+            if (is.null(vals)) {
+                next
+            }
+            win <- win[vals$intervalID]
+            idx <- win + ((vals$start1 - starts1[win]) %/% w + (vals$start2 - starts2[win]) %/% h * n1) * num_intervals
+            for (i in seq_len(num_exprs)) {
+                res[idx + (i - 1) * res_size] <- vals[[6 + i]]
+            }
+            rm(vals, idx, win, scope)
+            gc()
+        }
+    }
+
+    if (num_exprs == 1) {
+        dim(res) <- c(num_intervals, n1, n2)
+    } else {
+        dimnames(res) <- list(NULL, NULL, NULL, colnames)
+    }
+    res
+}
+
+# For 2D intervals that are all width x height, a number for each such that intervals of one number are
+# disjoint; one number for all of them when they are disjoint. An interval falls in a tile of the grid of width
+# x height tiles of its chromosome pair and can meet only intervals of the same tile, which it does meet, and of
+# the 8 around it. The number is set by the parity of the tile's column and row and by the rank of the interval
+# among those of its tile, so two intervals of one number are two tiles or more apart in one of the coordinates.
+.gintervals_2d_layers <- function(chroms1, starts1, chroms2, starts2, width, height) {
+    tile1 <- starts1 %/% width
+    tile2 <- starts2 %/% height
+    pair <- match(chroms1, unique(chroms1)) + match(chroms2, unique(chroms2)) * (length(unique(chroms1)) + 1)
+    key <- function(d1 = 0, d2 = 0) sprintf("%.0f %.0f %.0f", pair, tile1 + d1, tile2 + d2)
+    tile <- key()
+    if (!anyDuplicated(tile)) {
+        meets <- function(d1, d2) {
+            other <- match(key(d1, d2), tile)
+            any(abs(starts1[other] - starts1) < width & abs(starts2[other] - starts2) < height, na.rm = TRUE)
+        }
+        if (!meets(1, 0) && !meets(0, 1) && !meets(1, 1) && !meets(1, -1)) {
+            return(rep(0, length(tile)))
+        }
+    }
+    rank <- stats::ave(seq_along(tile), tile, FUN = seq_along) - 1
+    rank * 4 + (tile1 %% 2) * 2 + tile2 %% 2
+}
+
+# The w x h cells of 2D intervals, each a whole number of cells from its corner, as 2D intervals
+.gintervals_2d_cells <- function(intervals, w, h) {
+    n1 <- (intervals$end1 - intervals$start1) / w
+    n2 <- (intervals$end2 - intervals$start2) / h
+    row <- rep(seq_len(nrow(intervals)), n1 * n2)
+    cell <- sequence(n1 * n2) - 1
+    start1 <- intervals$start1[row] + cell %/% n2[row] * w
+    start2 <- intervals$start2[row] + cell %% n2[row] * h
+    data.frame(
+        chrom1 = intervals$chrom1[row], start1 = start1, end1 = start1 + w,
+        chrom2 = intervals$chrom2[row], start2 = start2, end2 = start2 + h
+    )
 }
 
 
@@ -627,6 +876,10 @@ gcor <- function(expr1 = NULL, expr2 = NULL, ..., intervals = NULL, iterator = N
         if (is.data.frame(x)) {
             return(.gintervals.is1d(x) || .gintervals.is2d(x))
         }
+        # the whole-genome scope: list(1D, 2D)
+        if (is.list(x) && length(x) == 2 && is.data.frame(x[[1]])) {
+            return(.gintervals.is1d(x[[1]]))
+        }
         if (is.character(x) && length(x) == 1) {
             gintervs <- get("GINTERVS", envir = .misha)
             if (x %in% gintervs) {
@@ -641,7 +894,7 @@ gcor <- function(expr1 = NULL, expr2 = NULL, ..., intervals = NULL, iterator = N
 
     # Check for positional intervals (last argument) before defaulting to ALLGENOME
     if (is.null(intervals) && length(args) %% 2 != 0) {
-        intervals_candidate <- eval(args[[length(args)]], eval_env)
+        intervals_candidate <- rescue_ALLGENOME(eval(args[[length(args)]], eval_env), args[[length(args)]])
         if (is_intervals_candidate(intervals_candidate)) {
             intervals <- intervals_candidate
             args <- args[-length(args)]

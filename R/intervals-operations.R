@@ -30,11 +30,12 @@
 #'
 #' @export gintervals.2d.band_intersect
 gintervals.2d.band_intersect <- function(intervals = NULL, band = NULL, intervals.set.out = NULL) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(intervals)) {
         stop("Usage: gintervals.2d.band_intersect(intervals, band = NULL, intervals.set.out = NULL)", call. = FALSE)
     }
 
-    intervals <- .gscope_expand_2d(rescue_ALLGENOME(intervals, substitute(intervals)))
+    intervals <- .gscope_expand_2d(intervals)
 
     intervals.set.out <- do.call(.gexpr2str, list(substitute(intervals.set.out)), envir = parent.frame())
 
@@ -328,11 +329,12 @@ gintervals.2d.union <- function(intervals1 = NULL, intervals2 = NULL) {
 #'
 #' @export gintervals.canonic
 gintervals.canonic <- function(intervals = NULL, unify_touching_intervals = TRUE) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(intervals)) {
         stop("Usage: gintervals.canonic(intervals, unify_touching_intervals = TRUE)", call. = FALSE)
     }
 
-    intervals <- .gscope_expand_2d(rescue_ALLGENOME(intervals, substitute(intervals)))
+    intervals <- .gscope_expand_2d(intervals)
 
     res <- .gcall("gintervcanonic", intervals, unify_touching_intervals, .misha_env())
     res
@@ -1018,6 +1020,12 @@ gintervals.normalize <- function(intervals = NULL, size = NULL, intervals.set.ou
 #' intervals columns 'strand' column is added. It contains '1' values for '+'
 #' strands and '-1' values for '-' strands.
 #'
+#' The UTRs are the parts of the exons outside the coding region ('cdsStart' to
+#' 'cdsEnd'), so a UTR that an intron interrupts gives one interval per exon. On
+#' the '+' strand the part before 'cdsStart' is the 5' UTR and the part after
+#' 'cdsEnd' is the 3' UTR, on the '-' strand the reverse. A non-coding transcript
+#' ('cdsStart' equal to 'cdsEnd') has no UTR.
+#'
 #' If annotation file 'annots.file' is given then annotations are attached too
 #' to the intervals. The names of the annotations as they would appear in the
 #' return value must be specified in 'annots.names' argument.
@@ -1043,7 +1051,8 @@ gintervals.normalize <- function(intervals = NULL, size = NULL, intervals.set.ou
 #' annotations are imported
 #' @param annots.names annotations names
 #' @return A list of four intervals sets named 'tss', 'exons', 'utr3' and
-#' 'utr5'. 'strand' column and annotations are attached to the intevals.
+#' 'utr5'. 'strand' column and annotations are attached to the intevals. A set
+#' without intervals is 'NULL'.
 #' @seealso \code{\link{gintervals}}, \code{\link{gdb.create}}
 #' @keywords ~intervals ~import ~genes
 #' @export gintervals.import_genes
@@ -1213,12 +1222,13 @@ gintervals.intersect <- function(intervals1 = NULL, intervals2 = NULL, intervals
 #'
 #' @export gintervals.chrom_sizes
 gintervals.chrom_sizes <- function(intervals = NULL) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(intervals)) {
         stop("Usage: gintervals.chrom_sizes(intervals)", call. = FALSE)
     }
     .gcheckroot()
 
-    intervals <- .gscope_expand_2d(rescue_ALLGENOME(intervals, substitute(intervals)))
+    intervals <- .gscope_expand_2d(intervals)
 
     if (.gintervals.is_bigset(intervals)) {
         if (.gintervals.big.is1d(intervals)) {
