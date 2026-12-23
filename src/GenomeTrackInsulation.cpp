@@ -77,11 +77,12 @@ public:
 	// A point (x, y) of the band (so x < y)
 	void add_point(int64_t x, int64_t y, double v)
 	{
-		// big: s - scale <= x and y < e + scale
+		// big: s - scale <= x and y < e + scale (the window's other two edges, which the band
+		// cuts, cannot bind: a counted contact has y > x)
 		add(BIG, floor_div(y - m_scale, m_res), floor_div(x + m_scale, m_res), v);
-		// ins: s - scale <= x < e and s <= y < e + scale
-		add(INS, std::max(floor_div(x, m_res), floor_div(y - m_scale, m_res)),
-			std::min(floor_div(x + m_scale, m_res), floor_div(y, m_res)), v);
+		// ins: s - scale <= x < e - 1 and s + 1 <= y < e + scale
+		add(INS, std::max(floor_div(x + 1, m_res), floor_div(y - m_scale, m_res)),
+			std::min(floor_div(x + m_scale, m_res), floor_div(y - 1, m_res)), v);
 	}
 
 	// A piece of a rectangle that meets the band
@@ -91,16 +92,18 @@ public:
 		if (!p.is_non_empty_area())
 			return;
 		const double whole = v * (double)band_area(p);
-		// big: the bins whose square holds the piece, and those whose square meets it
+		// big: the bins whose square holds the piece, and those whose square meets it. The band
+		// cuts a bin's window by one base on two of its edges, so a bin at either end of the
+		// "holds it" run may only meet the piece: it is left to window(), which cuts exactly.
 		spread(BIG, p, v, whole,
-			   ceil_div(std::max(p.x2, p.y2) - m_scale, m_res) - 1, floor_div(std::min(p.x1, p.y1) + m_scale, m_res),
-			   floor_div(std::max(p.x1, p.y1) - m_scale, m_res), floor_div(std::min(p.x2, p.y2) + m_scale - 1, m_res));
+			   ceil_div(std::max(p.x2, p.y2) - m_scale, m_res), floor_div(std::min(p.x1, p.y1) + m_scale, m_res) - 1,
+			   floor_div(std::max(p.x1, p.y1) - m_scale, m_res) - 1, floor_div(std::min(p.x2, p.y2) + m_scale - 1, m_res) + 1);
 		// ins: the same for the rectangle [s - scale, e) x [s, e + scale)
 		spread(INS, p, v, whole,
-			   std::max(ceil_div(p.x2, m_res), ceil_div(p.y2 - m_scale, m_res)) - 1,
-			   std::min(floor_div(p.x1 + m_scale, m_res), floor_div(p.y1, m_res)),
-			   std::max(floor_div(p.x1, m_res), floor_div(p.y1 - m_scale, m_res)),
-			   std::min(floor_div(p.x2 + m_scale - 1, m_res), floor_div(p.y2 - 1, m_res)));
+			   std::max(ceil_div(p.x2, m_res), ceil_div(p.y2 - m_scale, m_res)),
+			   std::min(floor_div(p.x1 + m_scale, m_res), floor_div(p.y1, m_res)) - 1,
+			   std::max(floor_div(p.x1, m_res), floor_div(p.y1 - m_scale, m_res)) - 1,
+			   std::min(floor_div(p.x2 + m_scale - 1, m_res), floor_div(p.y2 - 1, m_res)) + 1);
 	}
 
 	// log2(ins / (big + k_reg)) per bin, NaN where ins or big is 0
@@ -144,12 +147,16 @@ private:
 		--m_count[w][hi + 1];
 	}
 
-	// The window w of bin b, cut to the chromosome as a virtual track's shifted iterator is
+	// The window w of bin b, cut to the chromosome as a virtual track's shifted iterator is.
+	// The iterator emits the bin's cell cut to the band, which leaves [s, e - 1) x [s + 1, e)
+	// of the square [s, e)^2 (the band excludes its d2 diagonal), and the shifts move that cell.
 	Rectangle window(int w, int64_t b) const
 	{
 		const int64_t s = b * m_res, e = std::min(s + m_res, m_size);
-		const int64_t lo = std::max<int64_t>(s - m_scale, 0), hi = std::min(e + m_scale, m_size);
-		return w == BIG ? Rectangle(lo, lo, hi, hi) : Rectangle(lo, s, e, hi);
+		const int64_t cx2 = e - 1, cy1 = s + 1;     // the cell as the band leaves it
+		const int64_t lo1 = std::max<int64_t>(s - m_scale, 0), hi1 = std::min(cx2 + m_scale, m_size);
+		const int64_t lo2 = std::max<int64_t>(cy1 - m_scale, 0), hi2 = std::min(e + m_scale, m_size);
+		return w == BIG ? Rectangle(lo1, lo2, hi1, hi2) : Rectangle(lo1, cy1, cx2, hi2);
 	}
 
 	// The cells of r in the band, as get_stat counts them

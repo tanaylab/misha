@@ -26,6 +26,7 @@
 * `gtrack.array.extract(intervals.set.out = )` no longer fails on an empty result.
 * `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
 * `ggenome.implant()` and `ggenome.transplant()` refuse a `trackdb_path` that is the output directory or one above it; with `overwrite = TRUE` that directory was deleted.
+* **Behavior fix:** the 2D intervals cut to a `band` no longer include one base past its `d2` diagonal. Shifted 2D virtual tracks and `gtrack.2d.gen_insu_track()` change slightly.
 
 ### Performance
 
