@@ -88,6 +88,11 @@
   [`ggenome.transplant()`](https://tanaylab.github.io/misha/reference/ggenome.transplant.md)
   refuse a `trackdb_path` that is the output directory or one above it;
   with `overwrite = TRUE` that directory was deleted.
+- A failed write of track or interval set attributes, a track variable,
+  the read-only attributes, the column names of an array track or an
+  updated interval set
+  ([`gintervals.update()`](https://tanaylab.github.io/misha/reference/gintervals.update.md))
+  leaves the old file as it was. It was lost or cut off.
 
 #### Performance
 
