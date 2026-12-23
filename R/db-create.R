@@ -18,7 +18,8 @@
 #' }
 #'
 #' If 'genes.file' is not 'NULL' four sets of intervals are created in the
-#' database: \code{tss}, \code{exons}, \code{utr3} and \code{utr5}. See
+#' database: \code{tss}, \code{exons}, \code{utr3} and \code{utr5}. A set
+#' without intervals is not created. See
 #' \link{gintervals.import_genes} for more details about importing genes
 #' intervals.
 #'
@@ -209,7 +210,7 @@ gdb.create <- function(groot = NULL, fasta = NULL, genes.file = NULL, annots.fil
                 intervs <- gintervals.import_genes(genes.file, annots.file, annots.names)
                 if (!is.null(intervs)) {
                     for (i in seq_along(intervs)) {
-                        if (!is.null(intervs$tss)) {
+                        if (!is.null(intervs[[i]])) {
                             .gcall_noninteractive(.gintervals.save_file, sprintf("%s/tracks/%s.interv", groot, names(intervs)[i]), intervs[[i]])
                         }
                     }

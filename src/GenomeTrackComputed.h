@@ -86,7 +86,8 @@ public:
 
 	void write(const ComputedQuadTree &qtree);
 
-	virtual bool begin_interval();
+	virtual bool begin_interval() { return begin_interval(NULL); }
+	virtual bool begin_interval(const Rectangle &box) { return begin_interval(&box); }
 	virtual bool next_interval();
 	virtual bool is_end_interval() { return !m_iqtree || m_iqtree->is_end(); }
 
@@ -99,6 +100,8 @@ protected:
 
     // path to root of trackdb, needed to initialize computers
     string m_trackdb_path;
+
+	bool begin_interval(const Rectangle *box);
 };
 
 #endif /* GENOMETRACKCOMPUTED_H_ */

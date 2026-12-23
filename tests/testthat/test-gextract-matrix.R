@@ -182,7 +182,7 @@ test_that("gextract.matrix rejects invalid input", {
     expect_error(gextract.matrix("test.fixedbin", intervals = intervs, iterator = intervs), "positive integer")
     expect_error(gextract.matrix("test.fixedbin", intervals = intervs, colnames = c("a", "b")), "column names")
     expect_error(gextract.matrix("test.fixedbin", intervals = intervs[0, ]), "empty")
-    expect_error(gextract.matrix("test.fixedbin", intervals = gintervals.2d(1, 0, 100, 1, 0, 100)), "1D")
+    expect_error(gextract.matrix("test.fixedbin", intervals = gintervals.2d(1, 0, 100, 1, 0, 100)), "pair of positive integers")
     chrom_end <- gintervals.all()$end[gintervals.all()$chrom == "chr1"]
     expect_error(gextract.matrix("test.fixedbin", intervals = gintervals(1, chrom_end - 50, chrom_end + 50)), "chromosome boundaries")
     expect_error(gextract.matrix("test.fixedbin", intervals = gintervals(1, chrom_end - 53, chrom_end + 47), iterator = 10), "chromosome boundaries")
@@ -207,4 +207,69 @@ test_that("gextract.matrix looks up the R variables of an expression in the call
 test_that("gextract.matrix rejects coordinates that are not whole numbers", {
     intervs <- data.frame(chrom = "chr1", start = 1000.5, end = 1100.5)
     expect_error(gextract.matrix("test.fixedbin", intervals = intervs, iterator = 10), "whole numbers")
+})
+
+test_that("with pad, the bins inside the chromosome have the values they have without it and the others are NaN", {
+    gvtrack.create("gxmat_vsum", "test.fixedbin", "sum")
+    gvtrack.iterator("gxmat_vsum", sshift = -13, eshift = 27)
+    withr::defer(gvtrack.rm("gxmat_vsum"))
+    exprs <- c("test.fixedbin", "test.sparse", "gxmat_vsum", "test.fixedbin * 2 + 1")
+    genome <- gintervals.all()
+    len <- genome$end[as.character(genome$chrom) == "chr2"]
+    for (case in list(c(1, 1), c(10, 10), c(10, 1), c(7, 1), c(50, 3))) {
+        k <- case[1]
+        width <- k * 20
+        offsets <- unique(pmax(case[2], c(1, 3, k %/% 2 + 1, k, width %/% 2, width - k, width - 1) %/% case[2] * case[2]))
+        # over the end of chr2, over its start, over the start of chr1; then windows inside, unsorted
+        edge <- data.frame(
+            chrom = rep(c("chr2", "chr2", "chr1"), each = length(offsets)),
+            start = c(len - offsets, offsets - width, offsets - width)
+        )
+        edge$end <- edge$start + width
+        intervs <- rbind(edge, gxmat_windows(width, align = case[2]))
+        bin_starts <- outer(intervs$start, (seq_len(20) - 1) * k, "+")
+        inside <- bin_starts >= 0 & bin_starts + k <= genome$end[match(intervs$chrom, as.character(genome$chrom))]
+        cell <- which(inside, arr.ind = TRUE)
+        expect_true(any(!inside) && all(inside[-seq_len(nrow(edge)), ]))
+        # each bin inside as an interval of its own
+        single <- data.frame(chrom = intervs$chrom[cell[, 1]], start = bin_starts[cell], end = bin_starts[cell] + k)
+        single_values <- gextract.matrix(exprs, intervals = single, iterator = k)
+        ref <- array(NaN, dim = c(nrow(intervs), 20, length(exprs)))
+        for (e in seq_along(exprs)) ref[cbind(cell, e)] <- single_values[, 1, e]
+        expect_false(all(is.nan(ref[seq_len(nrow(edge)), , 1])))
+
+        for (options in list(list(), list(gmultitasking = FALSE), list(gmax.data.size = 60))) {
+            withr::with_options(options, {
+                expect_identical(unname(gextract.matrix(exprs, intervals = intervs, iterator = k, pad = TRUE)), ref)
+            })
+        }
+        rows <- -seq_len(nrow(edge))
+        expect_identical(
+            gextract.matrix(exprs, intervals = intervs[rows, ], iterator = k, pad = TRUE),
+            gextract.matrix(exprs, intervals = intervs[rows, ], iterator = k)
+        )
+    }
+})
+
+test_that("pad: windows with no bin inside, chromosome aliases and checks", {
+    genome <- gintervals.all()
+    len <- genome$end[as.character(genome$chrom) == "chr2"]
+    intervs <- data.frame(
+        chrom = c("chr2", "chr2", "chr2", "chr2", "2", "chr2"),
+        start = c(len - 5, len + 100, -200, -95, len - 100, len - 45)
+    )
+    intervs$end <- intervs$start + 100
+    m <- gextract.matrix("test.fixedbin", intervals = intervs, iterator = 10, pad = TRUE)
+    expect_true(all(is.nan(m[1:4, ])))
+    expect_identical(m[5, ], gextract.matrix("test.fixedbin", intervals = intervs[5, ], iterator = 10)[1, ])
+    expect_true(all(is.nan(m[6, 5:10])))
+    expect_true(all(is.nan(gextract.matrix("test.fixedbin", intervals = intervs[1:4, ], iterator = 10, pad = TRUE))))
+    intervs$chrom <- factor(intervs$chrom)
+    expect_identical(gextract.matrix("test.fixedbin", intervals = intervs, iterator = 10, pad = TRUE), m)
+
+    for (bad in list(1, "yes", NA, NULL)) {
+        expect_error(gextract.matrix("test.fixedbin", intervals = intervs, iterator = 10, pad = bad), "pad must be TRUE or FALSE")
+    }
+    expect_error(gextract.matrix("test.fixedbin", intervals = data.frame(chrom = "chrZ", start = -5, end = 95), pad = TRUE), "chrZ")
+    expect_error(gextract.matrix("test.fixedbin", intervals = data.frame(chrom = "chr2", start = -5, end = 95)), "greater or equal than zero")
 })
