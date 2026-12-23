@@ -355,31 +355,38 @@ gintervals.attr.import <- function(table = NULL, remove.others = FALSE) {
     # Coerce all columns to character
     table[, 1:ncol(table)] <- sapply(table[, 1:ncol(table)], as.character)
 
+    # every row is checked before any is written
     for (iset in isets) {
         .gintervals.attr_check_writable(iset)
+    }
 
+    for (iset in isets) {
         path <- .gintervals.attr_path(iset)
-        existing <- .gintervals.attr_read(path)
+        .gdb.with_attributes_lock(path, {
+            existing <- .gintervals.attr_read(path)
 
-        if (remove.others) {
-            # Start fresh - only keep what's in the table
-            new_attrs <- character(0)
-        } else {
-            new_attrs <- existing
-        }
-
-        # Apply updates from table
-        for (a in attrs) {
-            val <- table[iset, a]
-            if (is.na(val) || val == "") {
-                # Remove attribute
-                new_attrs <- new_attrs[names(new_attrs) != a]
+            if (remove.others) {
+                # Start fresh - only keep what's in the table
+                new_attrs <- character(0)
             } else {
-                new_attrs[a] <- val
+                new_attrs <- existing
             }
-        }
 
-        .gintervals.attr_write(path, new_attrs)
+            # Apply updates from table
+            for (a in attrs) {
+                val <- table[iset, a]
+                if (is.na(val) || val == "") {
+                    # Remove attribute
+                    new_attrs <- new_attrs[names(new_attrs) != a]
+                } else {
+                    new_attrs[a] <- val
+                }
+            }
+
+            if (!identical(new_attrs, existing)) {
+                .gintervals.attr_write(path, new_attrs)
+            }
+        })
     }
 
     retv <- 0 # suppress return value

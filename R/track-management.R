@@ -242,7 +242,7 @@ gtrack.prefetch <- function(tracks = NULL, intervals = NULL, threads = 32) {
     tracks <- unique(tracks)
     missing <- setdiff(tracks, get("GTRACKS", envir = .misha))
     if (length(missing)) {
-        stop(sprintf("Track %s does not exist", missing[1]), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Track %s does not exist", missing[1]), missing[1]), call. = FALSE)
     }
     dirs <- vapply(tracks, .track_dir, character(1), USE.NAMES = FALSE)
     .gcall("gtrack_prefetch", dirs, intervals, as.integer(threads), .misha_env())
@@ -438,7 +438,7 @@ gtrack.mv <- function(src = NULL, dest = NULL) {
 
     # Check source exists
     if (!(srcname %in% get("GTRACKS", envir = .misha))) {
-        stop(sprintf("Track %s does not exist", srcname), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Track %s does not exist", srcname), srcname), call. = FALSE)
     }
 
     # Check destination doesn't exist
@@ -654,7 +654,7 @@ gtrack.copy <- function(src = NULL, dest = NULL, db = NULL, overwrite = FALSE) {
 .gtrack.copy.one <- function(srcname, destname, dest_info, overwrite) {
     dest_db <- dest_info$db
     if (!(srcname %in% get("GTRACKS", envir = .misha))) {
-        stop(sprintf("Track %s does not exist", srcname), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Track %s does not exist", srcname), srcname), call. = FALSE)
     }
 
     src_db <- .gtrack_db_path(srcname)
@@ -1083,6 +1083,7 @@ gtrack.copy <- function(src = NULL, dest = NULL, db = NULL, overwrite = FALSE) {
         stop(sprintf("Failed to create %s", dest_dir), call. = FALSE)
     }
     contents <- list.files(src_dir, full.names = TRUE, all.files = TRUE, no.. = TRUE)
+    contents <- contents[!.gdb.is_writer_file(contents)]
     for (item in contents) {
         if (!.gwith_umask(file.copy(item, dest_dir, recursive = TRUE, copy.mode = TRUE))) {
             unlink(dest_dir, recursive = TRUE)
@@ -1093,6 +1094,9 @@ gtrack.copy <- function(src = NULL, dest = NULL, db = NULL, overwrite = FALSE) {
     # file.copy() does not report an error that shows only when the copy is closed (a full disk):
     # every file of the copy has the size of its source
     src_files <- list.files(src_dir, all.files = TRUE, no.. = TRUE, recursive = TRUE)
+    writer_files <- .gdb.is_writer_file(src_files)
+    unlink(file.path(dest_dir, src_files[writer_files])) # (those of vars/ were copied with it)
+    src_files <- src_files[!writer_files]
     differ <- src_files[file.size(file.path(src_dir, src_files)) != file.size(file.path(dest_dir, src_files)) |
         is.na(file.size(file.path(dest_dir, src_files)))]
     if (length(differ)) {
@@ -1204,14 +1208,19 @@ gtrack.rm <- function(track = NULL, force = FALSE, db = NULL) {
             .gdb.rm_track(trackname, trackdir = dirname, db = db)
             return(invisible())
         }
-        stop(sprintf("Track %s does not exist", trackname), call. = FALSE)
+        msg <- sprintf("Track %s does not exist", trackname)
+        # with db=, the hint is for a track on disk in that database only
+        if (is.null(db) || dir.exists(dirname)) {
+            msg <- .with_unlisted_hint(msg, trackname)
+        }
+        stop(msg, call. = FALSE)
     }
 
     if (!is.null(db) && !file.exists(dirname)) {
         if (force) {
             return(invisible())
         }
-        stop(sprintf("Track %s does not exist in database %s", trackname, db), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Track %s does not exist in database %s", trackname, db), trackname), call. = FALSE)
     }
 
     # Check write permission before attempting to delete
