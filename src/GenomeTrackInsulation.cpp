@@ -83,8 +83,8 @@ public:
 	// A point (x, y) of the band (so x < y)
 	void add_point(int64_t x, int64_t y, double v)
 	{
-		// big: s - scale <= x and y < e + scale (the window's other two edges, which the band cuts,
-		// cannot bind: a counted contact has y - x > ignore_below)
+		// big: s - scale <= x and y < e + scale (the window's other two edges cannot
+		// bind: a counted contact has y - x > ignore_below)
 		add(BIG, floor_div(y - m_scale, m_res), floor_div(x + m_scale, m_res), v);
 		// ins: s - scale <= x < e - cut and s + cut <= y < e + scale
 		add(INS, std::max(floor_div(x + m_cut, m_res), floor_div(y - m_scale, m_res)),
@@ -127,6 +127,9 @@ public:
 			out[b] = sum[BIG] == 0 || sum[INS] == 0 ? std::numeric_limits<float>::quiet_NaN()
 													: (float)std::log2(sum[INS] / (sum[BIG] + k_reg));
 		}
+		// a last bin of ignore_below + 1 bases or less: the band leaves nothing of it, and it has no value
+		if (m_cut > 0 && m_nbins > 0 && m_size - (m_nbins - 1) * m_res <= m_cut + 1)
+			out[m_nbins - 1] = std::numeric_limits<float>::quiet_NaN();
 	}
 
 private:
@@ -137,7 +140,7 @@ private:
 	int64_t m_scale;
 	int64_t m_nbins;
 	DiagonalBand m_band;
-	int64_t m_cut;      // the bases the band cuts from a bin's square at the diagonal, less than res
+	int64_t m_cut;      // the bases left out of a bin's square at the diagonal, less than res
 	std::vector<CompSum> m_diff[2];
 	std::vector<int64_t> m_count[2];
 
@@ -154,12 +157,14 @@ private:
 	}
 
 	// The window w of bin b, cut to the chromosome as a virtual track's shifted iterator is.
-	// The iterator emits the bin's square cut to the band, whose d2 is -ignore_below: it leaves
-	// [s, e - cut) x [s + cut, e) of the square [s, e)^2, and the shifts move that cell.
+	// The windows are those of [s, e - cut) x [s + cut, e), cut = ignore_below, whose edges are
+	// shifted: the copies' iterator cut the bin's square to their band so. The 2D iterator of today
+	// cuts it one base more, which leaves out the last base of the bin for x and the first for y;
+	// the insulation keeps the whole square.
 	Rectangle window(int w, int64_t b) const
 	{
 		const int64_t s = b * m_res, e = std::min(s + m_res, m_size);
-		const int64_t cx2 = e - m_cut, cy1 = s + m_cut;     // the cell as the band leaves it
+		const int64_t cx2 = e - m_cut, cy1 = s + m_cut;
 		const int64_t lo1 = std::max<int64_t>(s - m_scale, 0), hi1 = std::min(cx2 + m_scale, m_size);
 		const int64_t lo2 = std::max<int64_t>(cy1 - m_scale, 0), hi2 = std::min(e + m_scale, m_size);
 		return w == BIG ? Rectangle(lo1, lo2, hi1, hi2) : Rectangle(lo1, cy1, cx2, hi2);
