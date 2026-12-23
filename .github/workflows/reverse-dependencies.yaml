@@ -1,0 +1,77 @@
+# Checks the packages that depend on misha against this ref's misha: on release branches and tags, and by hand
+# on any branch (gh workflow run reverse-dependencies.yaml --ref <branch>). Advisory: a failure does not block
+# a merge, and may be the package's own.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["chore/release-*"]
+    tags: ["v*"]
+  pull_request:
+    paths: [".github/workflows/reverse-dependencies.yaml", "tools/check-removed-functions.R"]
+
+name: reverse-dependencies
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    name: ${{ matrix.package }}
+    continue-on-error: true
+    timeout-minutes: 60
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: shaman
+          - package: umi4cpackage
+          - package: misha.browser
+          - package: iceqream
+          # testthat.R without test files fails by itself
+          - {package: misha.ext, args: ', "--no-tests"'}
+          - {package: gpatterns, args: ', "--no-tests"'}
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      _R_CHECK_FORCE_SUGGESTS_: false
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: misha
+
+      - uses: actions/checkout@v5
+        with:
+          repository: tanaylab/${{ matrix.package }}
+          path: package
+
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: package
+          extra-packages: any::rcmdcheck
+          needs: check
+
+      # Last, over the misha that the dependencies brought
+      - name: Install this misha
+        run: R CMD INSTALL --library="$(Rscript -e 'cat(.libPaths()[1])')" misha
+
+      - name: Functions removed from misha that the package calls
+        run: |
+          R CMD INSTALL package
+          Rscript misha/tools/check-removed-functions.R package
+
+      - uses: r-lib/actions/check-r-package@v2
+        if: ${{ !cancelled() }}
+        with:
+          working-directory: package
+          build_args: 'c("--no-manual", "--no-build-vignettes")'
+          args: 'c("--no-manual", "--ignore-vignettes"${{ matrix.args }})'
+          error-on: '"error"'
