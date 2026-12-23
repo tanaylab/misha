@@ -7,9 +7,11 @@
 #include <string>
 #include <vector>
 
+#include "rdbutils.h"
 #include "UnknownChroms.h"
 
-// Shared by gtrack_2d_import and gtrack_import_contacts. Both run in three stages:
+// Shared by gtrack_2d_import, gtrack_import_contacts and the import of cooler files (GTrack2DImportCool.cpp),
+// whose stage 1 is in R (track-cool.R). They run in three stages:
 //   1. read the input files and split the records into intermediate binary files, one per
 //      chromosome pair and kid;
 //   2. split each chromosome pair whose quad tree has several subtrees (see pair_num_subtrees)
@@ -29,6 +31,62 @@ struct PairFiles {
 	int64_t                  size;   // total size of the intermediate files in bytes
 	std::vector<std::string> files;  // intermediate files ordered by kid
 };
+
+// A record of an intermediate file of rectangles: the four coordinates and the value
+const int64_t INTERVAL_RECORD_SIZE = 4 * sizeof(int64_t) + sizeof(float);
+
+// Peak memory of building a quad tree of rectangles, in bytes per rectangle (see POINT_MEM in GTrack2DImport.cpp)
+const uint64_t RECT_MEM = 104;
+
+inline void write_interval(BufferedFile &f, int64_t start1, int64_t end1, int64_t start2, int64_t end2, float val)
+{
+	f.write(&start1, sizeof(start1));
+	f.write(&end1, sizeof(end1));
+	f.write(&start2, sizeof(start2));
+	f.write(&end2, sizeof(end2));
+	f.write(&val, sizeof(val));
+	if (f.error())
+		rdb::verror("Writing file %s: %s\n", f.file_name().c_str(), strerror(errno));
+}
+
+inline bool read_interval(BufferedFile &f, int64_t &start1, int64_t &end1, int64_t &start2, int64_t &end2, float &val)
+{
+	f.read(&start1, sizeof(start1));
+	f.read(&end1, sizeof(end1));
+	f.read(&start2, sizeof(start2));
+	f.read(&end2, sizeof(end2));
+	f.read(&val, sizeof(val));
+
+	if (f.eof())
+		return false;
+
+	if (f.error())
+		rdb::verror("Reading file %s: %s\n", f.file_name().c_str(), strerror(errno));
+
+	return true;
+}
+
+// Calls f on every interval of the intermediate files, in order, and deletes each file once it is read
+template <typename F>
+void for_each_interval(const std::vector<std::string> &files, F f)
+{
+	int64_t start1, end1, start2, end2;
+	float val;
+
+	for (const std::string &fname : files) {
+		BufferedFile file;
+
+		if (file.open(fname.c_str(), "r"))
+			rdb::verror("Opening an intermediate file %s: %s\n", fname.c_str(), strerror(errno));
+
+		while (read_interval(file, start1, end1, start2, end2, val)) {
+			f(start1, end1, start2, end2, val);
+			rdb::check_interrupt();
+		}
+		file.close();
+		unlink(fname.c_str());
+	}
+}
 
 // Number of kids to split num_tasks tasks between: 1 when multitasking is off
 int import_num_kids(const rdb::IntervUtils &iu, uint64_t num_tasks);
@@ -117,5 +175,13 @@ uint64_t pair_mem(uint64_t num_records, uint64_t bytes_per_record);
 // it keeps is one waiting for memory, the suspended kids never resume.
 void build_pairs(rdb::IntervUtils &iu, const std::vector<PairFiles> &pairs, const std::vector<uint64_t> &mem, int num_kids,
 				 const std::function<void(const PairFiles &)> &build);
+
+// Stages 2 and 3 of an import, each in an RdbInitializer of its own: splits the pairs of several subtrees, then
+// builds the pairs. num_subtrees(pair), split(pair) and build(pair) are the import's (see split_pairs and
+// build_pairs); record_size is the size of a record of the pairs' files, and bytes_per_record its memory estimate.
+void split_and_build(SEXP envir, const std::vector<PairFiles> &pairs, int64_t record_size,
+					 const std::function<int64_t(rdb::IntervUtils &, const PairFiles &)> &num_subtrees,
+					 const std::function<uint64_t(rdb::IntervUtils &, const PairFiles &)> &split, uint64_t bytes_per_record,
+					 const std::function<void(rdb::IntervUtils &, const PairFiles &)> &build);
 
 #endif
