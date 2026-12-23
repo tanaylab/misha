@@ -30,7 +30,8 @@ test_that("multitasked quantiles are exact while all the values together fit gma
     gvtrack.filter("filtered", gintervals("chr1", 1000, 50000))
     # no values kept beside the sample, which could make a sampled quantile exact
     withr::local_options(gquantile.edge.data.size = 0)
-    for (args in list(list("dense", NULL), list("dense", 5), list("filtered", 10))) {
+    ivs <- giterator.intervals(intervals = gintervals.all(), iterator = 20)
+    for (args in list(list("dense", NULL), list("dense", 5), list("filtered", 10), list("dense", ivs))) {
         withr::local_options(gmax.data.size = 1e7)
         x <- gextract(args[[1]], gintervals.all(), iterator = args[[2]], colnames = "v")
         n <- sum(!is.na(x$v))
