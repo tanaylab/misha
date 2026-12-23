@@ -42,13 +42,16 @@ public:
 	void init_serializer(QTree_serializer &qtree_serializer, int64_t x1, int64_t y1, int64_t x2, int64_t y2, unsigned num_subtrees, bool check_overlaps, 
 						 unsigned max_depth = 20, unsigned max_node_objs = 20);
 
-	virtual bool begin_interval();
+	virtual bool begin_interval() { return begin_interval(NULL); }
+	virtual bool begin_interval(const Rectangle &box) { return begin_interval(&box); }
 	virtual bool next_interval();
 	virtual bool is_end_interval() { return !m_iqtree || m_iqtree->is_end(); }
 
 protected:
 	QTree                     m_qtree;
 	typename QTree::Iterator *m_iqtree;
+
+	bool begin_interval(const Rectangle *box);
 };
 
 typedef GenomeTrackRects< Rectangle_val<float> > GenomeTrackRectsRects;
@@ -88,7 +91,7 @@ void GenomeTrackRects<T>::init_serializer(QTree_serializer &qtree_serializer, in
 
 
 template <class T>
-bool GenomeTrackRects<T>::begin_interval()
+bool GenomeTrackRects<T>::begin_interval(const Rectangle *box)
 {
 	if (!m_pair_has_data)
 		return false;
@@ -97,7 +100,7 @@ bool GenomeTrackRects<T>::begin_interval()
 	m_interval.chromid2() = m_chromid2;
 	delete m_iqtree;
 	m_iqtree = new typename QTree::Iterator(&m_qtree);
-	bool retv = m_iqtree->begin();
+	bool retv = box ? begin_box(m_qtree, *m_iqtree, *box) : m_iqtree->begin();
 	if (retv) {
 		m_interval.start1() = (*m_iqtree)->get_x1();
 		m_interval.end1() = (*m_iqtree)->get_x2();

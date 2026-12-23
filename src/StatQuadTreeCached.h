@@ -83,6 +83,9 @@ public:
 	// returns true if rect intersects any of the rectangles in the quad-tree
 	bool do_intersect(const Rectangle &rect);
 
+	// returns the smallest rectangle that holds rect and every object that intersects it
+	Rectangle objects_box(const Rectangle &rect);
+
 	// returns statitstics for the given rectangle: weighted sum, occupied area, minimal and maximal value of the object that intersect with rect.
 	// An object whose value is NaN adds its area to occupied area and to nan_area, and nothing else: weighted sum, minimum
 	// and maximum skip it, as they skip a NaN bin in 1D tracks. The average value is weighted sum / (occupied area - nan_area).
@@ -221,6 +224,7 @@ private:
 	Chunk &cache_chunk(const Chunk &chunk);
 
 	bool do_intersect(const Chunk &chunk, const NodeBase *node_base, const Rectangle &rect);
+	void objects_box(const Chunk &chunk, const NodeBase *node_base, const Rectangle &rect, Rectangle &box);
 	void get_stat(const Chunk &chunk, const NodeBase *node_base, const Rectangle &rect, Stat &stat, int64_t &nan_area);
 	void get_stat(const Chunk &chunk, const NodeBase *node_base, const Rectangle &rect, const DiagonalBand &band, Stat &stat, int64_t &nan_area);
 	void update_stat(const T &obj, Stat &stat, const Rectangle &intersection, int64_t &nan_area) const;
@@ -234,10 +238,15 @@ public:
 	// Call is_end() to test whether the iterator reached the end.
 	class Iterator {
 	public:
-		Iterator(StatQuadTreeCached<T, Size> *parent) : m_parent(parent), m_cur_obj_idx(-1) {}
+		Iterator(StatQuadTreeCached<T, Size> *parent) : m_parent(parent), m_has_query(false), m_cur_obj_idx(-1) {}
 		~Iterator() { clear_stack(); }
 
 		bool begin(); // returns true if end is not reached yet
+
+		// Iterates only the objects that intersect query, reading only the quads whose arenas intersect it (and
+		// the siblings of these quads). Returns true if end is not reached yet.
+		bool begin(const Rectangle &query);
+
 		bool next();  // returns true if end is not reached yet
 		bool is_end() const { return m_call_stack.empty(); }
 
@@ -253,6 +262,8 @@ public:
 		typedef vector<QuadRetriever *> CallStack;
 
 		StatQuadTreeCached<T, Size> *m_parent;
+		bool                         m_has_query;
+		Rectangle                    m_query;
 		vector<bool>                 m_obj_used;    // STL implements it as a bit_vector
 		CallStack                    m_call_stack;
 		int                          m_cur_obj_idx;
@@ -359,6 +370,14 @@ bool StatQuadTreeCached<T, Size>::Iterator::begin()
 }
 
 template <class T, class Size>
+bool StatQuadTreeCached<T, Size>::Iterator::begin(const Rectangle &query)
+{
+	m_has_query = true;
+	m_query = query;
+	return begin();
+}
+
+template <class T, class Size>
 bool StatQuadTreeCached<T, Size>::Iterator::next()
 {
 	int64_t last_quad_ptr = 0;
@@ -371,13 +390,22 @@ bool StatQuadTreeCached<T, Size>::Iterator::next()
 
 		QuadRetriever *qr = m_call_stack.back();
 
+		// just traced down to a quad that is away from the query => go back
+		if (m_has_query && !last_quad_ptr && !qr->quad()->arena.do_intersect(m_query)) {
+			last_quad_ptr = qr->quad_ptr();
+			delete qr;
+			m_call_stack.pop_back();
+			continue;
+		}
+
 		if (qr->quad()->is_leaf) {
 			Leaf *leaf = (Leaf *)qr->quad();
 
 			if ((unsigned)m_cur_obj_idx < leaf->num_objs) {
-				Size id = m_parent->get_objs(m_call_stack.back()->quad())[m_cur_obj_idx].id;
+				const Obj &obj = m_parent->get_objs(m_call_stack.back()->quad())[m_cur_obj_idx];
+				Size id = obj.id;
 
-				if (m_obj_used[id]) {
+				if (m_obj_used[id] || (m_has_query && !obj.obj.do_intersect(m_query))) {
 					++m_cur_obj_idx;
 					continue;
 				}
@@ -785,6 +813,49 @@ bool StatQuadTreeCached<T, Size>::do_intersect(const Chunk &chunk, const NodeBas
 		}
 	}
 	return false;
+}
+
+template <class T, class Size>
+Rectangle StatQuadTreeCached<T, Size>::objects_box(const Rectangle &rect)
+{
+	Rectangle box(rect);
+
+	if (!empty())
+		objects_box(m_root_chunk, m_root_chunk.top_node, rect, box);
+	return box;
+}
+
+template <class T, class Size>
+void StatQuadTreeCached<T, Size>::objects_box(const Chunk &chunk, const NodeBase *node_base, const Rectangle &rect, Rectangle &box)
+{
+	const Rectangle &arena = node_base->arena;
+
+	// An object that crosses, say, the right edge of rect has a cell in the last column of rect. The leaf that holds
+	// that cell reaches the right edge, and so do its ancestors. A quad that stays off all the edges of rect leads only
+	// to objects that are inside rect or are met in other quads as well: there is no need to trace it.
+	if (!arena.do_intersect(rect) || (arena.x1 > rect.x1 && arena.y1 > rect.y1 && arena.x2 < rect.x2 && arena.y2 < rect.y2))
+		return;
+
+	if (node_base->is_leaf) {
+		Leaf *leaf = (Leaf *)node_base;
+		Obj *objs = get_objs(leaf);
+
+		for (unsigned i = 0; i < leaf->num_objs; ++i) {
+			const T &obj = objs[i].obj;
+			if (obj.do_intersect(rect)) {
+				box.x1 = min(box.x1, obj.get_x1());
+				box.y1 = min(box.y1, obj.get_y1());
+				box.x2 = max(box.x2, obj.get_x2());
+				box.y2 = max(box.y2, obj.get_y2());
+			}
+		}
+	} else {
+		Node *node = (Node *)node_base;
+		for (int iquad = 0; iquad < NUM_QUADS; ++iquad) {
+			QuadRetriever qr(this, chunk, node->kid_ptr[iquad]);
+			objects_box(qr.chunk(), qr.quad(), rect, box);
+		}
+	}
 }
 
 template <class T, class Size>
