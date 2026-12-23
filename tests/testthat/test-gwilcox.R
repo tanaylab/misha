@@ -81,6 +81,38 @@ test_that("gwilcox gives each scope interval what it gives alone, also in an int
     expect_equal(gintervals.load(set_name), both, ignore_attr = TRUE)
 })
 
+test_that("gwilcox of a scope is that of its values at the start of a chromosome, moved and cut to the scope", {
+    # 20000033 is inside a bin of 50 bp
+    for (scope in list(c(1e7, 1.5e7), c(20000033, 24000010))) {
+        vals <- gextract("test.fixedbin", gintervals(1, scope[1], scope[2]), iterator = 50, colnames = "v")
+        origin <- scope[1] - scope[1] %% 50
+        track <- "test.gwilcox_moved"
+        moved <- gintervals(1, vals$start - vals$start %% 50 - origin, vals$start - vals$start %% 50 - origin + 50)
+        gtrack.create_dense(track, "", moved, vals$v, 50, NaN)
+        withr::defer(gtrack.rm(track, force = TRUE))
+        for (what in c(-1, 0, 1)) {
+            expected <- gwilcox(track, 100000, 1000, maxpval = 1e-4, what2find = what, intervals = gintervals(1, 0, max(moved$end)))
+            expected$start <- pmax(expected$start + origin, scope[1])
+            expected$end <- pmin(expected$end + origin, scope[2])
+            r <- gwilcox("test.fixedbin", 100000, 1000, maxpval = 1e-4, what2find = what, intervals = gintervals(1, scope[1], scope[2]))
+            expect_gt(nrow(r), 50)
+            expect_equal(r, expected)
+        }
+        gtrack.rm(track, force = TRUE)
+    }
+})
+
+test_that("gwilcox does not merge the intervals of different scope intervals", {
+    # overlapping when counted from the start of each scope interval
+    scopes <- gscreen("test.fixedbin < 0.2", gintervals(1, 0, 3e7))
+    r <- gwilcox("test.fixedbin", 100000, 1000, maxpval = 1e-4, intervals = scopes)
+    alone <- do.call(rbind, lapply(seq_len(nrow(scopes)), function(i) {
+        if (scopes$end[i] - scopes$start[i] > 1000) gwilcox("test.fixedbin", 100000, 1000, maxpval = 1e-4, intervals = scopes[i, ])
+    }))
+    expect_gt(nrow(r), 1)
+    expect_equal(r, alone, ignore_attr = TRUE)
+})
+
 test_that("gwilcox saves a valid set when the last chromosome, or the whole scope, has no hits", {
     set_name <- "test.gwilcox_no_hits"
     withr::defer(gintervals.rm(set_name, force = TRUE))

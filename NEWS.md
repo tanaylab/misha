@@ -18,7 +18,7 @@
 * A `.db.cache` lock left by a killed session is recognised as stale also when the file server's clock differs from the host's.
 * **Behavior fix:** `gintervals.annotate()` saves its result to `intervals.set.out` also when no neighbor is found.
 * `gtrack.array.extract(intervals.set.out = )` no longer fails on an empty result.
-* **Behavior fix:** `gwilcox()` returns chromosome coordinates also for a scope that does not start at 0, and its intervals end within the scope.
+* **Behavior fix:** `gwilcox()` returns chromosome coordinates also for a scope that does not start at 0, its intervals end within the scope, and those of different scope intervals are not merged.
 * `gwilcox(intervals.set.out = )` saves the intervals of all the scope intervals of a chromosome, not only of the last one.
 * `gwilcox(intervals.set.out = )` saves a valid set when the last chromosome of the scope has no significant interval; such a set could not be loaded.
 * `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
