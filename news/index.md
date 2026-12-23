@@ -26,6 +26,9 @@
   [`gdb.install_redb()`](https://tanaylab.github.io/misha/reference/gdb.install_redb.md)
   creates the restriction fragment files and tracks of a genome and an
   enzyme, as umi4cPackage’s Perl scripts do.
+- The Genomes vignette explains how to get a mappability track for a
+  genome, for the `mapab_track` of
+  [`gdb.install_redb()`](https://tanaylab.github.io/misha/reference/gdb.install_redb.md).
 - New
   [`gtrack.2d.import_cool()`](https://tanaylab.github.io/misha/reference/gtrack.2d.import_cool.md)
   creates a 2D rectangles track from a `.cool` or `.mcool` contact

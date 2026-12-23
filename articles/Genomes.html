@@ -276,7 +276,9 @@ whole genome as mappable:</p>
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/gdb.install_redb.html">gdb.install_redb</a></span><span class="op">(</span><span class="st">"/genomes/mm39"</span>, <span class="st">"GATC"</span>, mapab_track <span class="op">=</span> <span class="st">"mapab.umap_k50 * 5"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="../reference/gdb.install_redb.html">gdb.install_redb</a></span><span class="op">(</span><span class="st">"/genomes/mm39"</span>, <span class="st">"CATG"</span>, mapab_track <span class="op">=</span> <span class="fl">5</span><span class="op">)</span></span></code></pre></div>
 <p>Without <code>mapab_track</code> the <code>_map</code> files and
-tracks are not created.</p>
+tracks are not created. <a href="#a-mappability-track-for-a-genome">A
+mappability track for a genome</a>, below, says how to get a track of 0
+to 1 and what <code>* 5</code> makes of it.</p>
 <p>Contacts between fragment ends are imported with the
 <code>.fends</code> file:</p>
 <div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
@@ -291,6 +293,206 @@ in the database, so contacts must be imported with the
 <p>The enzyme must have one site of the bases A, C, G and T that is its
 own reverse complement. Mixtures of enzymes and sites such as GANTC are
 not supported.</p>
+</div>
+<div class="section level3">
+<h3 id="a-mappability-track-for-a-genome">A mappability track for a genome<a class="anchor" aria-label="anchor" href="#a-mappability-track-for-a-genome"></a>
+</h3>
+<p>Mappability is a value between 0 and 1 for each base of a genome: how
+much of the reads of length k that cover it have only one place to map
+to. misha does not compute it. Human, mouse and a few other assemblies
+have published files; for any other genome, an edited one included, a
+program computes it from the FASTA file.</p>
+<p><strong>Which k.</strong> The length of the part of the read that is
+mapped to the genome. A longer k makes more of the genome mappable: of
+the GATC fragments of dm6, 82% are over 3 on the 0 to 5 scale with k =
+36, 84% with 50 and 87% with 100. If there is no file for your length,
+take the nearest shorter one.</p>
+<div class="section level4">
+<h4 id="from-a-published-file">From a published file<a class="anchor" aria-label="anchor" href="#from-a-published-file"></a>
+</h4>
+<p><a href="https://bismap.hoffmanlab.org" class="external-link">Umap</a> has files of hg19,
+hg38, mm9 and mm10 for k = 24, 36, 50 and 100, at
+<code>https://bismap.hoffmanlab.org/raw/&lt;assembly&gt;/k&lt;k&gt;.umap.&lt;format&gt;.gz</code>.
+Take the “multi-read” mappability, the fraction of the k-mers over a
+base that occur once in the genome, in one of two formats with the same
+values: <code>wg</code> (WIG, 61 MB for mm10 and k = 50) or
+<code>bedgraph</code> (1.5 GB). <code>bed</code> is another measure:
+whether at least one such k-mer covers the base. The WIG files are also
+on <a href="https://zenodo.org/records/800645" class="external-link">Zenodo</a>, under the GPL
+2.0 license; the paper to cite is <a href="https://doi.org/10.1093/nar/gky677" class="external-link">Karimzadeh et
+al. 2018</a>.</p>
+<div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">options</a></span><span class="op">(</span>timeout <span class="op">=</span> <span class="fl">3600</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/utils/download.file.html" class="external-link">download.file</a></span><span class="op">(</span><span class="st">"https://bismap.hoffmanlab.org/raw/mm10/k50.umap.wg.gz"</span>, <span class="st">"k50.umap.wg.gz"</span><span class="op">)</span></span>
+<span></span>
+<span><span class="fu"><a href="../reference/gdb.init.html">gdb.init</a></span><span class="op">(</span><span class="st">"/genomes/mm10"</span><span class="op">)</span></span>
+<span><span class="fu"><a href="../reference/gdir.create.html">gdir.create</a></span><span class="op">(</span><span class="st">"mapab"</span><span class="op">)</span></span>
+<span><span class="fu"><a href="../reference/gtrack.import.html">gtrack.import</a></span><span class="op">(</span><span class="st">"mapab.umap_k50"</span>, <span class="st">"Umap multi-read mappability, k=50"</span>,</span>
+<span>    <span class="st">"k50.umap.wg.gz"</span>,</span>
+<span>    binsize <span class="op">=</span> <span class="fl">10</span>, defval <span class="op">=</span> <span class="fl">0</span></span>
+<span><span class="op">)</span></span></code></pre></div>
+<ul>
+<li>The import took 5 minutes. It unzips the file to R’s temporary
+directory, 10 GB for this one: if <code>/tmp</code> is small, set the
+environment variable <code>TMPDIR</code> before R starts.</li>
+<li>
+<code>defval = 0</code> is needed: the files leave out the bases
+whose value is 0. Without it these bins are NaN, which an average skips,
+so a fragment that is half unmappable looks fully mappable.</li>
+<li>The files cover only the assembled chromosomes. With
+<code>defval = 0</code>, the <code>_random</code> and
+<code>chrUn_</code> contigs get 0 throughout.</li>
+<li>T2T-CHM13 (hs1), mm39 and danRer11 have bigWig files only, linked
+from the same page; UCSC has <a href="https://hgdownload.soe.ucsc.edu/gbdb/hg38/hoffmanMappability/" class="external-link">hg38</a>
+and <a href="https://hgdownload.soe.ucsc.edu/gbdb/hs1/hoffmanMappability/" class="external-link">hs1</a>
+as bigWig. <code><a href="../reference/gtrack.import.html">gtrack.import()</a></code> reads them in the same way.</li>
+</ul>
+</div>
+<div class="section level4">
+<h4 id="for-any-other-genome">For any other genome<a class="anchor" aria-label="anchor" href="#for-any-other-genome"></a>
+</h4>
+<p><a href="https://github.com/cpockrandt/genmap" class="external-link">GenMap</a> counts,
+exactly and on both strands, how many times the k-mer at each position
+occurs in the genome, and gives 1 / count. It is no longer maintained,
+but version 1.3.0 installs from bioconda and runs:</p>
+<div class="sourceCode" id="cb17"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb17-1"><a href="#cb17-1" tabindex="-1"></a><span class="ex">conda</span> create <span class="at">-n</span> genmap <span class="at">-c</span> conda-forge <span class="at">-c</span> bioconda genmap</span></code></pre></div>
+<div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="../reference/gdb.init.html">gdb.init</a></span><span class="op">(</span><span class="st">"/genomes/sacCer3"</span><span class="op">)</span></span>
+<span><span class="fu"><a href="../reference/gdb.export_fasta.html">gdb.export_fasta</a></span><span class="op">(</span><span class="st">"genome.fa"</span><span class="op">)</span></span></code></pre></div>
+<div class="sourceCode" id="cb19"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb19-1"><a href="#cb19-1" tabindex="-1"></a><span class="ex">genmap</span> index <span class="at">-F</span> genome.fa <span class="at">-I</span> genome_idx</span>
+<span id="cb19-2"><a href="#cb19-2" tabindex="-1"></a><span class="co"># writes genome_k50.bedgraph</span></span>
+<span id="cb19-3"><a href="#cb19-3" tabindex="-1"></a><span class="ex">genmap</span> map <span class="at">-K</span> 50 <span class="at">-E</span> 0 <span class="at">-T</span> 8 <span class="at">-I</span> genome_idx <span class="at">-O</span> genome_k50 <span class="at">-bg</span></span></code></pre></div>
+<div class="sourceCode" id="cb20"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="../reference/gdir.create.html">gdir.create</a></span><span class="op">(</span><span class="st">"mapab"</span><span class="op">)</span></span>
+<span><span class="fu"><a href="../reference/gtrack.import.html">gtrack.import</a></span><span class="op">(</span><span class="st">"mapab.genmap_k50_starts"</span>, <span class="st">"GenMap 1.3.0, k=50 e=0, at the start of the k-mer"</span>,</span>
+<span>    <span class="st">"genome_k50.bedgraph"</span>,</span>
+<span>    binsize <span class="op">=</span> <span class="fl">10</span>, defval <span class="op">=</span> <span class="fl">0</span></span>
+<span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># GenMap gives the value of a k-mer to the base where it starts. The mean over the</span></span>
+<span><span class="co"># k-mers that cover a base takes in the starts up to k - 1 = 49 bases before it.</span></span>
+<span><span class="fu"><a href="../reference/gvtrack.create.html">gvtrack.create</a></span><span class="op">(</span><span class="st">"covering"</span>, <span class="st">"mapab.genmap_k50_starts"</span>, <span class="st">"avg"</span>, sshift <span class="op">=</span> <span class="op">-</span><span class="fl">49</span><span class="op">)</span></span>
+<span><span class="fu"><a href="../reference/gtrack.create.html">gtrack.create</a></span><span class="op">(</span><span class="st">"mapab.genmap_k50"</span>, <span class="st">"GenMap 1.3.0, k=50 e=0, average of the k-mers over a base"</span>,</span>
+<span>    <span class="st">"covering"</span>,</span>
+<span>    iterator <span class="op">=</span> <span class="fl">10</span></span>
+<span><span class="op">)</span></span></code></pre></div>
+<table class="table">
+<colgroup>
+<col width="25%">
+<col width="25%">
+<col width="25%">
+<col width="25%">
+</colgroup>
+<thead><tr class="header">
+<th>Genome</th>
+<th><code>genmap index</code></th>
+<th>
+<code>genmap map</code>, k = 50</th>
+<th><code>gtrack.import</code></th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td>sacCer3, 12 Mb</td>
+<td>2 s, 0.1 GB</td>
+<td>0.5 s with 8 threads, 0.1 GB</td>
+<td>seconds</td>
+</tr>
+<tr class="even">
+<td>dm6, 144 Mb</td>
+<td>30 s, 1 GB</td>
+<td>10 s with 8 threads, 0.7 GB</td>
+<td>10 s</td>
+</tr>
+<tr class="odd">
+<td>mm10, 2.7 Gb</td>
+<td>15 min, 28 GB</td>
+<td>4.5 min with 16 threads, 13 GB</td>
+<td>1.5 min</td>
+</tr>
+</tbody>
+</table>
+<p><code>-T</code> is all the CPUs of the machine unless given.
+<code>-E 2</code> also counts places with up to 2 mismatches, which is
+stricter and slower (68 seconds instead of 10 for dm6).
+<code>defval = 0</code> is needed here too, for the k-mers that contain
+an N and the last k - 1 bases of each chromosome.</p>
+<p><a href="https://github.com/hoffmangroup/newmap" class="external-link">Newmap</a>, by the
+group that made Umap, is maintained and also on bioconda. It gives the
+same measure as the Umap files (a k-mer that occurs twice counts 0,
+where GenMap gives 1/2), and needs no shift. It is much slower than
+GenMap: 10 minutes instead of 40 seconds for dm6, with 8 threads.</p>
+<div class="sourceCode" id="cb21"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb21-1"><a href="#cb21-1" tabindex="-1"></a><span class="ex">newmap</span> index genome.fa</span>
+<span id="cb21-2"><a href="#cb21-2" tabindex="-1"></a><span class="ex">newmap</span> search <span class="at">--num-threads</span><span class="op">=</span>8 <span class="at">--search-range</span><span class="op">=</span>50 <span class="at">--output-directory</span><span class="op">=</span>genome_newmap genome.fa</span>
+<span id="cb21-3"><a href="#cb21-3" tabindex="-1"></a><span class="ex">newmap</span> track <span class="at">--multi-read</span><span class="op">=</span>genome_newmap_k50.wig 50 genome_newmap/<span class="pp">*</span>.unique.uint8</span></code></pre></div>
+<p>Import <code>genome_newmap_k50.wig</code> with
+<code>binsize = 10, defval = 0</code>.</p>
+</div>
+<div class="section level4">
+<h4 id="the-scale-of-umi4cpackage">The scale of umi4cPackage<a class="anchor" aria-label="anchor" href="#the-scale-of-umi4cpackage"></a>
+</h4>
+<p>umi4cPackage uses the fragment ends whose
+<code>redb.fe&lt;RE&gt;_map</code> is over <code>TG3C.map_thresh</code>,
+which is 3. That scale is a count: the old pipeline cut the genome into
+reads of 36 bases every 10 bp, mapped them back, kept those that came
+back to their own place, extended them to 50 bp, and counted them. At
+most 5 cover a base, so 5 is fully mappable, and over 3 means that over
+60% of the reads are. A track of 0 to 1 is brought to it by
+<code>* 5</code>:</p>
+<div class="sourceCode" id="cb22"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="../reference/gdb.install_redb.html">gdb.install_redb</a></span><span class="op">(</span><span class="st">"/genomes/mm10"</span>, <span class="st">"GATC"</span>, mapab_track <span class="op">=</span> <span class="st">"mapab.umap_k50 * 5"</span><span class="op">)</span></span></code></pre></div>
+<p>The values are not those of the old tracks, but close. Against the
+2016 mm10 track, over the 6.7 million GATC fragments:</p>
+<table class="table">
+<colgroup>
+<col width="25%">
+<col width="25%">
+<col width="25%">
+<col width="25%">
+</colgroup>
+<thead><tr class="header">
+<th>Track, <code>* 5</code>
+</th>
+<th>Correlation</th>
+<th>Fragments over 3</th>
+<th>On the other side of 3 than with the old track</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td>the old track, not multiplied</td>
+<td></td>
+<td>78.4%</td>
+<td></td>
+</tr>
+<tr class="even">
+<td>GenMap, k = 36</td>
+<td>0.995</td>
+<td>78.6%</td>
+<td>1.1%</td>
+</tr>
+<tr class="odd">
+<td>GenMap, k = 50</td>
+<td>0.974</td>
+<td>82.3%</td>
+<td>4.0%</td>
+</tr>
+<tr class="even">
+<td>Umap, k = 50</td>
+<td>0.972</td>
+<td>80.9%</td>
+<td>3.2%</td>
+</tr>
+<tr class="odd">
+<td>Umap, k = 100</td>
+<td>0.855</td>
+<td>86.8%</td>
+<td>8.6%</td>
+</tr>
+</tbody>
+</table>
+<p>So take k = 36 to continue an analysis made with an old track. The
+GenMap track with the values at the starts, without the shift, gives
+2.1% instead of 1.1%.</p>
+</div>
 </div>
 </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
