@@ -291,16 +291,30 @@ static string import_text(TextLines &text, const GenomeChromKey &chromkey, const
 	return coord_error.chromid <= val_error.chromid ? coord_error.msg : val_error.msg;
 }
 
-// Reads a BED file into track. Returns false if the order of the records has to be that of a sort in memory.
-static bool import_bed(TextLines &text, const GenomeChromKey &chromkey, const char *tmpdir, bool in_memory, bool is_dense,
+// How import_bed() reads a BED file. At first both are false.
+struct BedOptions {
+	// Sort all the records in memory. A bin of a dense track sums equal intervals in the order in which the
+	// sort leaves them, which is not that of the file. When too many records to sort in memory hold equal
+	// intervals whose order can change the sum, however slightly, all are sorted in memory after all.
+	bool in_memory{false};
+	// Read the chromosomes as numbers, 01 as 1: when all of them are numbers
+	bool strip_zeros{false};
+};
+
+// Reads a BED file into track. Returns false if the file has to be read again, with the options it set.
+static bool import_bed(TextLines &text, const GenomeChromKey &chromkey, const char *tmpdir, BedOptions &options, bool is_dense,
                        ImportedTrack &track, BedReport &report, SEXP envir)
 {
 	const char *fname = text.name();
 	RecordSorter sorter(tmpdir, is_dense ? RecordSorter::BED_DENSE : RecordSorter::BED_SPARSE,
-	                    in_memory ? SIZE_MAX : s_max_sorted_in_memory);
+	                    options.in_memory ? SIZE_MAX : s_max_sorted_in_memory);
 
-	read_bed(text, chromkey, sorter, report);
+	read_bed(text, chromkey, options.strip_zeros, sorter, report);
 	text.verify_unzipped();
+	if (report.integer_chroms && report.leading_zeros && !options.strip_zeros) {
+		options.strip_zeros = true;
+		return false;
+	}
 	verify_chroms_matched(chromkey, fname, report.unknown, report.num_matched, envir);
 	if (!report.num_kept)
 		verror("BED file %s: all of its %" PRIu64 " record(s) are empty (zero length, or starting at or past the end of their chromosome): nothing to import",
@@ -322,10 +336,11 @@ static bool import_bed(TextLines &text, const GenomeChromKey &chromkey, const ch
 		}
 		track.add(rec->chromid, rec->start, rec->end, rec->val);
 		if (track.order_matters())
-			return false;
+			break;
 		prev = *rec;
 	}
 	track.end_chrom();
+	options.in_memory |= track.order_matters();
 	return !track.order_matters();
 }
 
@@ -468,11 +483,9 @@ SEXP gtrackimport(SEXP _track, SEXP _file, SEXP _unzip, SEXP _srcname, SEXP _is_
 		}
 
 		BedReport report;
+		BedOptions bed_options;
 
-		// A bin of a dense track sums equal intervals of a BED file in the order in which the sort leaves them,
-		// which is not that of the file. When too many records to sort in memory hold equal intervals whose
-		// order can change the sum, however slightly, all are sorted in memory after all.
-		for (bool in_memory = false; ; in_memory = true) {
+		while (1) {
 			ImportedTrack imported(dirname, chromkey, binsize, defvalue, agg_type, is_bed, progress);
 			TextLines text;
 			string error;
@@ -482,7 +495,7 @@ SEXP gtrackimport(SEXP _track, SEXP _file, SEXP _unzip, SEXP _srcname, SEXP _is_
 			text.open(fname, srcname, unzip, is_bed);
 			try {
 				if (is_bed)
-					done = import_bed(text, chromkey, tmpdir, in_memory, binsize > 0, imported, report, _envir);
+					done = import_bed(text, chromkey, tmpdir, bed_options, binsize > 0, imported, report, _envir);
 				else
 					error = import_text(text, chromkey, tmpdir, imported, report);
 			} catch (TGLException &) {

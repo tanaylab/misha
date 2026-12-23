@@ -129,6 +129,16 @@ test_that("BED rows of more columns than the rows before them do not end the imp
     expect_equal(nrow(gextract("streamed", gintervals.all(), iterator = "streamed")), 5000)
 })
 
+test_that("the chromosomes of a BED file may be numbers with leading zeros", {
+    dir <- local_import_db()
+    file <- file.path(dir, "x.bed")
+    writeLines(c("01\t0\t10\t.\t3", "02\t5\t9\t.\t4", "11\t5\t9\t.\t4"), file)
+    suppressWarnings(gtrack.import("streamed", "", file, binsize = 0))
+    x <- gextract("streamed", gintervals.all(), iterator = "streamed", colnames = "v")
+    expect_equal(as.character(x$chrom), c("chr1", "chr2"))
+    expect_equal(x$v, c(3, 4))
+})
+
 test_that("records on chromosomes the database lacks are skipped and counted over the whole file", {
     dir <- local_import_db()
     local_sort_records(4)

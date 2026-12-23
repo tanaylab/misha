@@ -476,7 +476,7 @@ static bool as_number(const char *str, double &v)
 	return !*endp && !std::isnan(v);
 }
 
-void read_bed(TextLines &text, const GenomeChromKey &chromkey, RecordSorter &sorter, BedReport &report)
+void read_bed(TextLines &text, const GenomeChromKey &chromkey, bool strip_zeros, RecordSorter &sorter, BedReport &report)
 {
 	enum { CHROM, START, END, NAME, SCORE, NUM_FIELDS };
 
@@ -518,6 +518,14 @@ void read_bed(TextLines &text, const GenomeChromKey &chromkey, RecordSorter &sor
 		}
 		while (chrom.len && chrom.str[chrom.len - 1] == ' ')
 			--chrom.len;
+		if (report.integer_chroms) {
+			report.integer_chroms = chrom.len && all_of(chrom.str, chrom.str + chrom.len, [](char c) { return c >= '0' && c <= '9'; });
+			report.leading_zeros |= chrom.len > 1 && *chrom.str == '0';
+		}
+		while (strip_zeros && chrom.len > 1 && *chrom.str == '0') {
+			++chrom.str;
+			--chrom.len;
+		}
 
 		int chromid = chroms.find(chrom.str, chrom.len);
 

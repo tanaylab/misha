@@ -200,11 +200,13 @@ struct BedReport : ImportReport {
 	uint64_t num_empty{0};    // records that are empty, or left so by the chromosome end: dropped
 	uint64_t num_kept{0};
 	string   error;           // of the first record that is not an interval
+	bool     integer_chroms{true};   // all the chromosome names are digits
+	bool     leading_zeros{false};   // some of them start with a 0
 };
 
 // Reads a BED file into sorter. Throws the errors of the file as a whole: no records, less than 3 columns,
-// coordinates that are not numbers.
-void read_bed(TextLines &text, const GenomeChromKey &chromkey, RecordSorter &sorter, BedReport &report);
+// coordinates that are not numbers. With strip_zeros, the leading zeros of chromosome names are ignored.
+void read_bed(TextLines &text, const GenomeChromKey &chromkey, bool strip_zeros, RecordSorter &sorter, BedReport &report);
 
 // "line N: (chrom, start, end), chromosome size N", for ImportReport::first_clipped
 string clipped_record(int64_t lineno, const GenomeChromKey &chromkey, int chromid, int64_t start, int64_t end);
