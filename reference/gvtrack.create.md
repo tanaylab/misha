@@ -204,6 +204,7 @@ the start of the iterator interval after all modifier adjustments.
 | 2D track | first | NULL | Value of the first of these objects, in the order the track file stores them; `NaN` if there is none. |
 | 2D track | last | NULL | Value of the last of these objects, in the same order; `NaN` if there is none. |
 | 2D track | sample | NULL | Value of one of these objects, drawn uniformly; `NaN` if there is none. The draw follows `set.seed`. |
+| 2D track (rectangles or points) | quantile | Percentile in \[0, 1\] | Quantile of the values of these objects, NaN values skipped; `NaN` if there is no value. |
 
 `exists`, `size`, `first`, `last` and `sample` of a 2D track treat each
 object as one, however small its part inside the iterator interval, and
@@ -212,6 +213,17 @@ a `band` an object counts if a part of it lies both in the interval and
 in the band. These functions read every object of the interval; on a
 points track `area` gives the same number as `size`, to about 7 digits,
 and is much faster on large intervals.
+
+`quantile` of a 2D track also takes each object once, not weighted by
+its area: it is the [`quantile`](https://rdrr.io/r/stats/quantile.html)
+(type 7) of the values `gextract` of the track gives in the interval, so
+0.5 is the median of the contacts that exist, not of all the cells of
+the map. It keeps the values of the interval in memory, up to
+'getOption("gmax.data.size")' of them; beyond that it is estimated from
+a random sample of that size, as for 1D tracks. An interval of a whole
+chromosome pair reads all the pair's objects, which `avg`, `min` and
+`max` do not; the part of the track that is read stays in memory as
+well, unless 'options(gtrack.num.chunks)' limits it.
 
 On a 2D track `avg`, `min`, `max` and `weighted.sum` skip NaN values, as
 the 1D summarizers do, and give `NaN` when no value overlaps the

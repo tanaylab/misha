@@ -43,6 +43,9 @@
   intervals.
 - [`gvtrack.create()`](https://tanaylab.github.io/misha/reference/gvtrack.create.md)
   accepts `exists`, `size`, `first`, `last` and `sample` for 2D tracks.
+- [`gvtrack.create()`](https://tanaylab.github.io/misha/reference/gvtrack.create.md)
+  accepts `quantile` for rectangles and points tracks: each contact in
+  the interval counts once.
 
 #### Fixes
 
