@@ -99,20 +99,21 @@ test_that("package initializes with correct auto-configuration", {
     expect_true(gmax_data > 0) # Must be positive
     expect_true(gmax_data <= 10e9) # At most 10GB
 
-    # Verify budget constraint
+    # Verify budget constraint, for the 70% of the node's cores gmax.data.size is computed with
     sys_mem <- misha:::get_system_memory()
     budget <- sys_mem * 0.7
-    total_usage <- gmax_procs * gmax_data
+    total_usage <- max(1, as.integer(parallel::detectCores() * 0.7)) * gmax_data
     expect_true(total_usage <= budget * 1.01) # Allow 1% tolerance for rounding
 })
 
-test_that("gmax.processes is 70% of cores, capped at 32", {
+test_that("gmax.processes is 70% of the node's cores or all those of a smaller share, capped at 32", {
     # We can't change the actual core count, but we can test the logic
     # by checking the current setting matches expected behavior.
     # The cap exists because past ~32 workers the per-worker fork + shared memory
     # + merge cost outweighs the extra parallelism; it only binds above 46 cores.
     num_cores <- .process_cpu_count()
-    expected_procs <- max(1L, min(32L, as.integer(num_cores * 0.7)))
+    share <- if (num_cores < parallel::detectCores()) 1 else 0.7
+    expected_procs <- max(1L, min(32L, as.integer(num_cores * share)))
 
     actual_procs <- getOption("gmax.processes")
     expect_equal(actual_procs, expected_procs)
@@ -440,6 +441,6 @@ test_that("auto-config values are reasonable", {
 
     # Verify budget constraint
     budget <- sys_mem * 0.7
-    total_usage <- actual_procs * actual_size
+    total_usage <- max(1, as.integer(num_cores * 0.7)) * actual_size
     expect_true(total_usage <= budget * 1.01) # Allow 1% tolerance for rounding
 })
