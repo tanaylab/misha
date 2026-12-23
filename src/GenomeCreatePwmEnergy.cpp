@@ -1,5 +1,6 @@
 #include "port.h"
 
+#include <cmath>
 #include <memory>
 
 #include "GenomeSeqFetch.h"
@@ -16,6 +17,15 @@
 
 using namespace std;
 using namespace rdb;
+
+// As the pwm virtual track, which refuses such a matrix
+static void check_pssm_rows(const DnaPSSM &pssm)
+{
+	for (int i = 0; i < (int)pssm.size(); ++i) {
+		if (std::isnan(pssm[i].get_direct_prob(0)))
+			verror("pssm row %d sums to 0: every motif position needs a positive probability or count for at least one base", i + 1);
+	}
+}
 
 extern "C" {
 
@@ -58,6 +68,7 @@ SEXP gcreate_pwm_energy(SEXP _track, SEXP _pssmset, SEXP _pssmid, SEXP _prior, S
 		pssm_set.read(pssmkey_filename, pssmdata_filename, prior);
 
 		DnaPSSM &pssm = pssm_set.get_pssm(pssmid);
+		check_pssm_rows(pssm);
 		GenomeSeqFetch seqfetch;
 		seqfetch.set_seqdir(seqdir);
 		IntervUtils iu(_envir);
@@ -193,6 +204,7 @@ SEXP gcreate_pwm_energy_multitask(SEXP _track, SEXP _pssmset, SEXP _pssmid, SEXP
 		pssm_set.read(pssmkey_filename, pssmdata_filename, prior);
 
 		DnaPSSM &pssm = pssm_set.get_pssm(pssmid);
+		check_pssm_rows(pssm);
 		IntervUtils iu(_envir);
 		GIntervals scope;
 		iu.get_all_genome_intervs(scope);

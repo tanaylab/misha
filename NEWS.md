@@ -43,6 +43,7 @@
 * Scripts written for misha before 4.2.0 that pass `ALLGENOME`, `ALLGENOME[[1]]` or `ALLGENOME[[2]]` as the intervals of a function run again, with a deprecation warning; many functions failed with "object 'ALLGENOME' not found".
 * **Behavior fix:** `gwilcox()` returns chromosome coordinates also for a scope that does not start at 0, its intervals end within the scope, and those of different scope intervals are not merged.
 * `gwilcox(intervals.set.out = )` saves the intervals of all the scope intervals of a chromosome, not only of the last one.
+* **Behavior fix:** `gtrack.create_pwm_energy()` divides each PSSM row by its sum before it adds the prior, so its values are those of the `pwm` virtual track also for rows that do not sum to 1.
 * `gwilcox(intervals.set.out = )` saves a valid set when the last chromosome of the scope has no significant interval; such a set could not be loaded.
 * `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
 * `ggenome.implant()` and `ggenome.transplant()` refuse a `trackdb_path` that is the output directory or one above it; with `overwrite = TRUE` that directory was deleted.
