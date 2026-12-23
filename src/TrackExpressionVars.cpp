@@ -1927,18 +1927,22 @@ void TrackExpressionVars::register_track_functions()
 			track2d->register_function(GenomeTrack2D::OCCUPIED_AREA);
 			break;
 		case Track_var::EXISTS:
-			if (!track1d)
-				verror("vtrack function 'exists' can only be used on 1D tracks");
-			track1d->register_function(GenomeTrack1D::EXISTS);
+			if (track1d)
+				track1d->register_function(GenomeTrack1D::EXISTS);
+			else
+				track2d->register_function(GenomeTrack2D::EXISTS);
 			break;
 		case Track_var::SIZE:
-			if (!track1d)
-				verror("vtrack function 'size' can only be used on 1D tracks");
-			track1d->register_function(GenomeTrack1D::SIZE);
+			if (track1d)
+				track1d->register_function(GenomeTrack1D::SIZE);
+			else
+				track2d->register_function(GenomeTrack2D::SIZE);
 			break;
 		case Track_var::SAMPLE:
-			if (!track1d)
-				verror("vtrack function 'sample' can only be used on 1D tracks");
+			if (!track1d) {
+				track2d->register_function(GenomeTrack2D::SAMPLE);
+				break;
+			}
 			track1d->register_function(GenomeTrack1D::SAMPLE);
 			// with a filter one part's draw is kept with chance proportional to the part's value count
 			if (ivar->filter)
@@ -1953,9 +1957,10 @@ void TrackExpressionVars::register_track_functions()
 				track1d->register_function(GenomeTrack1D::SIZE);
 			break;
 		case Track_var::FIRST:
-			if (!track1d)
-				verror("vtrack function 'first' can only be used on 1D tracks");
-			track1d->register_function(GenomeTrack1D::FIRST);
+			if (track1d)
+				track1d->register_function(GenomeTrack1D::FIRST);
+			else
+				track2d->register_function(GenomeTrack2D::FIRST);
 			break;
 		case Track_var::FIRST_POS_ABS:
 		case Track_var::FIRST_POS_REL:
@@ -1964,9 +1969,10 @@ void TrackExpressionVars::register_track_functions()
 			track1d->register_function(GenomeTrack1D::FIRST_POS);
 			break;
 		case Track_var::LAST:
-			if (!track1d)
-				verror("vtrack function 'last' can only be used on 1D tracks");
-			track1d->register_function(GenomeTrack1D::LAST);
+			if (track1d)
+				track1d->register_function(GenomeTrack1D::LAST);
+			else
+				track2d->register_function(GenomeTrack2D::LAST);
 			break;
 		case Track_var::LAST_POS_ABS:
 		case Track_var::LAST_POS_REL:

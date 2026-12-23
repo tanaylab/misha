@@ -164,7 +164,14 @@ interval after all modifier adjustments.
   Source \tab func \tab params \tab Description \cr
   2D track \tab area \tab NULL \tab Area covered by intersections of track rectangles with the iterator interval, rectangles whose value is NaN included. \cr
   2D track \tab weighted.sum \tab NULL \tab Weighted sum of values where each weight equals the intersection area. NaN values are skipped; \code{NaN} when no value overlaps the interval. \cr
+  2D track \tab exists \tab NULL \tab 1 if any object of the track (a rectangle or a point) intersects the iterator interval, 0 otherwise. \cr
+  2D track \tab size \tab NULL \tab Number of objects that intersect the iterator interval. \cr
+  2D track \tab first \tab NULL \tab Value of the first of these objects, in the order the track file stores them; \code{NaN} if there is none. \cr
+  2D track \tab last \tab NULL \tab Value of the last of these objects, in the same order; \code{NaN} if there is none. \cr
+  2D track \tab sample \tab NULL \tab Value of one of these objects, drawn uniformly; \code{NaN} if there is none. The draw follows \code{set.seed}. \cr
 }
+
+\code{exists}, \code{size}, \code{first}, \code{last} and \code{sample} of a 2D track treat each object as one, however small its part inside the iterator interval, and unlike their 1D versions count objects whose value is NaN as well. With a \code{band} an object counts if a part of it lies both in the interval and in the band. These functions read every object of the interval; on a points track \code{area} gives the same number as \code{size}, to about 7 digits, and is much faster on large intervals.
 
 On a 2D track \code{avg}, \code{min}, \code{max} and \code{weighted.sum} skip NaN values, as the 1D summarizers do, and give \code{NaN} when no value overlaps the interval; \code{avg} is the mean over the area that has a value. \code{area} counts every rectangle, so where a rectangle is NaN, \code{avg} differs from \code{weighted.sum} / \code{area}.
 

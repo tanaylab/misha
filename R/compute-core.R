@@ -355,8 +355,8 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
 #' Rows may be cis or trans, on several chromosome pairs, unsorted, duplicated or
 #' overlapping.
 #'
-#' A cell without data holds what gextract gives it: 0 for an 'area' virtual
-#' track, NaN for the others (a 2D track itself, 'avg', 'weighted.sum', 'min',
+#' A cell without data holds what gextract gives it: 0 for an 'area', 'exists' or
+#' 'size' virtual track, NaN for the others (a 2D track itself, 'avg', 'weighted.sum', 'min',
 #' 'max', ...). A cell for which gextract returns no row, outside the band or
 #' (with a band) in a trans interval, is NaN. Both triangles
 #' of a cis region are read as the track stores them; contacts imported by

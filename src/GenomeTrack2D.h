@@ -8,7 +8,9 @@
 #ifndef GENOMETRACK2D_H_
 #define GENOMETRACK2D_H_
 
+#include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <utility>
 
@@ -25,7 +27,9 @@ using namespace std;
 
 class GenomeTrack2D : public GenomeTrack {
 public:
-	enum Functions { WEIGHTED_SUM, OCCUPIED_AREA, AVG, MIN, MAX, NUM_FUNCS };
+	// EXISTS and the functions after it are those of the objects: they count each object that intersects the interval
+	// once, whatever part of it does, objects whose value is NaN included
+	enum Functions { WEIGHTED_SUM, OCCUPIED_AREA, AVG, MIN, MAX, EXISTS, SIZE, FIRST, LAST, SAMPLE, NUM_FUNCS };
 
 	GenomeTrack2D();
 
@@ -61,6 +65,11 @@ public:
 	float last_avg() const { return m_last_avg; }
 	float last_min() const { return m_last_min; }
 	float last_max() const { return m_last_max; }
+	bool last_exists() const { return m_last_size > 0; }
+	uint64_t last_size() const { return m_last_size; }
+	float last_first() const { return m_last_first; }
+	float last_last() const { return m_last_last; }
+	float last_sample() const { return m_last_sample; }
 
 	const std::string &file_name() const { return m_bfile.file_name(); }
 
@@ -85,6 +94,11 @@ protected:
 	float        m_last_min;
 	float        m_last_max;
 
+	uint64_t     m_last_size{0};   // the objects read: 1 is enough if only EXISTS and FIRST are registered
+	float        m_last_first{numeric_limits<float>::quiet_NaN()};
+	float        m_last_last{numeric_limits<float>::quiet_NaN()};
+	float        m_last_sample{numeric_limits<float>::quiet_NaN()};
+
 	GInterval2D  m_interval;
 
 	// State for indexed "smart handle"
@@ -92,6 +106,13 @@ protected:
 	bool        m_dat_open{false};
 	bool        m_pair_has_data{false};  // true if current pair has data (replaces opened() check for 2D)
 	int64_t     m_base_offset_2d{0};     // base offset for quad tree in indexed format
+
+	bool has_object_functions() const { return (m_func_mask >> EXISTS) != 0; }
+	bool has_only_object_functions() const { return has_object_functions() && !(m_func_mask & ((1u << EXISTS) - 1)); }
+
+	// Computes the functions of the objects that intersect rect; qtree is NULL if the pair has no data
+	template <class QTree>
+	void read_objects(QTree *qtree, const Rectangle &rect, const DiagonalBand &band);
 
 	// Implements begin_interval(box) for the iterator of a quad tree.
 	//
@@ -109,6 +130,35 @@ protected:
 
 	GenomeTrack2D(Type type) : GenomeTrack(type), m_loaded(false), m_dat_open(false), m_pair_has_data(false), m_base_offset_2d(0) {}
 };
+
+template <class QTree>
+void GenomeTrack2D::read_objects(QTree *qtree, const Rectangle &rect, const DiagonalBand &band)
+{
+	m_last_size = 0;
+	m_last_first = m_last_last = m_last_sample = numeric_limits<float>::quiet_NaN();
+
+	if (!qtree)
+		return;
+
+	const DiagonalBand *pband = band.is_non_empty_area() ? &band : NULL;
+	const bool read_all = has_function(SIZE) || has_function(LAST) || has_function(SAMPLE);
+
+	qtree->for_each_object(rect, pband, [&](float val) {
+		if (!m_last_size++)
+			m_last_first = val;
+		m_last_last = val;
+		return read_all;
+	});
+
+	// the drawn object is reached by a second pass, so that the values need not be kept in memory
+	if (has_function(SAMPLE) && m_last_size) {
+		uint64_t skip = min((uint64_t)(s_rnd_func() * m_last_size), m_last_size - 1);
+		qtree->for_each_object(rect, pband, [&](float val) {
+			m_last_sample = val;
+			return skip-- > 0;
+		});
+	}
+}
 
 template <class QTree>
 bool GenomeTrack2D::begin_box(QTree &qtree, typename QTree::Iterator &iqtree, const Rectangle &box) const
