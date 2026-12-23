@@ -3,10 +3,12 @@
 ### Features
 
 * New `gtrack.2d.gen_insu_track()` creates a Dense insulation track from one or more 2D contact tracks.
+* `gtrack.2d.gen_insu_track()` takes `ignore_below`, as the lab's Hi-C scripts pass it.
 * New `gpileup()` sums the cis contacts of POINTS tracks on a grid around each anchor, as in PyMisha, without building a rectangle per anchor and cell. Replicate tracks can be pooled, anchors summed, and chromosomes run in parallel.
 * `gtrack.2d.import_contacts()` reads 4DN `.pairs` files (plain, gzipped or bgzipped) and gains `min.mapq`.
 * New `gtrack.2d.export_cool()` writes 2D contact tracks to `.cool` and `.mcool` files, for cooler, cooltools and HiGlass (needs the hdf5r package).
 * New `gdb.install_redb()` creates the restriction fragment files and tracks of a genome and an enzyme, as umi4cPackage's Perl scripts do.
+* The Genomes vignette explains how to get a mappability track for a genome, for the `mapab_track` of `gdb.install_redb()`.
 * New `gtrack.2d.import_cool()` creates a 2D rectangles track from a `.cool` or `.mcool` contact matrix, counts or balanced values (needs the hdf5r package).
 * New `gtrack.prefetch()` reads the files of tracks into the page cache ahead of use, so that scans of tracks on a network file system are faster.
 * `gextract.matrix()` takes 2D intervals of one size with `iterator = c(w, h)` and `band`, and returns one matrix of cells per interval.
@@ -18,9 +20,10 @@
 ### Fixes
 
 * Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.
-* **Behavior fix:** the 2D intervals cut to a `band` no longer include one base past its `d2` diagonal. Shifted 2D virtual tracks and `gtrack.2d.gen_insu_track()` change slightly.
+* **Behavior fix:** the 2D intervals cut to a `band` no longer include one base past its `d2` diagonal. Shifted 2D virtual tracks change slightly.
 * `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.
 * The `gseq.edit.*` builders and `gtrack.writer()` refuse fractional coordinates.
+* **Behavior fix:** `pwm.edit_distance`, `pwm.edit_distance.pos`, `pwm.max.edit_distance` and `gseq.pwm_edits()` with `direction = "below"` and `bidirect = TRUE` count the substitutions that bring both strands below the threshold together; they could return too few.
 * Chromosome aliases of `chrom_aliases.tsv` are accepted wherever a chromosome is named, including interval data frames given to `gextract()`, `gscreen()` and the set operations, and imported files.
 * **Behavior fix:** `gintervals.2d.union()` and `gintervals.2d.intersect()` resolve chromosome aliases (`1` for `chr1`); they returned `NA` chromosomes or no rows.
 * **Behavior fix:** `gdb.build_genome()` from NCBI names the contigs of a GCA assembly by `chrom_naming` and writes valid aliases for them.
