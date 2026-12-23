@@ -876,6 +876,10 @@ gcor <- function(expr1 = NULL, expr2 = NULL, ..., intervals = NULL, iterator = N
         if (is.data.frame(x)) {
             return(.gintervals.is1d(x) || .gintervals.is2d(x))
         }
+        # the whole-genome scope: list(1D, 2D)
+        if (is.list(x) && length(x) == 2 && is.data.frame(x[[1]])) {
+            return(.gintervals.is1d(x[[1]]))
+        }
         if (is.character(x) && length(x) == 1) {
             gintervs <- get("GINTERVS", envir = .misha)
             if (x %in% gintervs) {
@@ -890,7 +894,7 @@ gcor <- function(expr1 = NULL, expr2 = NULL, ..., intervals = NULL, iterator = N
 
     # Check for positional intervals (last argument) before defaulting to ALLGENOME
     if (is.null(intervals) && length(args) %% 2 != 0) {
-        intervals_candidate <- eval(args[[length(args)]], eval_env)
+        intervals_candidate <- rescue_ALLGENOME(eval(args[[length(args)]], eval_env), args[[length(args)]])
         if (is_intervals_candidate(intervals_candidate)) {
             intervals <- intervals_candidate
             args <- args[-length(args)]

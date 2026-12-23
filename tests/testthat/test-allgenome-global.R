@@ -37,6 +37,7 @@ test_that("functions that need intervals accept ALLGENOME", {
     with_old_global(gextract("test.fixedbin", .misha$ALLGENOME[[1]], iterator = 1e6))
     with_old_global(gpartition("test.fixedbin", c(0, 0.1, 1), .misha$ALLGENOME))
     with_old_global(gdist("test.fixedbin", c(0, 0.1, 1), .misha$ALLGENOME))
+    with_old_global(gcor("test.fixedbin", "test.fixedbin", .misha$ALLGENOME, iterator = 1e6))
     with_old_global(glookup(c(1, 2), "test.fixedbin", c(0, 0.1, 1), .misha$ALLGENOME, iterator = 1e6))
     with_old_global(glookup(c(1, 2), "test.fixedbin", c(0, 0.1, 1), intervals = .misha$ALLGENOME, iterator = 1e6))
     with_old_global(gintervals.quantiles("test.fixedbin", 0.5, .misha$ALLGENOME[[1]]))
