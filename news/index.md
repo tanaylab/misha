@@ -72,6 +72,16 @@
   sets created earlier need to be imported again.
 - `gtrack.array.extract(intervals.set.out = )` no longer fails on an
   empty result.
+- **Behavior fix:**
+  [`gwilcox()`](https://tanaylab.github.io/misha/reference/gwilcox.md)
+  returns chromosome coordinates also for a scope that does not start at
+  0, its intervals end within the scope, and those of different scope
+  intervals are not merged.
+- `gwilcox(intervals.set.out = )` saves the intervals of all the scope
+  intervals of a chromosome, not only of the last one.
+- `gwilcox(intervals.set.out = )` saves a valid set when the last
+  chromosome of the scope has no significant interval; such a set could
+  not be loaded.
 - `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
 - [`ggenome.implant()`](https://tanaylab.github.io/misha/reference/ggenome.implant.md)
   and

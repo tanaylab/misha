@@ -47,12 +47,12 @@ returns all such paths, which is useful for debugging when using
 gdb.init_examples()
 gtrack.dbs("dense_track")
 #>                    dense_track 
-#> "/tmp/RtmpGjYfOX/trackdb/test" 
+#> "/tmp/RtmpBmmbkU/trackdb/test" 
 gtrack.dbs(gtrack.ls(), dataframe = TRUE)
 #>                 track                           db
-#> 1         array_track /tmp/RtmpGjYfOX/trackdb/test
-#> 2         dense_track /tmp/RtmpGjYfOX/trackdb/test
-#> 3         rects_track /tmp/RtmpGjYfOX/trackdb/test
-#> 4        sparse_track /tmp/RtmpGjYfOX/trackdb/test
-#> 5 subdir.dense_track2 /tmp/RtmpGjYfOX/trackdb/test
+#> 1         array_track /tmp/RtmpBmmbkU/trackdb/test
+#> 2         dense_track /tmp/RtmpBmmbkU/trackdb/test
+#> 3         rects_track /tmp/RtmpBmmbkU/trackdb/test
+#> 4        sparse_track /tmp/RtmpBmmbkU/trackdb/test
+#> 5 subdir.dense_track2 /tmp/RtmpBmmbkU/trackdb/test
 ```

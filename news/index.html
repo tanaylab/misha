@@ -76,6 +76,12 @@
 <li>
 <code>gtrack.array.extract(intervals.set.out = )</code> no longer fails on an empty result.</li>
 <li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gwilcox.html">gwilcox()</a></code> returns chromosome coordinates also for a scope that does not start at 0, its intervals end within the scope, and those of different scope intervals are not merged.</li>
+<li>
+<code>gwilcox(intervals.set.out = )</code> saves the intervals of all the scope intervals of a chromosome, not only of the last one.</li>
+<li>
+<code>gwilcox(intervals.set.out = )</code> saves a valid set when the last chromosome of the scope has no significant interval; such a set could not be loaded.</li>
+<li>
 <code>gtrack.info(validate = TRUE)</code> works on indexed 2D tracks.</li>
 <li>
 <code><a href="../reference/ggenome.implant.html">ggenome.implant()</a></code> and <code><a href="../reference/ggenome.transplant.html">ggenome.transplant()</a></code> refuse a <code>trackdb_path</code> that is the output directory or one above it; with <code>overwrite = TRUE</code> that directory was deleted.</li>
