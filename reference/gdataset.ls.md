@@ -30,7 +30,7 @@ Character vector of paths or data frame with detailed information
 dataset_path <- gdataset.example_path()
 gdataset.load(dataset_path)
 gdataset.ls()
-#> [1] "/tmp/RtmpOGJRRK/trackdb/test"              
-#> [2] "/tmp/RtmpOGJRRK/misha_dataset_1b612befe84d"
+#> [1] "/tmp/Rtmp8kLItF/trackdb/test"              
+#> [2] "/tmp/Rtmp8kLItF/misha_dataset_1c4542ee4dea"
 gdataset.unload(dataset_path)
 ```

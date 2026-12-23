@@ -112,6 +112,10 @@
 - **Behavior fix:** the default `gmax.processes`, and the processes and
   threads of a call, count the CPUs the R session may use (its affinity
   mask and cgroup limit) instead of all the CPUs of the node.
+- **Behavior fix:** in a session with a memory limit (a batch job, a
+  container) the default `gmax.data.size` and `gmax.mem.usage` and the
+  memory for the results of child processes follow the limit, not the
+  RAM of the node.
 - **Behavior fix:** a session that may use fewer CPUs than the node has
   (a batch job, a container) defaults to `gmax.processes` of all of
   them, at most 32, not 70%. With more than 70% of the node’s CPUs, the

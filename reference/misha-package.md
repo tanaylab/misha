@@ -18,20 +18,23 @@ function to alter the value of the options.
 |  |  | a call holds in memory: gextract, gscreen and the like fail above it, |
 |  |  | and gquantiles samples. A count, not a size in bytes. |
 |  |  | Auto-configured from system RAM and cores to the number |
-|  |  | min(RAM in bytes \* 0.7 / (70% of the cores), 1e10). |
+|  |  | min(RAM in bytes \* 0.7 / (70% of the cores), 1e10); under a memory |
+|  |  | limit of the session's cgroup (a batch job, a container) at most |
+|  |  | limit \* 0.7 / (the processes of a call). |
 |  |  | Inf or unset means no limit; NA or a negative value is an error; |
 |  |  | a value below 1 counts as 1. |
 | gbig.intervals.size | 1000000 | Threshold for converting interval sets to disk-based |
 |  |  | "big" format. When interval count exceeds this, intervals |
 |  |  | are stored per-chromosome instead of all in memory. |
 |  |  | Note: Independent of gmax.data.size (different purposes). |
-| gmax.mem.usage | AUTO | Auto-configured to max(10000000, 80% of RAM in KB). |
+| gmax.mem.usage | AUTO | Auto-configured to max(10000000, 80% of RAM in KB), or to 80% |
+|  |  | of the memory limit of the session's cgroup. |
 |  |  | Maximal memory consumption of all child |
 |  |  | processes in KB before the limiting algorithm is invoked. |
 |  |  | 0 runs the child processes one at a time; Inf means no limit; |
 |  |  | NA or a negative value is an error. When gmax.data.size sets no |
 |  |  | limit, it also bounds the shared memory for the results of |
-|  |  | child processes (half the RAM at most) and gquantiles' samples. |
+|  |  | child processes (half the RAM or the memory limit at most) and gquantiles' samples. |
 | gmax.processes | AUTO | Auto-configured to 70% of the CPU cores, or to all the |
 |  |  | cores the R session may use (its affinity mask and cgroup limit) |
 |  |  | when they are fewer than the machine's; at most 32. |
