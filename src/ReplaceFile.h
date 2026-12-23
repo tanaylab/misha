@@ -7,6 +7,9 @@
 // The file that path names, where a link leads if it is one (whether or not that file exists).
 std::string link_target(const std::string &path);
 
+// 0 if this user may write the file or directory at path, or the errno that says why not
+int check_writable(const std::string &path);
+
 // Replaces the file at path, or creates it, with one that holds size bytes of data. The new file is
 // written and synced under a hidden name in the same directory, .<name>.tmp.<host>-<pid>.<random>
 // (.gdb.staging_name() in R), and renamed into place: a write that fails leaves the old file as it
