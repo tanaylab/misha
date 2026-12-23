@@ -270,10 +270,12 @@ static vector<int64_t> get_files_sizes(SEXP _files)
 // strand1, strand2 (pairtools calls them chrom1 and chrom2). pos1 and pos2 are 1-based and give the 5' end of
 // each read, so the strands are not needed to place a contact. Each line is a contact of value 1 at
 // (pos1 - 1, pos2 - 1): the midpoints of the 1 bp intervals [pos - 1, pos) of the "intervals-value" format.
+// A line whose pair_type column is "DD" is a duplicate that "pairtools dedup --mark-dups" kept in the file: it is
+// not a contact.
 // A plain or bgzipped file is cut into parts that stage 1 kids read in parallel (see TextChunkReader.h).
 
-enum { PAIRS_CHROM1, PAIRS_POS1, PAIRS_CHROM2, PAIRS_POS2, PAIRS_MAPQ1, PAIRS_MAPQ2, NUM_PAIRS_COLS };
-static const char *PAIRS_COL_NAMES[NUM_PAIRS_COLS] = { "chrom1", "pos1", "chrom2", "pos2", "mapq1", "mapq2" };
+enum { PAIRS_CHROM1, PAIRS_POS1, PAIRS_CHROM2, PAIRS_POS2, PAIRS_MAPQ1, PAIRS_MAPQ2, PAIRS_TYPE, NUM_PAIRS_COLS };
+static const char *PAIRS_COL_NAMES[NUM_PAIRS_COLS] = { "chrom1", "pos1", "chrom2", "pos2", "mapq1", "mapq2", "pair_type" };
 
 // What the parent learns from the header of a .pairs file for the kids that read it
 struct PairsFile {
@@ -427,7 +429,8 @@ static void read_pairs_header(const GenomeChromKey &chromkey, const string &fnam
 
 	pf.num_cols = 0;
 	for (int c = 0; c < NUM_PAIRS_COLS; ++c) {
-		if (c < PAIRS_MAPQ1 || min_mapq > 0)
+		// pair_type is read when a line has it
+		if (c < PAIRS_MAPQ1 || (min_mapq > 0 && c <= PAIRS_MAPQ2))
 			pf.num_cols = max(pf.num_cols, pf.col[c] + 1);
 	}
 }
@@ -465,8 +468,9 @@ static void split_pairs_file(int ifile, const PairsFile &pf, int64_t size, int64
 
 // Reads the contacts of a part of a .pairs file into the kid's intermediate files: a contact of value 1 per line,
 // unless a chromosome is "!" (an unmapped read in pairtools' files), the database does not have a chromosome
-// (noted in kid_chroms), or a MAPQ is below min_mapq.
-static void read_pairs_part(const GenomeChromKey &chromkey, const string &dirname, const string &fname, const PairsFile &pf,
+// (noted in kid_chroms), or a MAPQ is below min_mapq. Returns the number of lines of the part that are marked as
+// duplicates (pair_type "DD"), which are skipped before anything else in them is looked at.
+static uint64_t read_pairs_part(const GenomeChromKey &chromkey, const string &dirname, const string &fname, const PairsFile &pf,
                             const InputPart &part, int64_t min_mapq, Contact_chrom_files &contact_chrom_files,
                             KidChroms &kid_chroms, Progress_reporter &progress, int kid)
 {
@@ -480,7 +484,9 @@ static void read_pairs_part(const GenomeChromKey &chromkey, const string &dirnam
 	size_t len;
 	const char *field[NUM_PAIRS_COLS];
 	size_t field_len[NUM_PAIRS_COLS];
-	vector<int> col2field(pf.num_cols, -1);
+	const int num_read_cols = max(pf.num_cols, pf.col[PAIRS_TYPE] + 1);
+	vector<int> col2field(num_read_cols, -1);
+	uint64_t num_duplicates = 0;
 	unordered_map<string, int> chromids;
 	ChromCache cache[2];
 	bool in_header = part.begin == 0;   // the part that starts the file starts with the header
@@ -490,7 +496,7 @@ static void read_pairs_part(const GenomeChromKey &chromkey, const string &dirnam
 	char msg[200];
 
 	for (int c = 0; c < NUM_PAIRS_COLS; ++c) {
-		if (pf.col[c] >= 0 && pf.col[c] < pf.num_cols)
+		if (pf.col[c] >= 0 && pf.col[c] < num_read_cols)
 			col2field[pf.col[c]] = c;
 	}
 
@@ -544,7 +550,8 @@ static void read_pairs_part(const GenomeChromKey &chromkey, const string &dirnam
 		const char *end = line + len;
 		int icol = 0;
 
-		while (icol < pf.num_cols) {
+		field_len[PAIRS_TYPE] = 0;
+		while (icol < num_read_cols) {
 			const char *tab = (const char *)memchr(p, '\t', end - p);
 			const char *field_end = tab ? tab : end;
 
@@ -561,6 +568,11 @@ static void read_pairs_part(const GenomeChromKey &chromkey, const string &dirnam
 		if (icol < pf.num_cols) {
 			snprintf(msg, sizeof(msg), "%d columns, fewer than the %d the import reads", icol, pf.num_cols);
 			pairs_line_error(fname, where, line, len, msg);
+		}
+
+		if (field_len[PAIRS_TYPE] == 2 && !memcmp(field[PAIRS_TYPE], "DD", 2)) {
+			++num_duplicates;
+			continue;
 		}
 
 		// pairtools writes the side of an unmapped read as chromosome "!"
@@ -622,14 +634,16 @@ static void read_pairs_part(const GenomeChromKey &chromkey, const string &dirnam
 		write_contact(contact_chrom_files.get(dirname, chromid1, chromid2, kid), coord1, coord2, 1.);
 	}
 	progress.report(part.end - part.begin - reported);
+	return num_duplicates;
 }
 
 // STAGE 1, "intervals-value" format and .pairs files. unknown receives the chromosome names of the files that the
 // database does not have, and mismatches the chromosomes whose sizes in the #chromsize lines of a .pairs file differ
 // from the database's: the file and the chromosomes. min_mapq > 0 requires every file to be a .pairs file with
-// mapq1 and mapq2 columns. Returns the number of chromosome names of the input that the database has.
+// mapq1 and mapq2 columns. num_duplicates receives the number of skipped lines that are marked as duplicates.
+// Returns the number of chromosome names of the input that the database has.
 static uint64_t process_contacts_as_intervals(IntervUtils &iu, SEXP _files, const string &dirname, int64_t min_mapq, int64_t part_size,
-                                              UnknownChroms &unknown, vector<pair<string, string>> &mismatches)
+                                              UnknownChroms &unknown, vector<pair<string, string>> &mismatches, uint64_t &num_duplicates)
 {
 	REprintf("Reading input file(s)...\n");
 
@@ -674,6 +688,9 @@ static uint64_t process_contacts_as_intervals(IntervUtils &iu, SEXP _files, cons
 	// Each kid reads a contiguous block of the parts of the files, in order.
 	vector<int> bounds = split_files(part_sizes, import_num_kids(iu, part_sizes.size()));
 
+	SharedMem duplicates_shm((bounds.size() - 1) * sizeof(uint64_t));
+	uint64_t *kids_duplicates = (uint64_t *)duplicates_shm.addr;
+
 	run_kids(iu, bounds.size() - 1, [&](int kid) {
 		Progress_reporter progress;
 		Contact_chrom_files contact_chrom_files;
@@ -686,8 +703,8 @@ static uint64_t process_contacts_as_intervals(IntervUtils &iu, SEXP _files, cons
 			const InputPart &part = parts[ipart];
 
 			if (part.pairs) {
-				read_pairs_part(iu.get_chromkey(), dirname, fnames[part.ifile], pairs_files[part.ifile], part, min_mapq,
-				                contact_chrom_files, kid_chroms, progress, kid);
+				kids_duplicates[kid] += read_pairs_part(iu.get_chromkey(), dirname, fnames[part.ifile], pairs_files[part.ifile],
+				                                        part, min_mapq, contact_chrom_files, kid_chroms, progress, kid);
 				continue;
 			}
 
@@ -786,6 +803,8 @@ static uint64_t process_contacts_as_intervals(IntervUtils &iu, SEXP _files, cons
 		kid_chroms.save(dirname, kid);
 		return (char)0;
 	});
+
+	num_duplicates = accumulate(kids_duplicates, kids_duplicates + bounds.size() - 1, (uint64_t)0);
 
 	set<int> matched;
 	load_kid_chroms(dirname, bounds.size() - 1, matched, unknown);
@@ -1126,6 +1145,8 @@ SEXP gtrack_import_contacts(SEXP _track, SEXP _contacts, SEXP _fends, SEXP _allo
 		uint64_t num_matched = 0;
 		// a (file, chromosomes) pair for each .pairs file whose #chromsize lines give other sizes than the database's
 		vector<pair<string, string>> mismatches;
+		// the lines of .pairs files that are marked as duplicates
+		uint64_t num_duplicates = 0;
 
 		// Each stage has its own RdbInitializer: the multitasking state (shared memory, kid bookkeeping)
 		// is set up once per RdbInitializer, so the kids of each stage need a fresh one. A new RdbInitializer
@@ -1188,7 +1209,7 @@ SEXP gtrack_import_contacts(SEXP _track, SEXP _contacts, SEXP _fends, SEXP _allo
 
 			if (Rf_isNull(_fends)) {
 				srcname = import_src_name(fnames);
-				num_matched = process_contacts_as_intervals(iu, _contacts, dirname, min_mapq, part_size, unknown, mismatches);
+				num_matched = process_contacts_as_intervals(iu, _contacts, dirname, min_mapq, part_size, unknown, mismatches, num_duplicates);
 			} else {
 				srcname = CHAR(STRING_ELT(_fends, 0));
 				num_matched = process_contacts_as_fends(iu, _contacts, _fends, dirname, unknown);
@@ -1201,13 +1222,16 @@ SEXP gtrack_import_contacts(SEXP _track, SEXP _contacts, SEXP _fends, SEXP _allo
 					verror("No contact of %s could be placed: none was read, or their fragment ends are missing from %s or lie on chromosomes "
 						   "that the genome database does not have. A 2D track needs at least one contact.",
 						   import_src_name(fnames).c_str(), srcname.c_str());
+
+				string duplicates = num_duplicates ? " (" + to_string(num_duplicates) + " line(s) marked as duplicates, pair_type DD, were skipped)" : string();
+
 				if (num_matched) {
 					string mapq = min_mapq ? " and a MAPQ of at least " + to_string(min_mapq) + " on both reads" : string();
 
-					verror("No contact of %s has both of its chromosomes in the genome database%s, so nothing is left to import: a 2D track needs at least one contact",
-						   srcname.c_str(), mapq.c_str());
+					verror("No contact of %s has both of its chromosomes in the genome database%s, so nothing is left to import: a 2D track needs at least one contact%s",
+						   srcname.c_str(), mapq.c_str(), duplicates.c_str());
 				}
-				verror("No contacts were read from %s: a 2D track needs at least one", srcname.c_str());
+				verror("No contacts were read from %s: a 2D track needs at least one%s", srcname.c_str(), duplicates.c_str());
 			}
 			check_interrupt();
 		}
@@ -1222,6 +1246,13 @@ SEXP gtrack_import_contacts(SEXP _track, SEXP _contacts, SEXP _fends, SEXP _allo
 		// the chromosomes that got data, not all the names that matched
 		RdbInitializer rdb_init;
 		report_skipped_chroms(srcname.c_str(), unknown, pairs_num_chroms(pairs), _envir);
+
+		if (num_duplicates) {
+			string msg = to_string(num_duplicates) + " line(s) in " + srcname +
+				" are marked as duplicates (pair_type DD) and were skipped.";
+
+			add_pending_diagnostic(_envir, "message", msg.c_str());
+		}
 
 		for (const auto &mismatch : mismatches) {
 			string msg = "The #chromsize lines of " + mismatch.first + " give other sizes than the genome database for " +
