@@ -40,7 +40,10 @@ For each bin \code{[s, e)} of 'res' bp the insulation is
 \code{log2(ins / (big + 10))}: \code{ins} sums the contacts across the bin,
 those in \code{[s - scale, e) x [s, e + scale)}, and \code{big} the contacts
 in the square \code{[s - scale, e + scale) x [s - scale, e + scale)} around
-it. Both count only cis contacts \code{(x, y)} with
+it. The windows are those of the bin's square as a 2D iterator with a band
+that ends at the diagonal gives it, without the diagonal itself, so
+\code{ins} does not count \code{x = e - 1} and \code{y = s}. Both count only
+cis contacts \code{(x, y)} with
 \code{min_diag_d < y - x <= 2 * scale}, each by its value; a rectangle of a
 'Rectangles' track counts by its value times its area in the window, as a
 \code{weighted.sum} virtual track counts it. A bin is \code{NaN} where

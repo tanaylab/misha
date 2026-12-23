@@ -68,8 +68,10 @@ test_that("the values are log2(ins / (big + 10)) of the objects in the windows",
         expected <- vapply(seq_len(nrow(got)), function(i) {
             s <- got$start[i]
             e <- got$end[i]
-            big <- window(max(s - scale, 0), min(e + scale, size), max(s - scale, 0), min(e + scale, size))
-            ins <- window(max(s - scale, 0), e, s, min(e + scale, size))
+            # the bin's square as the 2D iterator emits it, cut to a band that excludes its d2
+            # diagonal: x < e - 1 and y >= s + 1, then shifted
+            big <- window(max(s - scale, 0), min(e - 1 + scale, size), max(s + 1 - scale, 0), min(e + scale, size))
+            ins <- window(max(s - scale, 0), e - 1, s + 1, min(e + scale, size))
             if (big == 0 || ins == 0) NaN else log2(ins / (big + 10))
         }, numeric(1))
         expect_equal(is.nan(got$insu_out), is.nan(expected))

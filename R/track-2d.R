@@ -83,19 +83,20 @@
 #'
 #' @export gtrack.2d.create
 gtrack.2d.create <- function(track = NULL, description = NULL, intervals = NULL, values = NULL) {
-    if (is.null(substitute(track)) || is.null(description) || is.null(intervals) || is.null(values)) {
-        stop("Usage: gtrack.2d.create(track, description, intervals, values)", call. = FALSE)
-    }
-    .gcheckroot()
-
     # Capture the deparsed argument expressions for `created.by` BEFORE reassigning
     # `intervals` below - otherwise substitute(intervals) deparses the data frame value.
     # nlines = 1: the first line is all that is kept, and a data frame or a vector passed by
     # value (do.call) would be deparsed whole - seconds per million values.
     intervalsstr <- deparse(substitute(intervals), width.cutoff = 500, nlines = 1)
     valuesstr <- deparse(substitute(values), width.cutoff = 500, nlines = 1)
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
 
-    intervals <- .gscope_expand_2d(rescue_ALLGENOME(intervals, substitute(intervals)))
+    if (is.null(substitute(track)) || is.null(description) || is.null(intervals) || is.null(values)) {
+        stop("Usage: gtrack.2d.create(track, description, intervals, values)", call. = FALSE)
+    }
+    .gcheckroot()
+
+    intervals <- .gscope_expand_2d(intervals)
 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
     .gconfirmtrackcreate(trackstr)
@@ -360,7 +361,8 @@ gtrack.2d.import <- function(track = NULL, description = NULL, file = NULL) {
 #' @param track track name
 #' @param description a character string description
 #' @param contacts vector of contacts files
-#' @param fends name of fragment ends file
+#' @param fends name of fragment ends file, such as the '.fends' file of
+#' \code{\link{gdb.install_redb}}
 #' @param allow.duplicates if 'TRUE' duplicated contacts are allowed
 #' @param min.mapq minimal mapping quality of an imported read pair of a
 #' '.pairs' file: a line is skipped unless both its 'mapq1' and 'mapq2' are at
@@ -439,7 +441,10 @@ gtrack.2d.import_contacts <- function(track = NULL, description = NULL, contacts
 #' \code{log2(ins / (big + 10))}: \code{ins} sums the contacts across the bin,
 #' those in \code{[s - scale, e) x [s, e + scale)}, and \code{big} the contacts
 #' in the square \code{[s - scale, e + scale) x [s - scale, e + scale)} around
-#' it. Both count only cis contacts \code{(x, y)} with
+#' it. The windows are those of the bin's square as a 2D iterator with a band
+#' that ends at the diagonal gives it, without the diagonal itself, so
+#' \code{ins} does not count \code{x = e - 1} and \code{y = s}. Both count only
+#' cis contacts \code{(x, y)} with
 #' \code{min_diag_d < y - x <= 2 * scale}, each by its value; a rectangle of a
 #' 'Rectangles' track counts by its value times its area in the window, as a
 #' \code{weighted.sum} virtual track counts it. A bin is \code{NaN} where

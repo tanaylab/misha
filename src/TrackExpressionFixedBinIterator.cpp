@@ -1,3 +1,4 @@
+#include <cinttypes>
 #include <math.h>
 
 #include "rdbutils.h"
@@ -10,7 +11,7 @@ bool TrackExpressionFixedBinIterator::begin(int64_t binsize, GIntervalsFetcher1D
 	TrackExpression1DIterator::begin(scope);
 
 	if (binsize <= 0)
-		verror("Bin size of a fixed bin iterator (%ld) must be positive", binsize);
+		verror("Bin size of a fixed bin iterator (%" PRId64 ") must be positive", binsize);
 
 	m_binsize = binsize;
 	m_cur_bin = m_end_bin = -1;

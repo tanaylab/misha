@@ -14,6 +14,7 @@
 
 #include <list>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "DiagonalBand.h"
@@ -100,6 +101,12 @@ public:
 	// refuses are not read. The leaves come in the order of Iterator.
 	template <class Enter, class F>
 	void for_each_piece(const Enter &enter, const F &f);
+
+	// Calls f(val) once for each object that intersects rect (and, if band is not NULL, has a cell in both rect and
+	// band) until f returns false. val is the value stored with the object. The quads whose common part with rect is
+	// empty (or outside the band) are not read; an object comes at the first of the other leaves that holds it.
+	template <class F>
+	void for_each_object(const Rectangle &rect, const DiagonalBand *band, const F &f);
 
 	uint64_t get_num_objs() const { return m_num_objs; }
 
@@ -236,6 +243,9 @@ private:
 	void get_stat(const Chunk &chunk, const NodeBase *node_base, const Rectangle &rect, const DiagonalBand &band, Stat &stat, int64_t &nan_area);
 	template <class Enter, class F>
 	void for_each_piece(const Chunk &chunk, NodeBase *node_base, const Enter &enter, const F &f);
+	template <class F>
+	bool for_each_object(const Chunk &chunk, NodeBase *node_base, const Rectangle &rect, const DiagonalBand *band,
+						 unordered_set<Size> &visited, const F &f);
 	void update_stat(const T &obj, Stat &stat, const Rectangle &intersection, int64_t &nan_area) const;
 	void update_stat(const T &obj, Stat &stat, const Rectangle &intersection, const DiagonalBand &band, int64_t &nan_area) const;
 	void update_stat(const NodeBase *node_base, Stat &stat) const;
@@ -1007,6 +1017,55 @@ void StatQuadTreeCached<T, Size>::for_each_piece(const Chunk &chunk, NodeBase *n
 			for_each_piece(qr.chunk(), qr.quad(), enter, f);
 		}
 	}
+}
+
+template <class T, class Size>
+template <class F>
+void StatQuadTreeCached<T, Size>::for_each_object(const Rectangle &rect, const DiagonalBand *band, const F &f)
+{
+	unordered_set<Size> visited;   // the visited objects that other leaves hold too
+
+	if (!empty())
+		for_each_object(m_root_chunk, m_root_chunk.top_node, rect, band, visited, f);
+}
+
+// returns false if f stopped the walk
+template <class T, class Size>
+template <class F>
+bool StatQuadTreeCached<T, Size>::for_each_object(const Chunk &chunk, NodeBase *node_base, const Rectangle &rect, const DiagonalBand *band,
+												  unordered_set<Size> &visited, const F &f)
+{
+	const Rectangle &arena = node_base->arena;
+
+	if (!arena.do_intersect(rect) || (band && !band->do_intersect(arena.intersect(rect))))
+		return true;
+
+	if (node_base->is_leaf) {
+		Leaf *leaf = (Leaf *)node_base;
+		Obj *objs = get_objs(leaf);
+
+		for (unsigned i = 0; i < leaf->num_objs; ++i) {
+			const T &obj = objs[i].obj;
+			Rectangle piece = obj.intersect(rect);
+
+			if (!piece.is_non_empty_area() || (band && !band->do_intersect(piece)))
+				continue;
+			// an object that lies inside the arena is stored in this leaf only
+			if ((obj.get_x1() < arena.x1 || obj.get_y1() < arena.y1 || obj.get_x2() > arena.x2 || obj.get_y2() > arena.y2) &&
+				!visited.insert(objs[i].id).second)
+				continue;
+			if (!f(obj.v))
+				return false;
+		}
+	} else {
+		Node *node = (Node *)node_base;
+		for (int iquad = 0; iquad < NUM_QUADS; ++iquad) {
+			QuadRetriever qr(this, chunk, node->kid_ptr[iquad]);
+			if (!for_each_object(qr.chunk(), qr.quad(), rect, band, visited, f))
+				return false;
+		}
+	}
+	return true;
 }
 
 template <class T, class Size>
