@@ -205,7 +205,11 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
         if (identical(intervals_join, "none")) {
             intervals_join <- "id"
             drop_order_col <- TRUE
-        } else if (identical(intervals_join, "intervals") && is.data.frame(intervals)) {
+        } else if (identical(intervals_join, "intervals") && !is.null(intervals)) {
+            # (an intervals set name: the same error as without keep_order, which C++ raises)
+            if (!is.data.frame(intervals)) {
+                stop("intervals_join='intervals' requires intervals to be a data frame", call. = FALSE)
+            }
             order_col <- ".gextract_input_row"
             intervals[[order_col]] <- seq_len(nrow(intervals))
             drop_order_col <- TRUE
@@ -273,6 +277,9 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
 
     if (keep_order && is.data.frame(res)) {
         input_rows <- res[[order_col]]
+        if (is.null(input_rows)) {
+            stop(sprintf("gextract: the result has no column %s to order its rows by", order_col), call. = FALSE)
+        }
         if (drop_order_col) {
             res[[order_col]] <- NULL
         }

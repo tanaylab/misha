@@ -69,6 +69,27 @@ test_that("keep_order with intervals_join", {
     }
 })
 
+test_that("intervals_join = \"intervals\" refuses an intervals set name, with keep_order and without", {
+    local_keep_order_db()
+    gintervals.save("keep_order_set", messy_intervals()[, c("chrom", "start", "end")])
+    for (multitasking in c(TRUE, FALSE)) {
+        withr::local_options(gmultitasking = multitasking)
+        for (keep_order in c(TRUE, FALSE)) {
+            expect_error(
+                gextract("dense_track", "keep_order_set", iterator = 50, intervals_join = "intervals", keep_order = keep_order),
+                "requires intervals to be a data frame"
+            )
+        }
+        # the other joins take the name
+        default <- gextract("dense_track", "keep_order_set", iterator = 50)
+        kept <- gextract("dense_track", "keep_order_set", iterator = 50, keep_order = TRUE)
+        expect_identical(kept, by_input(default))
+        none <- gextract("dense_track", "keep_order_set", iterator = 50, intervals_join = "none", keep_order = TRUE)
+        expect_identical(none, kept[, setdiff(colnames(kept), "intervalID")])
+    }
+    expect_null(gextract("dense_track", NULL, iterator = 50, intervals_join = "intervals", keep_order = TRUE))
+})
+
 test_that("keep_order with 2D intervals, and with a sorted input", {
     local_keep_order_db()
     iv <- rbind(
