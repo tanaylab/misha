@@ -33,8 +33,10 @@
 * **Behavior fix:** `neighbor.count` virtual tracks count a source interval at distance exactly `params`, as `distance.edge` and `gintervals.neighbors()` report it.
 * A `.db.cache` lock left by a killed session is recognised as stale also when the file server's clock differs from the host's.
 * **Behavior fix:** `gintervals.annotate()` saves its result to `intervals.set.out` also when no neighbor is found.
+* **Behavior fix:** a quantile that falls on an infinite value is that infinity instead of `NaN` (`gquantiles()`, `gintervals.quantiles()`, `gbins.quantiles()` and `quantile` virtual tracks).
 * **Behavior fix:** the `utr5` and `utr3` sets of `gintervals.import_genes()` are the parts of the exons outside the coding region (they were 1 bp); sets created earlier need to be imported again.
 * `gtrack.array.extract(intervals.set.out = )` no longer fails on an empty result.
+* **Behavior fix:** `gsynth.sample()` draws the bases without a k-mer context (the first `k` of an interval, those after an N) from the model's base composition instead of uniformly.
 * **Behavior fix:** the default `gmax.processes`, and the processes and threads of a call, count the CPUs the R session may use (its affinity mask and cgroup limit) instead of all the CPUs of the node.
 * **Behavior fix:** in a session with a memory limit (a batch job, a container) the default `gmax.data.size` and `gmax.mem.usage` and the memory for the results of child processes follow the limit, not the RAM of the node.
 * **Behavior fix:** in such a session a call that needs more memory than the limit leaves fails with an error, or samples in `gquantiles()`, instead of the session being killed.
@@ -42,6 +44,7 @@
 * Scripts written for misha before 4.2.0 that pass `ALLGENOME`, `ALLGENOME[[1]]` or `ALLGENOME[[2]]` as the intervals of a function run again, with a deprecation warning; many functions failed with "object 'ALLGENOME' not found".
 * **Behavior fix:** `gwilcox()` returns chromosome coordinates also for a scope that does not start at 0, its intervals end within the scope, and those of different scope intervals are not merged.
 * `gwilcox(intervals.set.out = )` saves the intervals of all the scope intervals of a chromosome, not only of the last one.
+* **Behavior fix:** `gtrack.create_pwm_energy()` divides each PSSM row by its sum before it adds the prior, so its values are those of the `pwm` virtual track also for rows that do not sum to 1.
 * `gwilcox(intervals.set.out = )` saves a valid set when the last chromosome of the scope has no significant interval; such a set could not be loaded.
 * `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
 * `ggenome.implant()` and `ggenome.transplant()` refuse a `trackdb_path` that is the output directory or one above it; with `overwrite = TRUE` that directory was deleted.
@@ -49,11 +52,13 @@
 * A failed write of track or interval set attributes, a track variable, the read-only attributes, the column names of an array track or an updated interval set (`gintervals.update()`) leaves the old file as it was. It was lost or cut off.
 * `gtrack.attr.set()`, `gtrack.attr.import()`, `gintervals.attr.set()`, `gintervals.attr.import()` and updates of small sets by `gintervals.update()` from several processes at once are all kept; most were lost.
 * **Behavior fix:** `gtrack.attr.import()` checks the whole table first: one that changes a read-only attribute, or names a track that cannot be written, changes no track.
+* **Behavior fix:** `gtrack.import()` of a BED file no longer stops at a row with more columns than the ones before it, which left the rest of the file out of the track.
 
 ### Performance
 
 * Scattered intervals of dense tracks and of the sequence (`gextract()`, `gextract.windows()`, `gseq.extract()`, `gseq.onehot()`) read several times faster when their files are not in the page cache, as on a network file system.
 * A region of a 2D track is read without reading the rest of its chromosome pair, so extracting it takes less time and memory.
+* `gtrack.import()` reads, unzips and writes a file a block at a time: its memory no longer grows with the file, and compressed text is not unzipped to disk first.
 
 # misha 5.24.0
 

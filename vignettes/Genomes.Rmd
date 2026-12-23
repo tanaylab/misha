@@ -287,9 +287,8 @@ gtrack.import("mapab.umap_k50", "Umap multi-read mappability, k=50",
 )
 ```
 
-- The import took 5 minutes. It unzips the file to R's temporary directory, 10 GB
-  for this one: if `/tmp` is small, set the environment variable `TMPDIR` before
-  R starts.
+- The file has a line for every base, 10 GB unzipped. The import took a minute and a
+  few MB of memory: it reads the file as it unzips it, with no copy on disk.
 - `defval = 0` is needed: the files leave out the bases whose value is 0. Without
   it these bins are NaN, which an average skips, so a fragment that is half
   unmappable looks fully mappable.

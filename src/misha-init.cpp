@@ -94,7 +94,7 @@ extern "C" {
     extern SEXP gtrackdist_multitask(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrack_import_contacts(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrackimport_mappedseq(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
-    extern SEXP gtrackimportwig(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP gtrackimport(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gimport_check_chroms(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gintervals_import_bigwig(SEXP, SEXP, SEXP);
     extern SEXP gintervals_import_bigbed(SEXP, SEXP);
@@ -175,6 +175,7 @@ extern "C" {
     extern SEXP C_test_file_size_limit(SEXP);
     extern SEXP C_test_address_space_limit(SEXP);
     extern SEXP C_test_readahead_stats(SEXP, SEXP);
+    extern SEXP C_test_import_sort_records(SEXP);
     extern SEXP C_test_2d_whole_pair(SEXP);
     extern SEXP C_take_write_error(SEXP);
     extern SEXP C_gfile_ids(SEXP);
@@ -275,7 +276,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"gtrackdist_multitask", (DL_FUNC)&gtrackdist_multitask, 7},
     {"gtrack_import_contacts", (DL_FUNC)&gtrack_import_contacts, 7},
     {"gtrackimport_mappedseq", (DL_FUNC)&gtrackimport_mappedseq, 11},
-    {"gtrackimportwig", (DL_FUNC)&gtrackimportwig, 7},
+    {"gtrackimport", (DL_FUNC)&gtrackimport, 10},
     {"gimport_check_chroms", (DL_FUNC)&gimport_check_chroms, 4},
     {"gintervals_import_bigwig", (DL_FUNC)&gintervals_import_bigwig, 3},
     {"gintervals_import_bigbed", (DL_FUNC)&gintervals_import_bigbed, 2},
@@ -355,6 +356,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_test_file_size_limit", (DL_FUNC)&C_test_file_size_limit, 1},
     {"C_test_address_space_limit", (DL_FUNC)&C_test_address_space_limit, 1},
     {"C_test_readahead_stats", (DL_FUNC)&C_test_readahead_stats, 2},
+    {"C_test_import_sort_records", (DL_FUNC)&C_test_import_sort_records, 1},
     {"C_test_2d_whole_pair", (DL_FUNC)&C_test_2d_whole_pair, 1},
     {"C_take_write_error", (DL_FUNC)&C_take_write_error, 1},
     {"C_gfile_ids", (DL_FUNC)&C_gfile_ids, 1},
