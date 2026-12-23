@@ -1253,6 +1253,22 @@ string rdb::track2path(SEXP envir, const string &trackname)
 	return db_tracks_dir + "/" + path + TRACK_FILE_EXT;
 }
 
+string rdb::with_unlisted_hint(const string &msg, const vector<string> &exprs)
+{
+	SEXP rexprs = PROTECT(Rf_allocVector(STRSXP, exprs.size()));
+	for (size_t i = 0; i < exprs.size(); ++i)
+		SET_STRING_ELT(rexprs, i, Rf_mkChar(exprs[i].c_str()));
+	SEXP pkg = PROTECT(Rf_mkString("misha"));
+	SEXP ns = PROTECT(R_FindNamespace(pkg));
+	SEXP rmsg = PROTECT(Rf_mkString(msg.c_str()));
+	SEXP call = PROTECT(Rf_lang3(Rf_install(".with_unlisted_hint"), rmsg, rexprs));
+	int check_error = 0;
+	SEXP res = PROTECT(R_tryEvalSilent(call, ns, &check_error));
+	string answer(!check_error && Rf_isString(res) && Rf_length(res) == 1 ? CHAR(STRING_ELT(res, 0)) : msg.c_str());
+	UNPROTECT(6);
+	return answer;
+}
+
 string rdb::interv2path(SEXP envir, const string &intervname)
 {
 	string path(intervname);

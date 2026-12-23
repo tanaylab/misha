@@ -19,7 +19,7 @@ using namespace std;
 using namespace rdb;
 
 // Formats names as "a, b, c (and N more)". "N+" when the count itself was capped.
-static string format_chrom_names(const vector<string> &names, uint64_t total, bool truncated)
+string format_chrom_names(const vector<string> &names, uint64_t total, bool truncated)
 {
 	string res;
 
@@ -48,7 +48,7 @@ static string format_db_chroms(const GenomeChromKey &chromkey)
 	return format_chrom_names(names, chromkey.get_num_chroms(), false);
 }
 
-static string format_alias_hint(SEXP envir)
+string format_alias_hint(SEXP envir)
 {
 	string hint = "Chromosome aliases are resolved automatically (chr1 <-> 1, M <-> MT, plus ";
 

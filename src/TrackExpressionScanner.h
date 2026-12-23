@@ -174,6 +174,7 @@ private:
 
 	void convert_rtrack_exprs(SEXP rtrack_exprs, vector<string> &track_exprs);
 	void define_r_vars(unsigned eval_buf_limit);
+	SEXP eval_expr(unsigned iexpr);
 	static unsigned get_eval_buf_size();
 
 	bool next_batch();

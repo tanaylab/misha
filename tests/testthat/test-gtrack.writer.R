@@ -10,11 +10,11 @@ track_values <- function(track, chrom, binsize) {
 }
 
 # Hidden files and directories left in the tracks directory (staging, asides), apart from those being
-# removed in the background (.gdb.trash) and the publication lock file
+# removed in the background (.gdb.trash) and the lock files
 hidden_files <- function(db) {
     files <- list.files(file.path(db, "tracks"), all.files = TRUE, recursive = TRUE, include.dirs = TRUE, no.. = TRUE)
     files <- basename(files)
-    files[startsWith(files, ".") & !files %in% c(".attributes", ".pymisha-publish.lock") & !startsWith(files, ".trash.")]
+    files[startsWith(files, ".") & !files %in% c(".attributes", ".attributes.lock", ".pymisha-publish.lock") & !startsWith(files, ".trash.")]
 }
 
 # x rounded to 32-bit floats, as a track stores it
@@ -24,7 +24,7 @@ to_float <- function(x) {
 
 track_files <- function(track) {
     dir <- gtrack.path(track)
-    files <- sort(setdiff(list.files(dir, all.files = TRUE, no.. = TRUE), ".attributes"))
+    files <- sort(setdiff(list.files(dir, all.files = TRUE, no.. = TRUE), c(".attributes", ".attributes.lock")))
     stats::setNames(lapply(files, function(f) readBin(file.path(dir, f), "raw", file.size(file.path(dir, f)))), files)
 }
 

@@ -14,7 +14,7 @@
         readonly_attrs <- gdb.get_readonly_attrs()
     }
 
-    .gcall("gset_tracks_attrs", table, remove.others, readonly_attrs, .misha_env())
+    .gcall("gset_tracks_attrs", table, remove.others, readonly_attrs, .gdb.publish_wait, .misha_env())
 }
 
 
@@ -76,7 +76,7 @@ gtrack.attr.export <- function(tracks = NULL, attrs = NULL) {
     } else {
         idx <- match(FALSE, tracks %in% get("GTRACKS", envir = .misha))
         if (!is.na(idx)) {
-            stop(sprintf("Track %s does not exist", tracks[idx]), call. = FALSE)
+            stop(.with_unlisted_hint(sprintf("Track %s does not exist", tracks[idx]), tracks[idx]), call. = FALSE)
         }
     }
 
@@ -140,7 +140,7 @@ gtrack.attr.import <- function(table = NULL, remove.others = FALSE) {
 
     idx <- match(FALSE, tracks %in% get("GTRACKS", envir = .misha))
     if (!is.na(idx)) {
-        stop(sprintf("Track %s does not exist", tracks[idx]), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Track %s does not exist", tracks[idx]), tracks[idx]), call. = FALSE)
     }
 
     idx <- match(TRUE, duplicated(tracks))

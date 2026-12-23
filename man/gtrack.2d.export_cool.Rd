@@ -97,7 +97,8 @@ gtrack.rm("example_contacts", force = TRUE)
 
 }
 \seealso{
-\code{\link{gtrack.2d.import_contacts}}, \code{\link{gpileup}},
+\code{\link{gtrack.2d.import_cool}},
+  \code{\link{gtrack.2d.import_contacts}}, \code{\link{gpileup}},
   \code{\link{gtrack.export_bigwig}}
 }
 \keyword{~contacts}
