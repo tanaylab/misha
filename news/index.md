@@ -142,6 +142,11 @@
   intervals are not merged.
 - `gwilcox(intervals.set.out = )` saves the intervals of all the scope
   intervals of a chromosome, not only of the last one.
+- **Behavior fix:**
+  [`gtrack.create_pwm_energy()`](https://tanaylab.github.io/misha/reference/gtrack.create_pwm_energy.md)
+  divides each PSSM row by its sum before it adds the prior, so its
+  values are those of the `pwm` virtual track also for rows that do not
+  sum to 1.
 - `gwilcox(intervals.set.out = )` saves a valid set when the last
   chromosome of the scope has no significant interval; such a set could
   not be loaded.

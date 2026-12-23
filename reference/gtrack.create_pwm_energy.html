@@ -78,7 +78,8 @@ presented in 'GROOT/pssms' directory</p></dd>
 
 
 <dt id="arg-prior">prior<a class="anchor" aria-label="anchor" href="#arg-prior"></a></dt>
-<dd><p>prior</p></dd>
+<dd><p>prior added to the probabilities of each position. The rows of
+the PSSM are first divided by their sums, as in the <code>pwm</code> virtual track</p></dd>
 
 
 <dt id="arg-iterator">iterator<a class="anchor" aria-label="anchor" href="#arg-iterator"></a></dt>
@@ -122,16 +123,16 @@ infinite value as <code>NaN</code>.</p>
 <span class="r-in"><span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="gextract.html">gextract</a></span><span class="op">(</span><span class="st">"pwm_energy_track"</span>, <span class="fu"><a href="gintervals.html">gintervals</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">0</span>, <span class="fl">1000</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    chrom start  end pwm_energy_track intervalID</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1   chr1     0  100        -53.42797          1</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 2   chr1   100  200        -52.64314          1</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 3   chr1   200  300        -52.11054          1</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 4   chr1   300  400        -51.71944          1</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 5   chr1   400  500        -49.75200          1</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 6   chr1   500  600        -44.75133          1</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 7   chr1   600  700        -49.12024          1</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 8   chr1   700  800        -48.81432          1</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 9   chr1   800  900        -48.37580          1</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 10  chr1   900 1000        -49.70645          1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1   chr1     0  100        -53.43401          1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 2   chr1   100  200        -52.64865          1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 3   chr1   200  300        -52.11575          1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 4   chr1   300  400        -51.72483          1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 5   chr1   400  500        -49.75666          1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 6   chr1   500  600        -44.75410          1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 7   chr1   600  700        -49.12539          1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 8   chr1   700  800        -48.81885          1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 9   chr1   800  900        -48.38062          1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 10  chr1   900 1000        -49.71156          1</span>
 <span class="r-in"><span><span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 </code></pre></div>

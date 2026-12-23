@@ -36,7 +36,8 @@ gtrack.create_pwm_energy(
 
 - prior:
 
-  prior
+  prior added to the probabilities of each position. The rows of the
+  PSSM are first divided by their sums, as in the `pwm` virtual track
 
 - iterator:
 
@@ -84,15 +85,15 @@ gtrack.create_pwm_energy("pwm_energy_track", "Test track", "pssm",
 )
 gextract("pwm_energy_track", gintervals(1, 0, 1000))
 #>    chrom start  end pwm_energy_track intervalID
-#> 1   chr1     0  100        -53.42797          1
-#> 2   chr1   100  200        -52.64314          1
-#> 3   chr1   200  300        -52.11054          1
-#> 4   chr1   300  400        -51.71944          1
-#> 5   chr1   400  500        -49.75200          1
-#> 6   chr1   500  600        -44.75133          1
-#> 7   chr1   600  700        -49.12024          1
-#> 8   chr1   700  800        -48.81432          1
-#> 9   chr1   800  900        -48.37580          1
-#> 10  chr1   900 1000        -49.70645          1
+#> 1   chr1     0  100        -53.43401          1
+#> 2   chr1   100  200        -52.64865          1
+#> 3   chr1   200  300        -52.11575          1
+#> 4   chr1   300  400        -51.72483          1
+#> 5   chr1   400  500        -49.75666          1
+#> 6   chr1   500  600        -44.75410          1
+#> 7   chr1   600  700        -49.12539          1
+#> 8   chr1   700  800        -48.81885          1
+#> 9   chr1   800  900        -48.38062          1
+#> 10  chr1   900 1000        -49.71156          1
 # }
 ```
