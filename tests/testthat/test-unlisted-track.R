@@ -128,3 +128,11 @@ test_that("a track of a dataset, and names under gdir.cd()", {
     dir <- copy_in(db, "subdir.copied2")
     expect_ends_with(error_message(gtrack.var.ls("copied2")), paste(dir, HINT))
 })
+
+test_that("the reload advice survives a long message", {
+    local_mocked_bindings(.gdb.unlisted_track_dirs = function(x) file.path(strrep("d", 100), paste0("t", 1:6, ".track")))
+    msg <- .with_unlisted_hint(strrep("x", 2000), "t1")
+    expect_lte(nchar(msg), 1000)
+    expect_match(msg, "call gdb.reload() to list them.", fixed = TRUE)
+    expect_match(msg, "and 3 more are on disk", fixed = TRUE)
+})

@@ -245,12 +245,20 @@
     }
     msg <- sub("\\s+$", "", msg)
     one <- length(dirs) == 1
-    paste0(
-        msg, if (endsWith(msg, ".")) " " else ". ",
+    # error messages are cut at 1000 characters: the hint stays whole, and the message before it is shortened
+    if (length(dirs) > 3) {
+        dirs <- c(dirs[1:3], sprintf("%d more", length(dirs) - 3))
+    }
+    hint <- paste0(
         if (one) dirs else paste(paste(head(dirs, -1), collapse = ", "), "and", tail(dirs, 1)),
         if (one) " is" else " are", " on disk but not in the track list this session read: call gdb.reload() to list ",
         if (one) "it." else "them."
     )
+    room <- 950 - nchar(hint)
+    if (room >= 20 && nchar(msg) > room) {
+        msg <- paste0(substr(msg, 1, room - 3), "...")
+    }
+    paste0(msg, if (endsWith(msg, ".")) " " else ". ", hint)
 }
 
 # The directories of the tracks named in x (names or track expressions) that gdb.reload() would list and
