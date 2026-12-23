@@ -72,6 +72,15 @@ test_that("imports take the chrom_aliases.tsv aliases, as their error message sa
     writeLines(c("track type=bedGraph", "NC_000001.11\t0\t100\t5"), bg)
     suppressMessages(gtrack.import("imp_bg", "", bg, binsize = 10))
     expect_equal(gextract("imp_bg", gintervals("chr1", 0, 30))$imp_bg, c(5, 5, 5))
+
+    # in the .pairs file and in the fragment ends file
+    fends <- file.path(dir, "a.fends")
+    writeLines(c("fend\tchr\tcoord", "0\tNC_000001.11\t100", "1\tNC_000001.11\t299", "2\tchr2\t100", "3\tchr2\t299"), fends)
+    pairs <- file.path(dir, "a.pairs")
+    writeLines(c("## pairs format v1.0", "r1\tchr1\t150\tCM000002.2\t250\t+\t-"), pairs)
+    suppressMessages(gtrack.2d.import_contacts("imp_fends", "", pairs, fends = fends))
+    res <- gextract("imp_fends", gintervals.2d("chr1", 0, -1, "chr2", 0, -1))
+    expect_equal(c(res$start1, res$start2, res$imp_fends), c(299, 100, 1))
 })
 
 test_that("the wide chrom_aliases.tsv of older NCBI builds is read in C++ as on the R side", {
