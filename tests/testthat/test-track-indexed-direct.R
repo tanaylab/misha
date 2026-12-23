@@ -107,7 +107,7 @@ test_that("indexed-direct: no per-chrom files left over", {
 
     dir_contents <- list.files(.track_dir("idx_clean"), all.files = TRUE, no.. = TRUE)
     # Only track.dat + track.idx + .attributes should remain.
-    expect_setequal(dir_contents, c("track.dat", "track.idx", ".attributes"))
+    expect_setequal(dir_contents, c("track.dat", "track.idx", ".attributes", ".attributes.lock"))
 })
 
 test_that("indexed-direct produces a working track (basic functional checks)", {
@@ -276,7 +276,7 @@ test_that("indexed-direct sparse: no per-chrom files left over", {
     dir_contents <- list.files(.track_dir("idx_sparse_clean"),
         all.files = TRUE, no.. = TRUE
     )
-    expect_setequal(dir_contents, c("track.dat", "track.idx", ".attributes"))
+    expect_setequal(dir_contents, c("track.dat", "track.idx", ".attributes", ".attributes.lock"))
 })
 
 test_that("indexed-direct sparse produces a working track", {
@@ -461,7 +461,7 @@ test_that("indexed-direct liftover: no per-chrom files left over", {
     dir_contents <- list.files(.track_dir("lifted_clean"),
         all.files = TRUE, no.. = TRUE
     )
-    expect_setequal(dir_contents, c("track.dat", "track.idx", ".attributes"))
+    expect_setequal(dir_contents, c("track.dat", "track.idx", ".attributes", ".attributes.lock"))
 })
 
 test_that("indexed-direct liftover: gextract returns identical values both ways", {

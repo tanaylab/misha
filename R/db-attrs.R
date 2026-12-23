@@ -34,7 +34,7 @@ gdb.set_readonly_attrs <- function(attrs) {
             stop("Attribute name cannot be an empty string", call. = FALSE)
         }
 
-        .gwith_umask(.gserialize_file(attrs, filename))
+        .greplace_file(filename, serialize(attrs, NULL))
     }
     retv <- 0 # suppress return value
 }
@@ -55,7 +55,8 @@ gdb.set_readonly_attrs <- function(attrs) {
 #' }
 #'
 #' If 'genes.file' is not 'NULL' four sets of intervals are created in the
-#' database: \code{tss}, \code{exons}, \code{utr3} and \code{utr5}. See
+#' database: \code{tss}, \code{exons}, \code{utr3} and \code{utr5}. A set
+#' without intervals is not created. See
 #' \link{gintervals.import_genes} for more details about importing genes
 #' intervals.
 #'

@@ -333,7 +333,7 @@
     .gcheckroot()
 
     if (is.character(intervals.set) && length(intervals.set) == 1 && is.na(match(intervals.set, get("GINTERVS", envir = .misha))) && is.na(match(intervals.set, get("GTRACKS", envir = .misha)))) {
-        stop(sprintf("Intervals set %s does not exist", intervals.set), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Intervals set %s does not exist", intervals.set), intervals.set), call. = FALSE)
     }
 
     .gintervals.load(intervals.set, chrom, chrom1, chrom2, progress)
@@ -666,7 +666,8 @@
     intervs
 }
 
-.gintervals.save_file <- function(filename, intervs) {
+# replace: the file is that of a set in the database, which a failed write leaves as it was
+.gintervals.save_file <- function(filename, intervs, replace = FALSE) {
     intervs <- .gintervals.normalize_for_save(intervs)
     if (nrow(intervs)) {
         if (.gintervals.is1d(intervs)) {
@@ -680,8 +681,12 @@
         }
     }
 
-    # a failed write must not leave a truncated set to be found on the next scan
-    .gwith_umask(.gserialize_file(intervs, filename))
+    if (replace) {
+        .greplace_file(filename, serialize(intervs, NULL))
+    } else {
+        # a failed write must not leave a truncated set to be found on the next scan
+        .gwith_umask(.gserialize_file(intervs, filename))
+    }
     nrow(intervs)
 }
 

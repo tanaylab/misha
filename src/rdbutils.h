@@ -224,6 +224,10 @@ inline bool is_R_var_char(char c) { return isalnum(c) || c == '_' || c == '.'; }
 // accepts track name, returns the path
 string track2path(SEXP envir, const string &trackname);
 
+// Ends an error message that names tracks (exprs: their names, or track expressions) with the advice to call
+// gdb.reload() if some of them are on disk but not listed by the session (.with_unlisted_hint in R)
+string with_unlisted_hint(const string &msg, const vector<string> &exprs);
+
 // accepts track name, returns the path
 string track2attrs_path(SEXP envir, const string &trackname);
 

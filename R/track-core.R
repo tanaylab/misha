@@ -23,7 +23,7 @@
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
 
     if (is.na(match(trackstr, get("GTRACKS", envir = .misha)))) {
-        stop(sprintf("Track %s does not exist", trackstr), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
 
     quantile.edge.data.size <- .ggetOption("gquantile.edge.data.size", 100000)
