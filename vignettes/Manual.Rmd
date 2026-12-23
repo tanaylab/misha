@@ -1044,4 +1044,4 @@ On the first host nearly all of the time was the forks: 22-25 s of runs of 24-27
 
 ### Other Considerations
 
-In multitasking mode the return value of `gquantiles` may vary depending on the number of CPU cores. For more details please refer the documentation of this function.
+`gquantiles` of more than `gmax.data.size` values is computed from a random sample, which in multitasking mode depends on the number of CPU cores. Up to that many values it is exact. For more details please refer the documentation of this function.

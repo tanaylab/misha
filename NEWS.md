@@ -53,6 +53,7 @@
 * **Behavior fix:** `gtrack.2d.import_contacts()` skips the lines of a `.pairs` file that are marked as duplicates (`pair_type` DD) and reports their number.
 * A failed write of track or interval set attributes, a track variable, the read-only attributes, the column names of an array track or an updated interval set (`gintervals.update()`) leaves the old file as it was. It was lost or cut off.
 * `gtrack.attr.set()`, `gtrack.attr.import()`, `gintervals.attr.set()`, `gintervals.attr.import()` and updates of small sets by `gintervals.update()` from several processes at once are all kept; most were lost.
+* Multitasked `gquantiles()` and `gintervals.quantiles()` are exact up to `gmax.data.size` values, as in one process; they sampled as soon as one process had more than its share.
 * **Behavior fix:** `gtrack.attr.import()` checks the whole table first: one that changes a read-only attribute, or names a track that cannot be written, changes no track.
 * **Behavior fix:** `gtrack.import()` of a BED file no longer stops at a row with more columns than the ones before it, which left the rest of the file out of the track.
 

@@ -717,16 +717,23 @@ gextract.matrix <- function(..., intervals = NULL, iterator = 1, colnames = NULL
 #' Values are kept with float precision (about 7 significant digits), so the
 #' quantiles of values with more significant digits are rounded.
 #'
-#' If data size exceeds the limit (see: 'getOption(gmax.data.size)'), the data
-#' is randomly sampled to fit the limit. A warning message is generated. Call
-#' \code{set.seed()} before this function to make the sample reproducible.
+#' The quantiles are exact while the values that are not NaN number at most
+#' 'getOption("gmax.data.size")', with multitasking or without. Beyond that they
+#' are computed from a random sample of that many values, except a quantile that
+#' falls among the 'getOption("gquantile.edge.data.size")' lowest or highest
+#' values, which is exact. A warning is generated when a quantile is
+#' approximate. Call \code{set.seed()} before this function to make the sample
+#' reproducible.
 #'
-#' Note: this function is capable to run in multitasking mode. Sampling may
-#' vary according to the extent of multitasking. Since multitasking depends on
-#' the number of available CPU cores, running the function on two different
-#' machines might give different results. Please switch off multitasking if you
-#' want to achieve identical results on any machine. For more information
-#' regarding multitasking please refer "User Manual".
+#' With multitasking each process holds up to 'gmax.data.size' values. Where the
+#' scope may have more values than fit in half the RAM (at most
+#' 'gmax.mem.usage'), a process holds at most its share of that, or of
+#' 'gmax.data.size' if that is more, and samples beyond it. Under a memory limit
+#' of the session (a batch job, a container) the values are held in what
+#' 'gmax.mem.usage' leaves, in one process where they fit in one only, and
+#' sampled beyond it, also below 'gmax.data.size'. An approximate
+#' quantile depends on the number of processes, and so on the number of CPU
+#' cores: switch off multitasking for identical results on any machine.
 #'
 #' @param expr track expression
 #' @param percentiles an array of percentiles of quantiles in [0, 1] range
