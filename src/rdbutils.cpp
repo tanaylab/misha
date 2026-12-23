@@ -36,6 +36,7 @@
 #include "rdbinterval.h"
 #include "rdbutils.h"
 #include "BufferedFile.h"
+#include "GenomeTrack2D.h"
 #include "ReadAhead.h"
 #include "System.h"
 #include "Thread.h"
@@ -1731,6 +1732,13 @@ SEXP C_test_address_space_limit(SEXP _limit)
 		s_capped = false;
 	}
 	return Rf_ScalarLogical(capped);
+}
+
+// Test support: TRUE makes the iterators of a 2D track read all the objects of each chromosome pair, FALSE (the
+// default) only those around the scope. Returns the previous setting. Forked processes inherit it.
+SEXP C_test_2d_whole_pair(SEXP _whole_pair)
+{
+	return Rf_ScalarLogical(GenomeTrack2D::set_whole_pair(Rf_asLogical(_whole_pair) == TRUE));
 }
 
 // Test support: c(calls, bytes), the WILLNEED calls the scans of this process made and the bytes they

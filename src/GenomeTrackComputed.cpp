@@ -46,14 +46,14 @@ void GenomeTrackComputed::read_interval(const Rectangle &interval, const Diagona
 }
 
 
-bool GenomeTrackComputed::begin_interval()
+bool GenomeTrackComputed::begin_interval(const Rectangle *box)
 {
 	load();
 	m_interval.chromid1() = m_chromid1;
 	m_interval.chromid2() = m_chromid2;
 	delete m_iqtree;
 	m_iqtree = new ComputedQuadTreeCached::Iterator(&m_qtree);
-	bool retv = m_iqtree->begin();
+	bool retv = box ? begin_box(m_qtree, *m_iqtree, *box) : m_iqtree->begin();
 	if (retv) {
         Rectangle &r = **m_iqtree;
         m_interval.start1() = r.x1;
