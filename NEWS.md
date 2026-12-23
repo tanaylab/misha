@@ -51,11 +51,13 @@
 * A failed write of track or interval set attributes, a track variable, the read-only attributes, the column names of an array track or an updated interval set (`gintervals.update()`) leaves the old file as it was. It was lost or cut off.
 * `gtrack.attr.set()`, `gtrack.attr.import()`, `gintervals.attr.set()`, `gintervals.attr.import()` and updates of small sets by `gintervals.update()` from several processes at once are all kept; most were lost.
 * **Behavior fix:** `gtrack.attr.import()` checks the whole table first: one that changes a read-only attribute, or names a track that cannot be written, changes no track.
+* **Behavior fix:** `gtrack.import()` of a BED file no longer stops at a row with more columns than the ones before it, which left the rest of the file out of the track.
 
 ### Performance
 
 * Scattered intervals of dense tracks and of the sequence (`gextract()`, `gextract.windows()`, `gseq.extract()`, `gseq.onehot()`) read several times faster when their files are not in the page cache, as on a network file system.
 * A region of a 2D track is read without reading the rest of its chromosome pair, so extracting it takes less time and memory.
+* `gtrack.import()` reads, unzips and writes a file a block at a time: its memory no longer grows with the file, and compressed text is not unzipped to disk first.
 
 # misha 5.24.0
 

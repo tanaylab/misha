@@ -5,64 +5,24 @@
     grepl("\\.bed(\\.(gz|zip))?$", path, ignore.case = TRUE, perl = TRUE)
 }
 
-.gtrack_read_bed <- function(file) {
-    bed <- .gread_bed_table(file)
-
-    chrom <- as.character(bed[[1]])
-    start <- suppressWarnings(as.numeric(bed[[2]]))
-    end <- suppressWarnings(as.numeric(bed[[3]]))
-
-    if (any(is.na(start)) || any(is.na(end))) {
-        stop(sprintf("Non-numeric coordinates detected in BED file %s", file), call. = FALSE)
-    }
-
-    values <- rep(1, nrow(bed))
-    if (ncol(bed) >= 5) {
-        score <- suppressWarnings(as.numeric(bed[[5]]))
-        if (!all(is.na(score))) {
-            values <- ifelse(is.na(score), 1, score)
-        }
-    }
-
-    intervals_df <- data.frame(
-        chrom = chrom,
-        start = start,
-        end = end,
-        stringsAsFactors = FALSE
-    )
-
-    list(intervals = intervals_df, values = values)
+# The first 4 bytes of the output of a shell command
+.gcommand_head <- function(command) {
+    con <- pipe(paste(command, "2>/dev/null"), "rb")
+    on.exit(suppressWarnings(close(con)))
+    readBin(con, "raw", 4)
 }
 
-# BED files from other tools often have records that run past the end of the chromosome, or that are empty.
-# Clips the first to the chromosome end and drops records left empty (zero length, or starting at or past the
-# end), which the track creators would reject, and sets $warning to a message giving the counts, if any. Fails
-# when no record is left. The chromosomes of bed must exist in the database.
-.gtrack_bed_fit_chroms <- function(bed, file) {
-    allgenome <- get("ALLGENOME", envir = .misha)[[1]]
-    iv <- bed$intervals
-    sizes <- allgenome$end[match(as.character(.gchroms(iv$chrom)), as.character(allgenome$chrom))]
-    # an inverted record (start > end) is left for the creator to reject
-    past <- iv$end > sizes & iv$start <= iv$end
-    end <- ifelse(past, sizes, iv$end)
-    empty <- iv$end == iv$start | (past & end <= iv$start)
-    num_clipped <- sum(past & !empty)
-    if (length(empty) && all(empty)) {
-        stop(sprintf(
-            "BED file %s: all of its %d record(s) are empty (zero length, or starting at or past the end of their chromosome): nothing to import",
-            file, length(empty)
-        ), call. = FALSE)
+# Whether the content of a compressed file, whose name without the suffix is name and which command unzips, has
+# to be on disk to be imported: a bigWig or a Parquet file, which are not read from start to end, or a BED file
+# that is itself gzipped
+.gimport_needs_unzipped_file <- function(name, command, is_bed) {
+    if (!is_bed && grepl("\\.(bw|bigwig)$", name, ignore.case = TRUE)) {
+        return(TRUE)
     }
-    if (num_clipped || any(empty)) {
-        iv$end <- end
-        bed$intervals <- iv[!empty, , drop = FALSE]
-        bed$values <- bed$values[!empty]
-        bed$warning <- sprintf(
-            "BED file %s: %d record(s) running past the end of their chromosome were clipped to it, and %d empty record(s) (zero length, or starting at or past the chromosome end) were dropped",
-            file, num_clipped, sum(empty)
-        )
-    }
-    bed
+    magic <- .gcommand_head(command)
+    bigwig <- as.raw(c(0x26, 0xfc, 0x8f, 0x88))
+    identical(magic, charToRaw("PAR1")) ||
+        (if (is_bed) identical(magic[1:2], as.raw(c(0x1f, 0x8b))) else identical(magic, bigwig) || identical(magic, rev(bigwig)))
 }
 
 .gtrack_set_created_attrs <- function(trackstr, description, created_by, attrs) {
@@ -130,6 +90,18 @@
 #' Otherwise the 'Dense' format is chosen with a bin size equal to 'binsize'.
 #' The values that were not defined in input file file are substituted by
 #' 'defval' value.
+#'
+#' The file is read, unzipped and written to the track a block at a time, so the
+#' memory does not grow with the file: about 10 MB for WIG and BedGraph, the
+#' index of the file for BigWig, and up to 100 MB for BED and tab-delimited
+#' files, whose records may come in any order. No copy of the file is made on
+#' disk, with two exceptions, which are written to R's temporary directory
+#' (\code{\link[base]{tempdir}}) and removed when the import ends: a compressed
+#' BigWig or Parquet file is unzipped there, and the records of a BED or
+#' tab-delimited file of more than 2 million (2^21) records are sorted there,
+#' which takes 32 bytes per record. (The records of a larger BED file are sorted
+#' in memory, at up to 100 bytes per record, when it gives the same interval
+#' several scores whose sum depends on their order.)
 #'
 #' 'description' is added as a track attribute.
 #'
@@ -228,38 +200,39 @@ gtrack.import <- function(track = NULL, description = NULL, file = NULL, binsize
 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
     .gconfirmtrackcreate(trackstr)
-    retv <- 0
 
     tmp.dirname <- ""
     file.original <- file
-    bed_parsed <- NULL
-    used_bed <- FALSE
+    unzip <- NULL
 
-    # File-preparation phase: unzip. tmp.dirname must
+    # File-preparation phase: unzip a file that cannot be unzipped as it is read. tmp.dirname must
     # be cleaned regardless of whether track create succeeds.
     tryCatch(
         {
             report.progress <- FALSE
-            is_bed_input <- .gtrack_is_bed_path(file)
+            is_bed <- .gtrack_is_bed_path(file)
 
-            if (length(grep("^.+\\.gz$", file, perl = TRUE)) || length(grep("^.+\\.zip$", file, perl = TRUE))) {
-                message("Unzipping...\n")
+            if (grepl("^.+\\.(gz|zip)$", file, perl = TRUE)) {
                 report.progress <- TRUE
-                tmp.dirname <- tempfile()
-                if (!.gwith_umask(dir.create(tmp.dirname, recursive = TRUE, mode = "0777"))) {
-                    stop(sprintf("Failed to create a directory %s", tmp.dirname), call. = FALSE)
+                unzip <- sprintf("gunzip -q -c %s", shQuote(file))
+                name <- basename(gsub("\\.(gz|zip)$", "", file, perl = TRUE))
+                # a file of size 0 may be a named pipe, which can be read only once
+                if (!isTRUE(file.size(file) > 0) || .gimport_needs_unzipped_file(name, unzip, is_bed)) {
+                    message("Unzipping...\n")
+                    tmp.dirname <- tempfile()
+                    if (!.gwith_umask(dir.create(tmp.dirname, recursive = TRUE, mode = "0777"))) {
+                        stop(sprintf("Failed to create a directory %s", tmp.dirname), call. = FALSE)
+                    }
+                    file <- file.path(tmp.dirname, name)
+                    if (system(sprintf("%s > %s", unzip, shQuote(file)), intern = FALSE) != 0) {
+                        stop(sprintf("Failed to unzip file %s", file.original), call. = FALSE)
+                    }
+                    unzip <- NULL
                 }
-
-                file.unzipped <- paste(tmp.dirname, "/", basename(gsub("\\.(gz|zip)$", "", file, perl = TRUE)), sep = "")
-                retv <- system(sprintf("gunzip -q -c %s > %s", shQuote(file), shQuote(file.unzipped)), intern = FALSE)
-                if (retv != 0) {
-                    stop(sprintf("Failed to unzip file %s", file), call. = FALSE)
-                }
-                file <- file.unzipped
             }
 
             pq_columns <- NULL
-            if (file.exists(file) && identical(readBin(file, "raw", 4), charToRaw("PAR1"))) {
+            if (is.null(unzip) && file.exists(file) && identical(readBin(file, "raw", 4), charToRaw("PAR1"))) {
                 if (is.null(binsize) || is.na(binsize) || binsize == 0) {
                     stop("Parquet import creates dense tracks; binsize must be > 0", call. = FALSE)
                 }
@@ -275,24 +248,13 @@ gtrack.import <- function(track = NULL, description = NULL, file = NULL, binsize
                     ), call. = FALSE)
                 }
                 pq_metadata <- .gcall("parquet_field_metadata", file, file.original, pq_columns, .misha_env())
-            } else if (is_bed_input || length(grep("^.+\\.bed$", file, perl = TRUE))) {
+            } else if (is_bed) {
                 message("Importing BED file...\n")
-                report.progress <- TRUE
-                bed_parsed <- .gtrack_read_bed(file)
-                used_bed <- TRUE
-                # the creators accept only chromosomes of the database: drop the others here, and report
-                # them once the track is created, as the other formats do
-                bed_chroms <- unique(bed_parsed$intervals$chrom)
-                bed_known <- .gcall("gimport_check_chroms", bed_chroms, file.original, FALSE, .misha_env())
-                if (!all(bed_known)) {
-                    keep <- bed_parsed$intervals$chrom %in% bed_chroms[bed_known]
-                    bed_parsed$intervals <- bed_parsed$intervals[keep, , drop = FALSE]
-                    bed_parsed$values <- bed_parsed$values[keep]
+                # a BED file without a bin size makes a sparse track
+                if (is.null(binsize) || is.na(binsize) || binsize <= 0) {
+                    binsize <- 0
                 }
-                bed_parsed <- .gtrack_bed_fit_chroms(bed_parsed, file.original)
-            }
-
-            if (!used_bed && report.progress) {
+            } else if (report.progress) {
                 message("Converting to track...\n")
             }
 
@@ -304,27 +266,14 @@ gtrack.import <- function(track = NULL, description = NULL, file = NULL, binsize
                         stop(sprintf("Failed to create a directory %s", pq_stage), call. = FALSE)
                     }
                     .gcall("gtrackimportparquet", pq_stage, file, file.original, pq_columns, binsize, defval, .misha_env())
-                } else if (used_bed) {
-                    if (!is.null(binsize) && !is.na(binsize) && binsize > 0) {
-                        intervalData <- data.frame(
-                            chrom = bed_parsed$intervals$chrom,
-                            start = bed_parsed$intervals$start,
-                            end = bed_parsed$intervals$end,
-                            value = as.numeric(bed_parsed$values)
-                        )
-                        .gcall("gtrack_create_dense", trackstr, intervalData, binsize, defval, func_canonical, .misha_env())
-                    } else {
-                        .gcall("gtrack_create_sparse", trackstr, bed_parsed$intervals, bed_parsed$values, .misha_env())
-                    }
-                    .gcall("gimport_check_chroms", bed_chroms, file.original, TRUE, .misha_env())
-                    if (!is.null(bed_parsed$warning)) {
-                        warning(bed_parsed$warning, call. = FALSE)
-                    }
                 } else {
-                    # file may be a temporary unzipped copy that is
-                    # deleted before this call returns; file.original is what the user
-                    # asked for, and is what C++ names in its diagnostics.
-                    .gcall("gtrackimportwig", trackstr, file, file.original, binsize, defval, func_canonical, .misha_env())
+                    # The file is read and written a block at a time. file may be a temporary unzipped copy that
+                    # is deleted before this call returns; file.original is what the user asked for, and is what
+                    # C++ names in its diagnostics.
+                    .gcall(
+                        "gtrackimport", trackstr, path.expand(file), unzip, file.original, is_bed, binsize, defval,
+                        func_canonical, tempdir(), .misha_env()
+                    )
                 }
             })
 
@@ -333,14 +282,9 @@ gtrack.import <- function(track = NULL, description = NULL, file = NULL, binsize
             tryCatch(
                 {
                     .gdb.add_track(trackstr)
-                    if (used_bed) {
-                        bed_binsize <- if (!is.null(binsize) && !is.na(binsize) && binsize > 0) binsize else 0
-                        .gtrack_set_created_attrs(trackstr, description, sprintf("gtrack.import(%s, description, \"%s\", %d, %g, attrs%s)", trackstr, file.original, bed_binsize, defval, func_suffix), attrs)
-                    } else {
-                        .gtrack_set_created_attrs(trackstr, description, sprintf("gtrack.import(%s, description, \"%s\", %d, %g, attrs%s)", trackstr, file.original, binsize, defval, func_suffix), attrs)
-                        if (!is.null(pq_columns)) {
-                            .gtrack_restore_parquet_attrs(trackstr, pq_metadata[[pq_columns]], description, names(attrs))
-                        }
+                    .gtrack_set_created_attrs(trackstr, description, sprintf("gtrack.import(%s, description, \"%s\", %d, %g, attrs%s)", trackstr, file.original, binsize, defval, func_suffix), attrs)
+                    if (!is.null(pq_columns)) {
+                        .gtrack_restore_parquet_attrs(trackstr, pq_metadata[[pq_columns]], description, names(attrs))
                     }
 
                     # If database is indexed, automatically convert the track to indexed format
