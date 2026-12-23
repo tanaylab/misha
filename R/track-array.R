@@ -140,9 +140,7 @@
 
     trackdir <- .track_dir(trackstr)
     filename <- paste(trackdir, ".colnames", sep = "/")
-    .gwith_umask({
-        .gserialize_file(colnames, filename)
-    })
+    .greplace_file(filename, serialize(colnames, NULL))
 }
 
 

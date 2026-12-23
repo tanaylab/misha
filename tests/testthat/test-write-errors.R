@@ -137,13 +137,13 @@ test_that("a failed write fails gtrack.array.import and leaves no track", {
     })
 })
 
-test_that("a failed gintervals.update drops the set it could not write", {
+test_that("a failed gintervals.update leaves the set as it was", {
     local_db_state()
     withr::with_tempdir({
         setup_write_db(c(chr1 = 1000, chr2 = 1000))
         gintervals.save("sm", gintervals(c("chr1", "chr2"), 0, 10))
-        expect_error(with_file_size_limit(500, gintervals.update("sm", gintervals("chr1", 0:299, 1:300), chrom = "chr1")), "Failed to write")
-        expect_false(gintervals.exists("sm"))
+        expect_error(with_file_size_limit(500, gintervals.update("sm", gintervals("chr1", 0:299, 1:300), chrom = "chr1")), "Failed to write .*/sm.interv: ")
+        expect_equal(gintervals.load("sm"), gintervals(c("chr1", "chr2"), 0, 10))
     })
 })
 
@@ -156,6 +156,9 @@ test_that("a track variable that fails to write midway is not left behind", {
         expect_error(with_file_size_limit(1000, gtrack.var.set("t", "v", runif(2000))), "Failed to write .*/vars/v: ")
         expect_false("v" %in% gtrack.var.ls("t"))
         gtrack.var.set("t", "v", 1:3)
+        expect_equal(gtrack.var.get("t", "v"), 1:3)
+        # and one that was there is kept
+        expect_error(with_file_size_limit(1000, gtrack.var.set("t", "v", runif(2000))), "Failed to write .*/vars/v: ")
         expect_equal(gtrack.var.get("t", "v"), 1:3)
     })
 })

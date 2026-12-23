@@ -133,6 +133,17 @@
     .gclose_written(f, path)
 }
 
+# Replaces the file at `path`, or creates it, with one that holds the raw vector `data`
+# (replace_file() in src/ReplaceFile.cpp): a write that fails raises an error naming the file and
+# leaves the old one as it was.
+.greplace_file <- function(path, data) {
+    why <- .gwith_umask(.Call("C_greplace_file", path, data, PACKAGE = "misha"))
+    if (!is.null(why)) {
+        stop(sprintf("Failed to write %s: %s", path, why), call. = FALSE)
+    }
+    invisible()
+}
+
 # Removes the diagnostics queued by the C++ layer, if any, and returns them: a list of
 # c(severity, text) character pairs, oldest first.
 .gtake_pending_diagnostics <- function() {
