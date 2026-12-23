@@ -29,6 +29,7 @@
 * `gwilcox(intervals.set.out = )` saves a valid set when the last chromosome of the scope has no significant interval; such a set could not be loaded.
 * `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
 * `ggenome.implant()` and `ggenome.transplant()` refuse a `trackdb_path` that is the output directory or one above it; with `overwrite = TRUE` that directory was deleted.
+* A failed write of track or interval set attributes, a track variable, the read-only attributes, the column names of an array track or an updated interval set (`gintervals.update()`) leaves the old file as it was. It was lost or cut off.
 
 ### Performance
 
