@@ -83,19 +83,20 @@
 #'
 #' @export gtrack.2d.create
 gtrack.2d.create <- function(track = NULL, description = NULL, intervals = NULL, values = NULL) {
-    if (is.null(substitute(track)) || is.null(description) || is.null(intervals) || is.null(values)) {
-        stop("Usage: gtrack.2d.create(track, description, intervals, values)", call. = FALSE)
-    }
-    .gcheckroot()
-
     # Capture the deparsed argument expressions for `created.by` BEFORE reassigning
     # `intervals` below - otherwise substitute(intervals) deparses the data frame value.
     # nlines = 1: the first line is all that is kept, and a data frame or a vector passed by
     # value (do.call) would be deparsed whole - seconds per million values.
     intervalsstr <- deparse(substitute(intervals), width.cutoff = 500, nlines = 1)
     valuesstr <- deparse(substitute(values), width.cutoff = 500, nlines = 1)
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
 
-    intervals <- .gscope_expand_2d(rescue_ALLGENOME(intervals, substitute(intervals)))
+    if (is.null(substitute(track)) || is.null(description) || is.null(intervals) || is.null(values)) {
+        stop("Usage: gtrack.2d.create(track, description, intervals, values)", call. = FALSE)
+    }
+    .gcheckroot()
+
+    intervals <- .gscope_expand_2d(intervals)
 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
     .gconfirmtrackcreate(trackstr)

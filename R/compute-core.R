@@ -140,6 +140,7 @@
 #' @export gextract
 gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, band = NULL, file = NULL, intervals.set.out = NULL,
                      intervals_join = c("id", "intervals", "none"), keep_order = FALSE) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     args <- as.list(substitute(list(...)))[-1L]
     if (is.null(intervals) && length(args) < 2 || !is.null(intervals) && length(args) < 1) {
         stop("Usage: gextract([expr]+, intervals, colnames = NULL, iterator = NULL, band = NULL, file = NULL, intervals.set.out = NULL, intervals_join = 'id', keep_order = FALSE)", call. = FALSE)
@@ -163,10 +164,8 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
     }
     .gcheckroot()
 
-    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
-
     if (is.null(intervals)) {
-        intervals <- eval.parent(args[[length(args)]])
+        intervals <- rescue_ALLGENOME(eval.parent(args[[length(args)]]), args[[length(args)]])
         args <- args[1:(length(args) - 1)]
     }
 
@@ -877,6 +876,10 @@ gcor <- function(expr1 = NULL, expr2 = NULL, ..., intervals = NULL, iterator = N
         if (is.data.frame(x)) {
             return(.gintervals.is1d(x) || .gintervals.is2d(x))
         }
+        # the whole-genome scope: list(1D, 2D)
+        if (is.list(x) && length(x) == 2 && is.data.frame(x[[1]])) {
+            return(.gintervals.is1d(x[[1]]))
+        }
         if (is.character(x) && length(x) == 1) {
             gintervs <- get("GINTERVS", envir = .misha)
             if (x %in% gintervs) {
@@ -891,7 +894,7 @@ gcor <- function(expr1 = NULL, expr2 = NULL, ..., intervals = NULL, iterator = N
 
     # Check for positional intervals (last argument) before defaulting to ALLGENOME
     if (is.null(intervals) && length(args) %% 2 != 0) {
-        intervals_candidate <- eval(args[[length(args)]], eval_env)
+        intervals_candidate <- rescue_ALLGENOME(eval(args[[length(args)]], eval_env), args[[length(args)]])
         if (is_intervals_candidate(intervals_candidate)) {
             intervals <- intervals_candidate
             args <- args[-length(args)]
