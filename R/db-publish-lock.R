@@ -95,3 +95,29 @@
     handle$locks <- character(0)
     invisible()
 }
+
+# The files that lock the attributes of a track and of the interval sets of a directory. A copy of
+# the directory leaves them out.
+.gdb.attributes_lock_names <- c(".attributes.lock", ".iattr.lock")
+
+# Evaluates `expr`, which reads, changes and writes the attributes file at `path`, under the lock of that
+# file (attributes_lock_path() in src/GdbPublishLock.h): it waits for another process up to
+# .gdb.publish_wait seconds. Under a lock this process holds already `expr` is just evaluated. The
+# attributes of tracks are locked where they are written, in C++ (gset_tracks_attrs).
+.gdb.with_attributes_lock <- function(path, expr) {
+    handle <- new.env(parent = emptyenv())
+    handle$token <- sprintf("%d%s", Sys.getpid(), basename(tempfile("")))
+    handle$locks <- .Call("C_gattributes_lock_path", path, PACKAGE = "misha")
+    on.exit(.gdb.publish_unlock(handle))
+    deadline <- Sys.time() + .gdb.publish_wait
+    while (.gdb.publish_trylock(handle$locks, handle$token) == 0) {
+        if (Sys.time() > deadline) {
+            stop(sprintf(
+                "Another process keeps the lock of the attributes at %s: waited %s seconds for it",
+                dirname(handle$locks), format(.gdb.publish_wait)
+            ), call. = FALSE)
+        }
+        Sys.sleep((5 + Sys.getpid() %% 26) / 1000)
+    }
+    expr
+}

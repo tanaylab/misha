@@ -301,7 +301,7 @@ SEXP IntervalConverter::convert_rintervs(SEXP rintervals, GIntervals *intervals,
 			if (null_if_interv_nonexist)
 				return R_NilValue;
 
-			verror("%sInterval %s does not exist", error_msg_prefix, full_interv_name);
+			verror("%s", with_unlisted_hint(string(error_msg_prefix) + "Interval " + full_interv_name + " does not exist", {full_interv_name}).c_str());
 		}
 
 		string path = interv2path(m_iu.get_env(), full_interv_name);

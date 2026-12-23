@@ -1,5 +1,6 @@
 # Export of 2D points tracks (contacts) to cooler files (.cool, .mcool), the format of the cooler
-# package (https://github.com/open2c/cooler), written with hdf5r, an optional dependency.
+# package (https://github.com/open2c/cooler), and import of cooler files to 2D rectangles tracks. The
+# files are written and read with hdf5r, an optional dependency.
 
 # Threads reading a chromosome's pair files ahead (gtrack.prefetch)
 .GCOOL_PREFETCH_THREADS <- 8
@@ -8,6 +9,9 @@
 # Elements of a chunk of a dataset
 .GCOOL_H5_CHUNK <- 2^14
 .GCOOL_INT32_MAX <- 2^31 - 1
+# The weights that divide the counts rather than multiply them, by name, as the cooler package takes them;
+# hictk states it in the divisive_weights attribute of the column
+.GCOOL_DIVISIVE_WEIGHTS <- c("KR", "VC", "VC_SQRT")
 
 #' Export 2D points tracks to a cooler file
 #'
@@ -67,7 +71,8 @@
 #' @param binsize bin size in bp; for an \code{.mcool} file, one or several, each a
 #'   multiple of the smallest (as \code{cooler zoomify} and HiGlass require)
 #' @return \code{NULL} (invisible). Called for its side effect of writing a file.
-#' @seealso \code{\link{gtrack.2d.import_contacts}}, \code{\link{gpileup}},
+#' @seealso \code{\link{gtrack.2d.import_cool}},
+#'   \code{\link{gtrack.2d.import_contacts}}, \code{\link{gpileup}},
 #'   \code{\link{gtrack.export_bigwig}}
 #' @keywords ~track ~export ~contacts ~cooler
 #' @examples
@@ -129,9 +134,7 @@ gtrack.2d.export_cool <- function(tracks, file, binsize) {
     if (any(sizes %% sizes[1] != 0)) {
         stop(sprintf("Every bin size must be a multiple of the smallest, %s", .gcool_num(sizes[1])), call. = FALSE)
     }
-    if (!.gcool_has_hdf5r()) {
-        stop("Writing cooler files needs the hdf5r package: install.packages(\"hdf5r\")", call. = FALSE)
-    }
+    .gcool_need_hdf5r()
 
     if (!dir.exists(dirname(file))) {
         stop(sprintf("Cannot write to '%s': directory does not exist", file), call. = FALSE)
@@ -216,6 +219,12 @@ gtrack.2d.export_cool <- function(tracks, file, binsize) {
 
 .gcool_has_hdf5r <- function() {
     requireNamespace("hdf5r", quietly = TRUE)
+}
+
+.gcool_need_hdf5r <- function() {
+    if (!.gcool_has_hdf5r()) {
+        stop("Cooler files need the hdf5r package: install.packages(\"hdf5r\")", call. = FALSE)
+    }
 }
 
 .gcool_num <- function(x) {
@@ -461,4 +470,331 @@ gtrack.2d.export_cool <- function(tracks, file, binsize) {
     .gcool_attr(level$group, "sum", total, float = count_type == "float64")
     .gcool_attr(level$group, "nnz", level$nnz)
     invisible()
+}
+
+# Pixels read from a cooler file at a time by the import
+.gcool_part_pixels <- function() 2^22
+
+# Whether the group has an object of this path. H5Lexists fails when a group on the way is missing.
+.gcool_exists <- function(group, path) {
+    parts <- strsplit(path, "/", fixed = TRUE)[[1]]
+    for (i in seq_along(parts)) {
+        if (!group$exists(paste(parts[seq_len(i)], collapse = "/"))) {
+            return(FALSE)
+        }
+    }
+    TRUE
+}
+
+# 'count' numbers of a dataset from position 'start' (0-based), by default all of them, as doubles whatever
+# their type in the file
+.gcool_read <- function(dset, start = 0, count = .gcool_length(dset) - start) {
+    if (!count) {
+        return(numeric(0))
+    }
+    space <- dset$get_space()
+    on.exit(space$close())
+    space$select_hyperslab(start = start + 1, count = count)
+    dset$read_low_level(file_space = space, mem_type = hdf5r::h5types$H5T_NATIVE_DOUBLE)
+}
+
+.gcool_length <- function(dset) prod(as.numeric(dset$dims))
+
+# The value of an attribute, 'default' if there is none
+.gcool_get_attr <- function(object, name, default) {
+    if (object$attr_exists(name)) hdf5r::h5attr(object, name) else default
+}
+
+# The matrix of a cooler file to import, one of the resolutions of a multi-resolution file, and its bin
+# size, NULL if its bins are not of one size
+.gcool_open_matrix <- function(h5, file, binsize) {
+    if (.gcool_exists(h5, "pixels")) {
+        group <- h5
+    } else if (.gcool_exists(h5, "resolutions")) {
+        sizes <- grep("^[0-9]+$", names(h5[["resolutions"]]), value = TRUE)
+        sizes <- sizes[order(as.numeric(sizes))]
+        listed <- paste(sizes, collapse = ", ")
+        if (is.null(binsize)) {
+            if (length(sizes) != 1) {
+                stop(sprintf("%s holds several resolutions: choose one of them with binsize (%s)", file, listed), call. = FALSE)
+            }
+            binsize <- as.numeric(sizes)
+        } else if (!(binsize %in% as.numeric(sizes))) {
+            stop(sprintf("%s has no resolution of %s bp; its resolutions are %s", file, .gcool_num(binsize), listed), call. = FALSE)
+        }
+        group <- h5[[paste0("resolutions/", sizes[match(binsize, as.numeric(sizes))])]]
+    } else {
+        stop(sprintf("%s is not a cooler file (.cool, or .mcool with its matrices under resolutions/)", file), call. = FALSE)
+    }
+    for (name in c(
+        "chroms/name", "chroms/length", "bins/chrom", "bins/start", "bins/end", "pixels/bin1_id",
+        "pixels/bin2_id", "pixels/count"
+    )) {
+        if (!.gcool_exists(group, name)) {
+            stop(sprintf("%s is not a valid cooler file: it has no %s", file, name), call. = FALSE)
+        }
+    }
+    # "null", a string, where the bins are not of one size
+    size <- .gcool_get_attr(group, "bin-size", NULL)
+    size <- if (is.null(size) || is.character(size)) NULL else as.numeric(size)
+    if (length(size) != 1 || is.na(size) || size <= 0) {
+        size <- NULL
+    }
+    if (!is.null(binsize) && !identical(size, as.numeric(binsize))) {
+        stop(sprintf(
+            "The bins of %s are %s, not of %s bp", file,
+            if (is.null(size)) "not of one size" else sprintf("of %s bp", .gcool_num(size)), .gcool_num(binsize)
+        ), call. = FALSE)
+    }
+    list(group = group, size = size)
+}
+
+# The factor of each bin by which its counts are multiplied; NULL for the counts as they are
+.gcool_weights <- function(group, file, balance) {
+    if (isFALSE(balance)) {
+        return(NULL)
+    }
+    name <- if (isTRUE(balance)) "weight" else balance
+    others <- setdiff(names(group[["bins"]]), c("chrom", "start", "end"))
+    if (!(name %in% others)) {
+        stop(sprintf(
+            "The bins of %s have no %s column of balancing weights%s", file, name,
+            if (length(others)) {
+                sprintf("; their other columns are %s", paste(others, collapse = ", "))
+            } else {
+                ": run cooler balance on the file, or import the counts (balance = FALSE)"
+            }
+        ), call. = FALSE)
+    }
+    dset <- group[["bins"]][[name]]
+    weights <- .gcool_read(dset)
+    divisive <- .gcool_get_attr(dset, "divisive_weights", name %in% .GCOOL_DIVISIVE_WEIGHTS)
+    # a boolean of HDF5 is an enumeration of FALSE and TRUE
+    divisive <- if (is.factor(divisive)) as.character(divisive) == "TRUE" else as.numeric(divisive) != 0
+    if (isTRUE(divisive)) 1 / weights else weights
+}
+
+#' Creates a 2D track from a cooler file
+#'
+#' Creates a 'Rectangles' track from a contact matrix in a cooler file
+#' (\code{.cool} or \code{.mcool}).
+#'
+#' Each non-zero pixel of the matrix (a pair of bins) becomes one rectangle, the
+#' first bin by the second, whose value is the pixel's count, or its balanced
+#' value with 'balance'. Pixels of one chromosome (cis) and of two chromosomes
+#' (trans) are both imported. The bins need not be of one size.
+#'
+#' A cooler file stores one triangle of a symmetric matrix (\code{storage-mode}
+#' "symmetric-upper"). The track holds the whole matrix, as a track of
+#' \code{\link{gtrack.2d.import_contacts}} does: a pixel off the diagonal is
+#' stored at (bin1, bin2) and at (bin2, bin1), and a pixel of two chromosomes in
+#' both orders of the pair. The pixels of a matrix that is not symmetric
+#' (\code{storage-mode} "square") are stored where they are.
+#'
+#' The value of the track at any point of a pixel is the count of the pixel. An
+#' \code{avg} virtual track, and the track's name in an expression, therefore
+#' give the count over the area of one pixel, and the mean count of the non-zero
+#' pixels over a larger area. \code{weighted.sum} gives the sum of value x area,
+#' so the sum of the counts in an area of whole bins is \code{weighted.sum}
+#' divided by the bin size squared. This holds except where the last bin of a
+#' chromosome, which is shorter, is in the area. \code{\link{gextract}} of the
+#' track with no iterator returns the pixels themselves. Functions that sum
+#' contacts as points (\code{\link{gpileup}},
+#' \code{\link{gtrack.2d.export_cool}}) read 'Points' tracks only.
+#'
+#' Balanced values are those of the cooler package: the count multiplied by the
+#' weights of its two bins, or divided by them where the weights are named
+#' \code{KR}, \code{VC} or \code{VC_SQRT} (weights that hic2cool copies from a
+#' \code{.hic} file). A \code{divisive_weights} attribute of the column, which
+#' hictk writes, decides instead of the name. The pixels of a bin without a
+#' weight (one that \code{cooler balance} filtered out) have no balanced value
+#' and are not stored, as zero pixels are not. Values are stored as 32-bit
+#' floats, as in every track: a count above 16,777,216 is rounded.
+#'
+#' Chromosome names are resolved through the database's aliases (chr1 and 1, and
+#' \code{chrom_aliases.tsv}). A chromosome whose size in the file differs from the
+#' database's is reported with a warning, and a pixel past the end of the
+#' database's chromosome is an error.
+#'
+#' A \code{.hic} file (Juicer) is converted to a cooler file with hictk
+#' (\url{https://github.com/paulsengroup/hictk}):
+#' \code{hictk convert x.hic x.mcool}.
+#'
+#' The pixel table is read some four million pixels at a time and split into a
+#' temporary file per chromosome pair in the new track's directory, 12 bytes per
+#' pixel (and 36 bytes per rectangle for a pair of more than 4 x 'gmax.data.size'
+#' rectangles). The pairs are then written as \code{\link{gtrack.2d.import}}
+#' writes them: in parallel if 'gmultitasking' is on, one pair per process at a
+#' time, a pair starting only when its estimated memory fits in 'gmax.mem.usage'
+#' with those being written. A pair takes some 200 bytes of memory per pixel (4
+#' GB for 20 million), or per pixel of its largest part if it is written in
+#' parts: a smaller 'gmax.data.size' makes smaller parts.
+#'
+#' Reading the file needs the \code{hdf5r} package
+#' (\code{install.packages("hdf5r")}).
+#'
+#' @param track track name
+#' @param description a character string description
+#' @param file path of a \code{.cool} or \code{.mcool} file
+#' @param binsize the resolution of an \code{.mcool} file to import, in bp.
+#'   Needed if the file holds several. For a file of one matrix it is checked
+#'   against the matrix's bin size.
+#' @param balance if 'FALSE', the counts are imported. If 'TRUE', the balanced
+#'   values by the \code{weight} column of the bins, which \code{cooler balance}
+#'   writes; a character string names another column of weights
+#' @param skip_unknown_chroms what to do with a file that has chromosomes the
+#'   database does not have: by default they are listed in an error; if 'TRUE',
+#'   their pixels are skipped, and their names reported as
+#'   \code{\link{gtrack.import}} reports them
+#' @return None.
+#' @seealso \code{\link{gtrack.2d.export_cool}},
+#'   \code{\link{gtrack.2d.import_contacts}}, \code{\link{gtrack.2d.import}}
+#' @keywords ~track ~import ~contacts ~cooler
+#' @examples
+#' \dontshow{
+#' options(gmax.processes = 2)
+#' }
+#'
+#' gdb.init_examples()
+#' contacts <- tempfile()
+#' write.table(data.frame(
+#'     chrom1 = "chr1", start1 = c(100, 2500, 2600), end1 = c(101, 2501, 2601),
+#'     chrom2 = "chr1", start2 = c(5000, 5400, 2700), end2 = c(5001, 5401, 2701),
+#'     value = 1:3
+#' ), contacts, sep = "\t", quote = FALSE, row.names = FALSE)
+#' gtrack.2d.import_contacts("example_contacts", "Three contacts", contacts)
+#' if (requireNamespace("hdf5r", quietly = TRUE)) {
+#'     f <- tempfile(fileext = ".mcool")
+#'     gtrack.2d.export_cool("example_contacts", f, c(1000, 5000))
+#'     gtrack.2d.import_cool("example_matrix", "Contacts at 1 kb", f, binsize = 1000)
+#'     print(gextract("example_matrix", gintervals.2d.all()))
+#'     gtrack.rm("example_matrix", force = TRUE)
+#'     unlink(f)
+#' }
+#' gtrack.rm("example_contacts", force = TRUE)
+#'
+#' @export gtrack.2d.import_cool
+gtrack.2d.import_cool <- function(track, description, file, binsize = NULL, balance = FALSE, skip_unknown_chroms = FALSE) {
+    if (missing(track) || missing(description) || missing(file)) {
+        stop("Usage: gtrack.2d.import_cool(track, description, file, binsize = NULL, balance = FALSE, skip_unknown_chroms = FALSE)", call. = FALSE)
+    }
+    .gcheckroot()
+
+    trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
+    .gconfirmtrackcreate(trackstr)
+    if (!is.character(file) || length(file) != 1 || is.na(file)) {
+        stop("'file' must be a single character string (path of a cooler file)", call. = FALSE)
+    }
+    if (!is.null(binsize) && (!is.numeric(binsize) || length(binsize) != 1 || !is.finite(binsize) || binsize < 1 || binsize != floor(binsize))) {
+        stop("'binsize' must be a positive whole number", call. = FALSE)
+    }
+    if (length(balance) != 1 || is.na(balance) || !(is.logical(balance) || (is.character(balance) && nzchar(balance)))) {
+        stop("'balance' must be TRUE, FALSE or the name of a column of weights", call. = FALSE)
+    }
+    if (!is.logical(skip_unknown_chroms) || length(skip_unknown_chroms) != 1 || is.na(skip_unknown_chroms)) {
+        stop("'skip_unknown_chroms' must be TRUE or FALSE", call. = FALSE)
+    }
+    .gcool_need_hdf5r()
+    path <- path.expand(file)
+    if (!file.exists(path) || dir.exists(path)) {
+        stop(sprintf("File not found: %s", file), call. = FALSE)
+    }
+    if (!hdf5r::is_hdf5(path)) {
+        stop(sprintf("%s is not a cooler file: it is not an HDF5 file", file), call. = FALSE)
+    }
+
+    h5 <- hdf5r::H5File$new(path, "r")
+    on.exit(if (!is.null(h5)) try(h5$close_all(), silent = TRUE), add = TRUE)
+    cool <- .gcool_open_matrix(h5, file, binsize)
+    group <- cool$group
+    weights <- .gcool_weights(group, file, balance)
+    chrom_names <- as.character(group[["chroms/name"]][])
+    chrom_ids <- .gcall("C_cool_chroms", chrom_names, .gcool_read(group[["chroms/length"]]), file, skip_unknown_chroms, .misha_env())
+    symmetric <- !identical(as.character(.gcool_get_attr(group, "storage-mode", "symmetric-upper")), "square")
+    bin_chroms <- .gcool_read(group[["bins/chrom"]])
+    starts <- .gcool_read(group[["bins/start"]])
+    ends <- .gcool_read(group[["bins/end"]])
+    if (length(unique(c(length(bin_chroms), length(starts), length(ends), if (!is.null(weights)) length(weights)))) != 1 ||
+        !all(bin_chroms %in% (seq_along(chrom_names) - 1)) || !isTRUE(all(starts >= 0 & starts < ends))) {
+        stop(sprintf("The bin table of %s is not valid", file), call. = FALSE)
+    }
+    bin_chroms <- chrom_ids[bin_chroms + 1]
+
+    .gtrack.create_atomic(trackstr, function() {
+        dir <- get(".create_dir_override", envir = .misha)
+        assign(".create_dir_override", NULL, envir = .misha)
+        if (!.gwith_umask(dir.create(dir, mode = "0777"))) {
+            stop(sprintf("Failed to create a directory %s", dir), call. = FALSE)
+        }
+        .gcool_split_pixels(group, file, dir, bin_chroms, weights, symmetric)
+        h5$close_all()
+        h5 <<- NULL
+        # the errors name a bin or two rectangles, not the file
+        imported <- tryCatch(
+            .gcall("C_cool_import", dir, starts, ends, symmetric, .misha_env()),
+            error = function(e) stop(sprintf("%s: %s", file, conditionMessage(e)), call. = FALSE)
+        )
+        if (!imported) {
+            stop(sprintf("No non-zero pixel of %s is left to import: a 2D track needs at least one", file), call. = FALSE)
+        }
+        # reports the names skipped
+        .gcall("gimport_check_chroms", chrom_names, file, TRUE, .misha_env())
+    })
+
+    final_dir <- .track_dir(trackstr)
+    success <- FALSE
+    tryCatch(
+        {
+            .gdb.add_track(trackstr)
+            args <- if (is.null(cool$size)) "" else sprintf(", binsize = %s", .gcool_num(cool$size))
+            if (!isFALSE(balance)) {
+                args <- sprintf("%s, balance = %s", args, if (isTRUE(balance)) "TRUE" else sprintf("\"%s\"", balance))
+            }
+            if (skip_unknown_chroms) {
+                args <- paste0(args, ", skip_unknown_chroms = TRUE")
+            }
+            .gtrack_set_created_attrs(trackstr, description, sprintf(
+                "gtrack.2d.import_cool(\"%s\", description, \"%s\"%s)", trackstr, file, args
+            ), NULL)
+
+            # If database is indexed, automatically convert the 2D track to indexed format
+            if (.gdb.is_indexed()) {
+                gtrack.2d.convert_to_indexed(trackstr, remove.old = TRUE)
+            }
+            success <- TRUE
+        },
+        finally = {
+            if (!success) {
+                if (!.gdb.trash(final_dir) && dir.exists(final_dir)) {
+                    warning(sprintf(
+                        "Track %s post-create cleanup left residue at %s; manual cleanup required",
+                        trackstr, final_dir
+                    ), call. = FALSE)
+                }
+                try(.gdb.rm_track(trackstr), silent = TRUE)
+            }
+        }
+    )
+    invisible(0)
+}
+
+# Writes the non-zero pixels of a cooler file into a file per chromosome pair in 'dir' for C_cool_import.
+# bin_chroms: the database's chromosome id of each bin, or -1.
+.gcool_split_pixels <- function(group, file, dir, bin_chroms, weights, symmetric) {
+    bin1_id <- group[["pixels/bin1_id"]]
+    bin2_id <- group[["pixels/bin2_id"]]
+    count <- group[["pixels/count"]]
+    nnz <- .gcool_length(bin1_id)
+    if (.gcool_length(bin2_id) != nnz || .gcool_length(count) != nnz) {
+        stop(sprintf("The columns of the pixel table of %s differ in length", file), call. = FALSE)
+    }
+    start <- 0
+    while (start < nnz) {
+        n <- min(.gcool_part_pixels(), nnz - start)
+        .gcall(
+            "C_cool_split", dir, .gcool_read(bin1_id, start, n), .gcool_read(bin2_id, start, n),
+            .gcool_read(count, start, n), weights, bin_chroms, symmetric, .misha_env()
+        )
+        start <- start + n
+    }
 }
