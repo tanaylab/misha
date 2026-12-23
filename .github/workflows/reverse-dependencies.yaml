@@ -60,9 +60,9 @@ jobs:
           dependencies: ${{ matrix.dependencies || '"all"' }}
           extra-packages: any::rcmdcheck, ${{ matrix.extra }}
 
-      # Last, over the misha that the dependencies brought
+      # Last, over the misha that the dependencies brought, with the dependencies this misha itself lists
       - name: Install this misha
-        run: R CMD INSTALL --library="$(Rscript -e 'cat(.libPaths()[1])')" misha
+        run: Rscript -e 'pak::local_install("misha", dependencies = NA, upgrade = FALSE, ask = FALSE)'
 
       - name: Functions removed from misha that the package calls
         run: |
