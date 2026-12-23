@@ -1,7 +1,9 @@
 #include <algorithm>
+#include <cinttypes>
 #include <cstdint>
 #include <cmath>
 #include <cstring>
+#include <memory>
 #include <set>
 
 #include "rdbinterval.h"
@@ -10,9 +12,10 @@
 
 #include "AggregationHelpers.h"
 #include "BigWig.h"
-#include "GenomeArraysCsv.h"
+#include "DenseBinner.h"
 #include "GenomeTrackFixedBin.h"
 #include "GenomeTrackSparse.h"
+#include "TrackImport.h"
 #include "Wig.h"
 
 using namespace std;
@@ -138,172 +141,197 @@ static void report_clipped(const char *fname, uint64_t num_clipped, uint64_t num
 	add_pending_diagnostic(envir, "warning", msg);
 }
 
-// Turns records into the bins of a dense track as they arrive. Records must be sorted and must
-// not overlap. A bin is the mean over its bases: a base under a record takes the record's value,
-// any other base (or one under a NaN record) takes defval, and a bin left with no value is NaN.
-// With another aggregation (gtrack.import(func = ...)) a bin is what gtrack.create_dense computes for
-// the records with that func: the same values, in the same order, through the same arithmetic.
-class DenseBinner {
+// Writes the records of an import into the directory of a track, a dense track of binsize bp bins or, with a
+// binsize of 0, a sparse one. The chromosomes come in any order, each once.
+class ImportedTrack : public RecordSink {
 public:
-	DenseBinner(GenomeTrackFixedBin &track, uint64_t binsize, uint64_t chromsize, double defval, Progress_reporter &progress,
-	            AggregationType agg = AggregationType::WEIGHTED_MEAN) :
-		m_track(track), m_binsize(binsize), m_chromsize(chromsize), m_defval(defval), m_progress(progress), m_agg(agg) { m_bins.reserve(10000); }
+	ImportedTrack(const string &dirname, const GenomeChromKey &chromkey, unsigned binsize, double defval, AggregationType agg,
+	              bool is_bed, Progress_reporter &progress) :
+		m_dirname(dirname), m_chromkey(chromkey), m_binsize(binsize), m_defval(defval), m_agg(agg), m_is_bed(is_bed),
+		m_progress(progress), m_written(chromkey.get_num_chroms(), false) {}
 
-	void add(uint64_t start, uint64_t end, float v)
+	// See DenseBinner::check_order()
+	void check_order() { m_check_order = true; }
+	bool order_matters() const { return m_order_matters || (m_binner && m_binner->order_matters()); }
+
+	void add(int chromid, int64_t start, int64_t end, float val) override
 	{
-		// The parsers guarantee this; a record that broke it would loop past the chromosome end.
-		if (start < m_bin_start || start > end || end > m_chromsize)
-			verror("Internal error: import record %llu-%llu is out of order or outside the chromosome",
-			       (unsigned long long)start, (unsigned long long)end);
-
-		while (m_bin_start + m_binsize <= start)
-			next_bin();
-
-		while (1) {
-			uint64_t bin_end = min(m_bin_start + m_binsize, m_chromsize);
-			uint64_t overlap_len = min(end, bin_end) - max(start, m_bin_start);
-
-			if (!std::isnan(v)) {
-				if (m_agg == AggregationType::WEIGHTED_MEAN)
-					// in double: a float product overflows to Inf for a value above FLT_MAX / overlap_len
-					m_sum += (double)v * overlap_len;
-				else
-					add_contribution((double)v, overlap_len, bin_end - m_bin_start);
-				m_covered += overlap_len;
+		if (chromid != m_chromid) {
+			end_chrom();
+			begin_chrom(chromid);
+		}
+		if (m_binsize)
+			m_binner->add(start, end, val);
+		else {
+			m_sparse.write_next_interval(GInterval(chromid, start, end, 0), val);
+			if (++m_num_recs % 10000 == 0) {
+				m_progress.report(0);
+				check_interrupt();
 			}
-			if (end <= bin_end)
-				break;
-			next_bin();
 		}
 	}
 
-	void finish()
+	// After the last record of a chromosome
+	void end_chrom()
 	{
-		while (m_bin_start < m_chromsize)
-			next_bin();
-		write();
+		if (m_chromid < 0)
+			return;
+		if (m_binsize) {
+			m_binner->finish();
+			m_order_matters = order_matters();
+		}
+		m_chromid = -1;
+		m_progress.report(1);
+	}
+
+	// Writes the chromosomes that got no record
+	void finish(bool is_indexed_db)
+	{
+		vector<string> empty_files;
+
+		end_chrom();
+		for (int chromid = 0; chromid < (int)m_written.size(); ++chromid) {
+			if (m_written[chromid])
+				continue;
+			if (m_binsize) {
+				begin_chrom(chromid);
+				end_chrom();
+			} else
+				empty_files.push_back(filename(chromid));
+		}
+		// In an indexed database the conversion to the indexed format needs no files of the empty chromosomes,
+		// and gives a different index without them. The track of a BED file is made without them, as that of
+		// gtrack.create_sparse, and the tracks of the other formats with them.
+		if (!m_is_bed || !is_indexed_db)
+			create_empty_sparse_files(empty_files);
 	}
 
 private:
-	GenomeTrackFixedBin &m_track;
-	uint64_t             m_binsize;
-	uint64_t             m_chromsize;
-	double               m_defval;
-	Progress_reporter   &m_progress;
-	AggregationType      m_agg;
-	uint64_t             m_bin_start{0};
-	double               m_sum{0};
-	uint64_t             m_covered{0};
-	vector<float>        m_bins;
-	// the contributions to the bin, for the other aggregations
-	uint64_t             m_num_contribs{0};
-	double               m_extreme{0};
-	vector<pair<double, double>> m_contribs;   // (value, overlap), for the median
+	const string          m_dirname;
+	const GenomeChromKey &m_chromkey;
+	const unsigned        m_binsize;
+	const double          m_defval;
+	const AggregationType m_agg;
+	const bool            m_is_bed;
+	Progress_reporter    &m_progress;
+	vector<bool>          m_written;
+	int                   m_chromid{-1};
+	uint64_t              m_num_recs{0};
+	bool                  m_check_order{false};
+	bool                  m_order_matters{false};
+	GenomeTrackFixedBin   m_dense;
+	GenomeTrackSparse     m_sparse;
+	unique_ptr<DenseBinner> m_binner;
 
-	// aggregate_values() (AggregationHelpers.h) computed as the contributions arrive
-	void add_contribution(double v, uint64_t overlap_len, uint64_t bin_len)
+	string filename(int chromid) const { return m_dirname + "/" + GenomeTrack::get_1d_filename(m_chromkey, chromid); }
+
+	void begin_chrom(int chromid)
 	{
-		++m_num_contribs;
-		switch (m_agg) {
-		case AggregationType::WEIGHTED_SUM:
-			m_sum += v * (double)overlap_len;
-			break;
-		case AggregationType::COVERAGE:
-			m_sum += v * ((double)overlap_len / (double)bin_len);
-			break;
-		case AggregationType::MAX:
-			m_extreme = m_num_contribs == 1 ? v : std::max(m_extreme, v);
-			break;
-		case AggregationType::MIN:
-			m_extreme = m_num_contribs == 1 ? v : std::min(m_extreme, v);
-			break;
-		case AggregationType::WEIGHTED_MEDIAN:
-			m_contribs.emplace_back(v, (double)overlap_len);
-			break;
-		default:
-			break;
-		}
-	}
-
-	double aggregate()
-	{
-		if (m_agg == AggregationType::COUNT)
-			return (double)m_num_contribs;
-		if (!m_num_contribs)
-			return numeric_limits<double>::quiet_NaN();
-		switch (m_agg) {
-		case AggregationType::WEIGHTED_SUM:
-		case AggregationType::COVERAGE:
-			return m_sum;
-		case AggregationType::MAX:
-		case AggregationType::MIN:
-			return m_extreme;
-		case AggregationType::WEIGHTED_MEDIAN: {
-			// lower weighted median: the overlaps are whole numbers, so their sums do not depend on the order
-			sort(m_contribs.begin(), m_contribs.end(),
-			     [](const pair<double, double> &a, const pair<double, double> &b) { return a.first < b.first; });
-			double total = 0;
-			for (const auto &c : m_contribs)
-				total += c.second;
-			if (total <= 0)
-				return numeric_limits<double>::quiet_NaN();
-			double half = total / 2.0;
-			double acc = 0;
-			for (const auto &c : m_contribs) {
-				acc += c.second;
-				if (acc >= half)
-					return c.first;
-			}
-			return m_contribs.back().first;
-		}
-		default:
-			return numeric_limits<double>::quiet_NaN();
-		}
-	}
-
-	void next_bin()
-	{
-		uint64_t bin_len = min(m_bin_start + m_binsize, m_chromsize) - m_bin_start;
-
-		if (m_agg == AggregationType::WEIGHTED_MEAN) {
-			if (m_covered < bin_len && !std::isnan(m_defval)) {
-				m_sum += m_defval * (bin_len - m_covered);
-				m_covered = bin_len;
-			}
-
-			m_bins.push_back(m_covered ? (float)(m_sum / m_covered) : numeric_limits<float>::quiet_NaN());
-		} else {
-			// as gtrack.create_dense: the uncovered bases are one more contribution of defval, except for count
-			if (m_covered < bin_len && !std::isnan(m_defval) && m_agg != AggregationType::COUNT)
-				add_contribution(m_defval, bin_len - m_covered, bin_len);
-			double v = aggregate();
-			m_bins.push_back(std::isnan(v) ? numeric_limits<float>::quiet_NaN() : (float)v);
-			m_num_contribs = 0;
-			m_contribs.clear();
-		}
-		m_sum = 0;
-		m_covered = 0;
-		m_bin_start += m_binsize;
-
-		if (m_bins.size() >= 10000) {
-			write();
-			m_progress.report(0);
-			check_interrupt();
-		}
-	}
-
-	void write()
-	{
-		if (!m_bins.empty())
-			m_track.write_next_bins(m_bins.data(), m_bins.size());
-		m_bins.clear();
+		check_interrupt();
+		m_chromid = chromid;
+		m_written[chromid] = true;
+		if (m_binsize) {
+			m_dense.init_write(filename(chromid).c_str(), m_binsize, chromid);
+			m_binner.reset(new DenseBinner(m_dense, m_binsize, m_chromkey.get_chrom_size(chromid), m_defval, m_agg, !m_is_bed, m_progress));
+			if (m_check_order)
+				m_binner->check_order();
+		} else
+			m_sparse.init_write(filename(chromid).c_str(), chromid);
 	}
 };
 
+// The number of records of a BED or a tab-delimited file that are sorted in memory; more are sorted in a
+// temporary file
+static size_t s_max_sorted_in_memory = 1 << 21;
+
+// Reads text, WIG / bedGraph or tab-delimited, into track. Returns why the file is not one of them, or
+// breaks their rules, for the records of single chromosomes, or an empty string.
+static string import_text(TextLines &text, const GenomeChromKey &chromkey, const char *tmpdir, ImportedTrack &track,
+                          ImportReport &report)
+{
+	Wig wig(text, chromkey, track, report);
+	string wig_error;
+
+	try {
+		wig.read();
+		return wig.get_error();
+	} catch (TGLException &e) {
+		if (e.type() != typeid(Wig))
+			throw;
+		wig_error = e.msg();
+	}
+
+	const char *fname = text.name();
+
+	// The first line of a tab-delimited file with a header cannot be read as WIG
+	if (!is_tab_delimited_header(text.first_line()))
+		verror("Unrecognized format of file %s.\nWIG parser error: %s\nCSV parser error: File %s, line %" PRId64 ": invalid format",
+		       fname, wig_error.c_str(), fname, text.first_lineno());
+
+	RecordSorter sorter(tmpdir, RecordSorter::TAB_DELIMITED, s_max_sorted_in_memory);
+	RecordError coord_error, val_error;
+
+	report = ImportReport();
+	read_tab_delimited(text, wig_error.c_str(), chromkey, sorter, report, coord_error, val_error);
+	sorter.sort();
+
+	ImportRecord prev{0, 0, 0, -1, 0};
+
+	while (const ImportRecord *rec = sorter.next()) {
+		if (rec->chromid != prev.chromid) {
+			// the errors of the chromosomes before this one, and those of its coordinates
+			if (coord_error.chromid <= rec->chromid || val_error.chromid < rec->chromid)
+				break;
+		} else if (prev.end > rec->start)
+			return strprintf("File %s, lines %" PRId64 " and %" PRId64 ": intervals overlap", fname, prev.line + 1, rec->line + 1);
+		if (rec->chromid < val_error.chromid)
+			track.add(rec->chromid, rec->start, rec->end, rec->val);
+		prev = *rec;
+	}
+	return coord_error.chromid <= val_error.chromid ? coord_error.msg : val_error.msg;
+}
+
+// Reads a BED file into track. Returns false if the order of the records has to be that of a sort in memory.
+static bool import_bed(TextLines &text, const GenomeChromKey &chromkey, const char *tmpdir, bool in_memory, bool is_dense,
+                       ImportedTrack &track, BedReport &report, SEXP envir)
+{
+	const char *fname = text.name();
+	RecordSorter sorter(tmpdir, is_dense ? RecordSorter::BED_DENSE : RecordSorter::BED_SPARSE,
+	                    in_memory ? SIZE_MAX : s_max_sorted_in_memory);
+
+	read_bed(text, chromkey, sorter, report);
+	text.verify_unzipped();
+	verify_chroms_matched(chromkey, fname, report.unknown, report.num_matched, envir);
+	if (!report.num_kept)
+		verror("BED file %s: all of its %" PRIu64 " record(s) are empty (zero length, or starting at or past the end of their chromosome): nothing to import",
+		       fname, report.num_empty);
+	if (!report.error.empty())
+		verror("%s", report.error.c_str());
+
+	sorter.sort();
+	if (is_dense && sorter.spilled())
+		track.check_order();
+
+	ImportRecord prev{0, 0, 0, -1, 0};
+
+	while (const ImportRecord *rec = sorter.next()) {
+		if (!is_dense && rec->chromid == prev.chromid && prev.end > rec->start) {
+			const char *chrom = chromkey.id2chrom(rec->chromid).c_str();
+			verror("Intervals (%s, %" PRId64 ", %" PRId64 ") and (%s, %" PRId64 ", %" PRId64 ") overlap",
+			       chrom, prev.start, prev.end, chrom, rec->start, rec->end);
+		}
+		track.add(rec->chromid, rec->start, rec->end, rec->val);
+		if (track.order_matters())
+			return false;
+		prev = *rec;
+	}
+	track.end_chrom();
+	return !track.order_matters();
+}
+
 extern "C" {
 
-// The chromosome check of the importers above, for gtrack.import of a BED file: its records are passed to
-// gtrack_create_dense / gtrack_create_sparse, which accept only names the database has. Returns for each of the
+// The chromosome check of the importers above, for importers written in R. Returns for each of the
 // (distinct) names in _chroms whether the database has it, aliases resolved. With _report FALSE it fails as
 // verify_chroms_matched does when none of the names exists. With _report TRUE, called once the track is created,
 // it queues the report of the names that do not exist (report_skipped_chroms).
@@ -353,7 +381,12 @@ SEXP gimport_check_chroms(SEXP _chroms, SEXP _srcname, SEXP _report, SEXP _envir
 	return R_NilValue;
 }
 
-SEXP gtrackimportwig(SEXP _track, SEXP _wig, SEXP _srcname, SEXP _binsize, SEXP _defvalue, SEXP _func, SEXP _envir)
+// Creates a track from a file. _file is the file to read. If _unzip is not NULL, the text to read is instead the
+// output of that shell command. _srcname is the name that messages call the file: what the user asked to
+// import. _is_bed tells whether it is a BED file; the other formats are recognized by their content. More
+// records than are sorted in memory are sorted in _tmpdir.
+SEXP gtrackimport(SEXP _track, SEXP _file, SEXP _unzip, SEXP _srcname, SEXP _is_bed, SEXP _binsize, SEXP _defvalue, SEXP _func,
+                  SEXP _tmpdir, SEXP _envir)
 {
 	try {
 		RdbInitializer rdb_init;
@@ -361,11 +394,17 @@ SEXP gtrackimportwig(SEXP _track, SEXP _wig, SEXP _srcname, SEXP _binsize, SEXP 
 		if (!Rf_isString(_track) || Rf_length(_track) != 1)
 			verror("Track argument is not a string");
 
-		if (!Rf_isString(_wig) || Rf_length(_wig) != 1)
-			verror("Wig argument is not a string");
+		if (!Rf_isString(_file) || Rf_length(_file) != 1)
+			verror("File argument is not a string");
+
+		if (!Rf_isNull(_unzip) && (!Rf_isString(_unzip) || Rf_length(_unzip) != 1))
+			verror("Unzip argument is not a string");
 
 		if (!Rf_isString(_srcname) || Rf_length(_srcname) != 1)
 			verror("Source name argument is not a string");
+
+		if (!Rf_isLogical(_is_bed) || Rf_length(_is_bed) != 1)
+			verror("BED argument is not a logical value");
 
 		if ((!Rf_isReal(_binsize) && !Rf_isInteger(_binsize)) || Rf_length(_binsize) != 1)
 			verror("Binsize argument is not a number");
@@ -376,13 +415,15 @@ SEXP gtrackimportwig(SEXP _track, SEXP _wig, SEXP _srcname, SEXP _binsize, SEXP 
 		if (!Rf_isString(_func) || Rf_length(_func) != 1)
 			verror("func argument is not a string");
 
+		if (!Rf_isString(_tmpdir) || Rf_length(_tmpdir) != 1)
+			verror("Temporary directory argument is not a string");
+
 		const char *track = CHAR(STRING_ELT(_track, 0));
-		const char *fname = CHAR(STRING_ELT(_wig, 0));
-		// What the user asked to import. gtrack.import unzips a .gz / .zip into a
-		// temporary file that is deleted before the call returns, so messages that name
-		// fname would point at a path that no longer exists (and, in gtrack.import_set,
-		// disagree with the file name reported as failed).
+		const char *fname = CHAR(STRING_ELT(_file, 0));
+		const char *unzip = Rf_isNull(_unzip) ? NULL : CHAR(STRING_ELT(_unzip, 0));
 		const char *srcname = CHAR(STRING_ELT(_srcname, 0));
+		const char *tmpdir = CHAR(STRING_ELT(_tmpdir, 0));
+		bool is_bed = LOGICAL(_is_bed)[0] == TRUE;
 		double dbinsize = Rf_isReal(_binsize) ? REAL(_binsize)[0] : INTEGER(_binsize)[0];
 		unsigned binsize = (unsigned)dbinsize;
 		double defvalue = Rf_isReal(_defvalue) ? REAL(_defvalue)[0] : INTEGER(_defvalue)[0];
@@ -393,117 +434,84 @@ SEXP gtrackimportwig(SEXP _track, SEXP _wig, SEXP _srcname, SEXP _binsize, SEXP 
 		AggregationType agg_type = parse_aggregation_type(CHAR(STRING_ELT(_func, 0)));
 
 		string dirname = create_track_dir(_envir, track);
+		bool is_indexed_db = is_db_indexed(_envir);
 		IntervUtils iu(_envir);
-		Wig wig;
-		BigWig bigwig;
-		GenomeArraysCsv csv;
-		GIntervals data;
-		vector<float> vals;
-		char filename[FILENAME_MAX];
-		bool is_bigwig = BigWig::is_bigwig(fname);
-		bool is_csv = false;
-		string wig_err_msg;
-
-		if (is_bigwig)
-			bigwig.init(iu.get_chromkey(), fname);
-		else {
-			try {
-				wig.init(iu.get_chromkey(), fname, true);
-			} catch (TGLException &e) {
-				if (e.type() != typeid(Wig) || e.code() == Wig::FILE_ERROR)
-					throw e;
-				wig_err_msg = e.msg();
-				is_csv = true;
-			}
-		}
-
-		if (is_csv) {
-			try {
-				csv.init(fname, iu.get_chromkey(), true);
-				if (csv.get_colnames().size() != 1)
-					verror("More than one value column appears in file %s", fname);
-			} catch (TGLException &e) {
-				if (e.type() != typeid(GenomeArraysCsv) || e.code() == GenomeArraysCsv::FILE_ERROR)
-					throw e;
-				verror("Unrecognized format of file %s.\nWIG parser error: %s\nCSV parser error: %s",
-				       fname, wig_err_msg.c_str(), e.msg());
-			}
-
-		}
-
-		const UnknownChroms &unknown_chroms = is_bigwig ? bigwig.get_unknown_chroms() :
-			is_csv ? csv.get_unknown_chroms() : wig.get_unknown_chroms();
-		uint64_t num_matched_chroms = is_bigwig ? bigwig.get_num_matched_chroms() :
-			is_csv ? csv.get_num_matched_chroms() : wig.get_num_matched_chroms();
-
-		verify_chroms_matched(iu.get_chromkey(), srcname, unknown_chroms, num_matched_chroms, _envir);
-
-		GIntervals all_genome_intervs;
-		iu.get_all_genome_intervs(all_genome_intervs);
-
+		const GenomeChromKey &chromkey = iu.get_chromkey();
 		Progress_reporter progress;
-		progress.init(iu.get_chromkey().get_num_chroms(), 1);
 
-		for (int chromid = 0; chromid < (int)iu.get_chromkey().get_num_chroms(); ++chromid) {
-			uint64_t chromsize = iu.get_chromkey().get_chrom_size(chromid);
-			GenomeTrackFixedBin dense;
-			GenomeTrackSparse sparse;
-			DenseBinner binner(dense, binsize, chromsize, defvalue, progress, agg_type);
-			uint64_t num_recs = 0;
+		progress.init(chromkey.get_num_chroms(), 1);
 
-			check_interrupt();
+		// Only once nothing downstream can throw is it safe to leave a pending message behind for .gcall()
+		// to raise: the reports come last.
+		if (!is_bed && !unzip && BigWig::is_bigwig(fname)) {
+			ImportedTrack imported(dirname, chromkey, binsize, defvalue, agg_type, false, progress);
+			BigWig bigwig;
+			GIntervals data;
 
-			snprintf(filename, sizeof(filename), "%s/%s", dirname.c_str(), GenomeTrack::get_1d_filename(iu.get_chromkey(), chromid).c_str());
-			if (binsize)
-				dense.init_write(filename, binsize, chromid);
-			else
-				sparse.init_write(filename, chromid);
-
-			auto add = [&](const GIntervals &intervals) {
-				for (GIntervals::const_iterator iinterval = intervals.begin(); iinterval != intervals.end(); ++iinterval) {
-					float v;
-
-					if (is_csv) {
-						csv.get_sliced_vals(iinterval, vals);
-						v = vals.front();
-					} else
+			bigwig.init(chromkey, fname);
+			verify_chroms_matched(chromkey, srcname, bigwig.get_unknown_chroms(), bigwig.get_num_matched_chroms(), _envir);
+			for (int chromid = 0; chromid < (int)chromkey.get_num_chroms(); ++chromid) {
+				// one data block at a time: a whole chromosome of records can take gigabytes
+				for (uint64_t iblock = 0; bigwig.get_data(chromid, iblock, data); ++iblock) {
+					for (GIntervals::const_iterator iinterval = data.begin(); iinterval != data.end(); ++iinterval) {
+						float v;
 						memcpy(&v, &iinterval->udata, sizeof(float));
-
-					if (binsize)
-						binner.add(iinterval->start, iinterval->end, v);
-					else {
-						sparse.write_next_interval(*iinterval, v);
-						if (++num_recs % 10000 == 0) {
-							progress.report(0);
-							check_interrupt();
-						}
+						imported.add(chromid, iinterval->start, iinterval->end, v);
 					}
 				}
-			};
-
-			if (is_csv)
-				add(csv.get_intervals(chromid));
-			else if (is_bigwig) {
-				// one data block at a time: a whole chromosome of records can take gigabytes
-				for (uint64_t iblock = 0; bigwig.get_data(chromid, iblock, data); ++iblock)
-					add(data);
-			} else {
-				wig.get_data(chromid, data);
-				add(data);
 			}
+			imported.finish(is_indexed_db);
+			progress.report_last();
+			report_clipped(srcname, bigwig.get_num_clipped(), bigwig.get_num_dropped(), bigwig.get_first_clipped(), _envir);
+			report_skipped_chroms(srcname, bigwig.get_unknown_chroms(), bigwig.get_num_matched_chroms(), _envir);
+			return R_NilValue;
+		}
 
-			if (binsize)
-				binner.finish();
-			progress.report(1);
+		BedReport report;
+
+		// A bin of a dense track sums equal intervals of a BED file in the order in which the sort leaves them,
+		// which is not that of the file. When too many records to sort in memory hold equal intervals whose
+		// order can change the sum, however slightly, all are sorted in memory after all.
+		for (bool in_memory = false; ; in_memory = true) {
+			ImportedTrack imported(dirname, chromkey, binsize, defvalue, agg_type, is_bed, progress);
+			TextLines text;
+			string error;
+			bool done = true;
+
+			report = BedReport();
+			text.open(fname, srcname, unzip, is_bed);
+			try {
+				if (is_bed)
+					done = import_bed(text, chromkey, tmpdir, in_memory, binsize > 0, imported, report, _envir);
+				else
+					error = import_text(text, chromkey, tmpdir, imported, report);
+			} catch (TGLException &) {
+				// text cut short is often in error itself
+				text.verify_unzipped();
+				throw;
+			}
+			if (!done)
+				continue;
+			text.verify_unzipped();
+			verify_chroms_matched(chromkey, srcname, report.unknown, report.num_matched, _envir);
+			if (!error.empty())
+				verror("%s", error.c_str());
+			imported.finish(is_indexed_db);
+			break;
 		}
 		progress.report_last();
 
-		// Only now, when nothing downstream can throw, is it safe to leave a pending
-		// message behind for .gcall() to raise.
-		report_clipped(srcname, is_bigwig ? bigwig.get_num_clipped() : is_csv ? csv.get_num_clipped() : wig.get_num_clipped(),
-		               is_bigwig ? bigwig.get_num_dropped() : is_csv ? csv.get_num_dropped() : wig.get_num_dropped(),
-		               is_bigwig ? bigwig.get_first_clipped() : is_csv ? csv.get_first_clipped() : wig.get_first_clipped(), _envir);
-		report_skipped_chroms(srcname, unknown_chroms, num_matched_chroms, _envir);
+		if (is_bed) {
+			report_skipped_chroms(srcname, report.unknown, report.num_matched, _envir);
+			if (report.num_clipped || report.num_empty)
+				add_pending_diagnostic(_envir, "warning",
+				                       strprintf("BED file %s: %" PRIu64 " record(s) running past the end of their chromosome were clipped to it, and %" PRIu64
+				                                 " empty record(s) (zero length, or starting at or past the chromosome end) were dropped",
+				                                 srcname, report.num_clipped, report.num_empty).c_str());
+		} else {
+			report_clipped(srcname, report.num_clipped, report.num_dropped, report.first_clipped, _envir);
+			report_skipped_chroms(srcname, report.unknown, report.num_matched, _envir);
+		}
 	} catch (TGLException &e) {
 		rerror("%s", e.msg());
     } catch (const bad_alloc &e) {
@@ -513,6 +521,16 @@ SEXP gtrackimportwig(SEXP _track, SEXP _wig, SEXP _srcname, SEXP _binsize, SEXP 
     }
 
 	return R_NilValue;
+}
+
+// Test support: the number of records of a BED or a tab-delimited file that gtrack.import sorts in memory.
+// Returns the previous one. No RdbInitializer, like C_test_file_size_limit.
+SEXP C_test_import_sort_records(SEXP _num_records)
+{
+	SEXP answer = Rf_ScalarReal((double)s_max_sorted_in_memory);
+
+	s_max_sorted_in_memory = (size_t)Rf_asReal(_num_records);
+	return answer;
 }
 
 // gintervals.import_bigwig: the records of a bigWig that overlap _intervals (all its records if

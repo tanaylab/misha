@@ -3,7 +3,7 @@
  *
  * gtrack.import_figwig: the tracks of a figwig file as misha tracks, one per figwig track. A
  * track is read as maximal runs of bases with the same value. A dense track's bin is the mean of
- * its bases with a value, as gtrackimportwig computes it from the records of a bigWig; a sparse
+ * its bases with a value, as gtrackimport computes it from the records of a bigWig; a sparse
  * track holds one interval per run of a value other than 0 and NaN. PyMisha's
  * gtrack_import_figwig makes the same runs and the same bins.
  */
@@ -142,7 +142,7 @@ private:
 		}
 	}
 
-	// gtrackimportwig's DenseBinner, in double: a bin is the sum of value x overlap over the runs
+	// gtrackimport's DenseBinner, in double: a bin is the sum of value x overlap over the runs
 	// with a value, the rest of the bin counting as defval unless it is NaN, over the bases counted
 	void bin_run(uint64_t start, uint64_t end, double v)
 	{
