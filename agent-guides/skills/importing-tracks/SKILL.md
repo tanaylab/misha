@@ -51,8 +51,8 @@ Convention used throughout: `binsize > 0` produces a dense fixed-bin track (one 
 | Fragment file (BED-like chrom/start/end, 10x `fragments.tsv.gz`, plain or bgzipped; misha ≥ 5.13.0) | `gtrack.import_mappedseq(name, desc, file, binsize = 20, paired = TRUE)` | streamed, so the file never has to fit in R; 0-based half-open; `#` lines skipped; never deduplicated (10x files already are, per cell) |
 | Several BAMs at once | `samtools cat -o merged.bam a.bam b.bam`, then `gtrack.import_mappedseq(name, desc, "merged.bam", ...)` | `gtrack.import_mappedseq` reads one file; `samtools cat` needs the BAMs to share one reference header. Deduplication then runs across all of them |
 | 2D Hi-C / capture-C contacts (per-contact adj + fends) | `gtrack.2d.import_contacts(name, desc, contacts, fends = "<redb>/<RE>.fends", allow.duplicates = TRUE)` | `contacts =` accepts a vector (shaman per-rect scores, scHi-C per-core stagings - see "scHi-C pooling" below). `allow.duplicates = TRUE` (the default) sums repeated fend pairs; use `allow.duplicates = FALSE` only for pre-scored shaman per-rectangle outputs where any duplicate is an upstream bug |
+| Restriction-enzyme fragment + fend prerequisites (any new 4C/Hi-C bootstrap) | `gdb.install_redb(groot, "GATC", mapab_track = "mapab.length_50")` | writes the `.fends` / `.frags` files and the six `redb.*` tracks, as the old Perl scripts did. See "RE fragment-track bootstrap" below |
 | Hi-C / Micro-C contact matrix in a cooler file (`.cool`, `.mcool`; a `.hic` file after `hictk convert x.hic x.mcool`) | `gtrack.2d.import_cool(name, desc, "sample.mcool", binsize = 1e4)` | a rectangles track, one per non-zero pixel; `balance = TRUE` for the balanced values; needs hdf5r. Prefer the `.pairs` file when there is one: a points track serves every resolution, and `gpileup` reads points only |
-| Restriction-enzyme fragment + fend prerequisites (any new 4C/Hi-C bootstrap) | `gtrack.import('redb.<RE>_flen', flen_file, 0)` + `gtrack.import('redb.<RE>_gc', gc_file, 0)` + `gtrack.create('redb.<RE>_map', mapab_track, iterator = 'redb.<RE>_flen')` | per-fragment iterator promotes a per-base mapability track to per-fragment mean. See "RE fragment-track bootstrap" below |
 | Pooled multi-cell scHi-C track | `gtrack.2d.import_contacts(pool_name, desc, contacts = c(stage_1, ..., stage_N), fends = "<redb>/<RE>.fends")` | parallel-stage per-cell `gextract`s to N TSVs, then a single pool call. See "scHi-C pooling" below |
 | Per-coordinate 2D matrix (already binned, no fends) | `gtrack.2d.import(name, desc, file)` | lower-level than `_contacts`; takes a coord-resolution TSV directly. Used for 4DN-style 1kb contacts. Skip when you have adj+fends |
 | 2D track from a per-rectangle R data.frame | `gtrack.2d.create(name, desc, intervals, values)` | rectangles must be non-overlapping |
@@ -175,24 +175,14 @@ Query with `gtrack.array.extract(track, names_or_indices, intervals)` — pulls 
 Before any 2D contact import, the destination DB needs the restriction-enzyme fragment family for the RE used in library prep. Standard layout: `redb.<RE>_{flen, gc, map}` per-fragment 1D tracks plus a `fe<RE>_*` family produced from them. Lab corpus: 90 files across 25 projects — every new 4C/Hi-C bootstrap touches this.
 
 ```r
-# Per-fragment tracks (binsize = 0 -> sparse, one value per RE fragment).
-# flen_file / gc_file are produced by an external perl pipeline
-# (e.g. map3c/TG3C/gen_re_frags.pl); not part of misha proper.
-gtrack.import("redb.DpnII_flen", flen_file, binsize = 0)
-gtrack.import("redb.DpnII_gc",   gc_file,   binsize = 0)
-
-# Per-fragment mapability: aggregate a per-base mapability track using
-# the flen track as iterator — each output bin is one RE fragment.
-gtrack.create("redb.DpnII_map", mapab_per_base_track,
-              iterator = "redb.DpnII_flen")
-
-# Export back to text so re_frags_to_fends.pl can build the fends file
-# consumed by gtrack.2d.import_contacts later.
-gextract("redb.DpnII_map", gintervals.all(),
-         iterator = "redb.DpnII_map", file = fragmap_file)
+# Recognition sequence, not enzyme name: DpnII / MboI = GATC, HindIII = AAGCTT, NlaIII = CATG.
+# One A/C/G/T palindrome only (no GANTC, no enzyme mixtures).
+gdb.install_redb("/path/to/groot", "GATC", mapab_track = "mapab.length_50")
 ```
 
-The `<redb>/<RE>.fends` file produced downstream (`GATC.fends` for DpnII, etc.) is the `fends =` argument of every `gtrack.2d.import_contacts` call that follows.
+It writes nine text files (`GATC.frags`, `GATC.fends`, `GATC.frags_cont`, `GATC_flen`, ...) to `<groot>/seq/redb` (or `redb_dir`; required when `seq` is a link to another database) and the tracks `redb.GATC_{flen,gc,map}` and `redb.feGATC_{flen,gc,map}`. Without `mapab_track` there are no `_map` files and tracks, which umi4cPackage needs.
+
+`GATC.fends` is the `fends =` argument of every `gtrack.2d.import_contacts` call that follows. Fend numbers depend on the chromosome order of the run that made the file: never import contacts numbered by one `.fends` file with another.
 
 ## scHi-C: pool many single-cell tracks into one 2D track
 

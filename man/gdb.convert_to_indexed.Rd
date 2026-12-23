@@ -37,7 +37,7 @@ you are running into memory issues.}
 \item{threads}{Integer or NULL. Number of parallel processes used when converting
 tracks and interval sets (each worker handles one track/interval set via
 \code{parallel::mclapply}). If \code{NULL} (default), uses
-\code{min(parallel::detectCores(), 8)}. Set to \code{1} for serial execution.
+the number of CPUs this process may use, at most 8. Set to \code{1} for serial execution.
 Falls back to serial on non-Unix platforms (mclapply requires fork).}
 }
 \value{

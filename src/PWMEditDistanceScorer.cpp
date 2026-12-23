@@ -786,6 +786,201 @@ float PWMEditDistanceScorer::compute_n_mutations(const int* bidx, bool reverse) 
     return (count > 0) ? static_cast<float>(count) : std::numeric_limits<float>::quiet_NaN();
 }
 
+float PWMEditDistanceScorer::compute_window_edits_both(const int* bidx, int cap)
+{
+    // Both readings of the window must end at or below the threshold, and one substitution
+    // changes both: position i holds base c in the forward reading (column i) and its complement
+    // in the reverse one (column L - 1 - i). Minimising each reading on its own and taking the
+    // larger count undercounts, since the two searches may want different bases in one position.
+    //
+    // The count is looked for upwards from that larger count, which is a lower bound: for each
+    // number of substitutions in turn, the positions are walked keeping, for every number used so
+    // far, the pairs (forward sum, reverse sum) that no other pair of that count beats in both.
+    // A pair is dropped as soon as the substitutions still left cannot bring either reading to
+    // the threshold, which is what keeps the walk small.
+    const int L = m_pssm.length();
+    if (L == 0 || !is_globally_reachable()) {
+        return std::numeric_limits<float>::quiet_NaN();
+    }
+    cap = (cap < 0 || cap > L) ? L : cap;
+    const double T = (double)m_threshold;
+
+    // The window's two readings, and what each position can still take off each of them
+    std::vector<double>& fwd_fixed = m_both_fwd_fixed;
+    std::vector<double>& rev_fixed = m_both_rev_fixed;
+    std::vector<double>& fwd_drop = m_both_fwd_drop;
+    std::vector<double>& rev_drop = m_both_rev_drop;
+    fwd_fixed.assign(L, 0.0);
+    rev_fixed.assign(L, 0.0);
+    fwd_drop.assign(L, 0.0);
+    rev_drop.assign(L, 0.0);
+    double fwd0 = 0.0, rev0 = 0.0;
+    for (int i = 0; i < L; i++) {
+        const int b = bidx[i];
+        const double f = (double)m_score_table[i][b];
+        const double r = (double)m_score_table[L - 1 - i][3 - b];
+        fwd_fixed[i] = f;
+        rev_fixed[i] = r;
+        fwd_drop[i] = f - (double)m_col_min_scores[i];
+        rev_drop[i] = r - (double)m_col_min_scores[L - 1 - i];
+        fwd0 += f;
+        rev0 += r;
+    }
+    if (fwd0 <= T && rev0 <= T) {
+        return 0.0f;
+    }
+    if (cap == 0) {
+        return std::numeric_limits<float>::quiet_NaN();
+    }
+
+    // The positions that can take the most off the two readings first: the bounds below then
+    // cut the walk earlier
+    std::vector<int>& order = m_both_order;
+    order.resize(L);
+    for (int i = 0; i < L; i++) {
+        order[i] = i;
+    }
+    std::sort(order.begin(), order.end(), [&](int a, int b) {
+        return fwd_drop[a] + rev_drop[a] > fwd_drop[b] + rev_drop[b];
+    });
+
+    // Of the positions from step i on: what they add to each reading as they are, and the most
+    // b substitutions among them can take off it
+    const int W = L + 1;
+    std::vector<double>& suf_fwd = m_both_suf_fwd;
+    std::vector<double>& suf_rev = m_both_suf_rev;
+    std::vector<double>& best_fwd = m_both_best_fwd;   // (L + 1) x (cap + 1)
+    std::vector<double>& best_rev = m_both_best_rev;
+    suf_fwd.assign(W, 0.0);
+    suf_rev.assign(W, 0.0);
+    best_fwd.assign((size_t)W * (cap + 1), 0.0);
+    best_rev.assign((size_t)W * (cap + 1), 0.0);
+    {
+        std::vector<double> sorted_fwd, sorted_rev;   // drops of the suffix, largest first
+        sorted_fwd.reserve(L);
+        sorted_rev.reserve(L);
+        for (int i = L - 1; i >= 0; i--) {
+            const int pos = order[i];
+            suf_fwd[i] = suf_fwd[i + 1] + fwd_fixed[pos];
+            suf_rev[i] = suf_rev[i + 1] + rev_fixed[pos];
+            sorted_fwd.insert(std::lower_bound(sorted_fwd.begin(), sorted_fwd.end(),
+                                               fwd_drop[pos], std::greater<double>()),
+                              fwd_drop[pos]);
+            sorted_rev.insert(std::lower_bound(sorted_rev.begin(), sorted_rev.end(),
+                                               rev_drop[pos], std::greater<double>()),
+                              rev_drop[pos]);
+            double acc_f = 0.0, acc_r = 0.0;
+            for (int b = 0; b <= cap; b++) {
+                if (b > 0 && b <= (int)sorted_fwd.size()) {
+                    acc_f += sorted_fwd[b - 1];
+                    acc_r += sorted_rev[b - 1];
+                }
+                best_fwd[(size_t)i * (cap + 1) + b] = acc_f;
+                best_rev[(size_t)i * (cap + 1) + b] = acc_r;
+            }
+        }
+    }
+
+    // A reading that cannot be brought below on its own settles the window
+    const float fwd_alone = compute_window_edits(bidx, L, /*reverse=*/false);
+    if (std::isnan(fwd_alone)) {
+        return std::numeric_limits<float>::quiet_NaN();
+    }
+    std::vector<int> rev_bidx(L);
+    for (int i = 0; i < L; i++) {
+        rev_bidx[i] = 3 - bidx[L - 1 - i];
+    }
+    const float rev_alone = compute_window_edits(rev_bidx.data(), L, /*reverse=*/false);
+    if (std::isnan(rev_alone)) {
+        return std::numeric_limits<float>::quiet_NaN();
+    }
+    const int lower = (int)std::max(fwd_alone, rev_alone);
+    if (lower > cap) {
+        return std::numeric_limits<float>::quiet_NaN();
+    }
+
+    for (int target = lower; target <= cap; target++) {
+        m_both_cur.assign(target + 1, {});
+        m_both_next.assign(target + 1, {});
+        m_both_cur[0].emplace_back(0.0, 0.0);
+
+        for (int step = 0; step < L; step++) {
+            const int pos = order[step];
+            const int orig = bidx[pos];
+            const int rev_col = L - 1 - pos;
+            for (auto& level : m_both_next) {
+                level.clear();
+            }
+            const double rest_fwd = suf_fwd[step + 1];
+            const double rest_rev = suf_rev[step + 1];
+            const double* bf = best_fwd.data() + (size_t)(step + 1) * (cap + 1);
+            const double* br = best_rev.data() + (size_t)(step + 1) * (cap + 1);
+            for (int k = 0; k <= target; k++) {
+                const int left = target - k;
+                for (const auto& p : m_both_cur[k]) {
+                    for (int c = 0; c < 4; c++) {
+                        const int k2 = k + (c == orig ? 0 : 1);
+                        if (k2 > target) {
+                            continue;
+                        }
+                        const double f = p.first + (double)m_score_table[pos][c];
+                        const double r = p.second + (double)m_score_table[rev_col][3 - c];
+                        const int budget = left - (k2 - k);
+                        if (f + rest_fwd - bf[budget] > T || r + rest_rev - br[budget] > T) {
+                            continue;   // the substitutions left cannot finish this pair
+                        }
+                        m_both_next[k2].emplace_back(f, r);
+                    }
+                }
+            }
+
+            // Keep, for each count, the pairs no pair of that count or a smaller one beats in both
+            m_both_merged.clear();
+            bool any = false;
+            for (int k = 0; k <= target; k++) {
+                auto& level = m_both_next[k];
+                if (!level.empty()) {
+                    std::sort(level.begin(), level.end());
+                    size_t kept = 0;
+                    double best_rev_val = std::numeric_limits<double>::infinity();
+                    for (size_t j = 0; j < level.size(); j++) {
+                        if (level[j].second >= best_rev_val) {
+                            continue;
+                        }
+                        bool beaten = false;
+                        for (const auto& m : m_both_merged) {
+                            if (m.first <= level[j].first && m.second <= level[j].second) {
+                                beaten = true;
+                                break;
+                            }
+                        }
+                        if (beaten) {
+                            continue;
+                        }
+                        best_rev_val = level[j].second;
+                        level[kept++] = level[j];
+                    }
+                    level.resize(kept);
+                    m_both_merged.insert(m_both_merged.end(), level.begin(), level.end());
+                }
+                any = any || !level.empty();
+            }
+            if (!any) {
+                break;      // no pair of this many substitutions can finish
+            }
+            m_both_cur.swap(m_both_next);
+            if (step == L - 1) {
+                for (int k = 0; k <= target; k++) {
+                    if (!m_both_cur[k].empty()) {
+                        return (float)k;
+                    }
+                }
+            }
+        }
+    }
+    return std::numeric_limits<float>::quiet_NaN();
+}
+
 float PWMEditDistanceScorer::compute_n_mutations_both(const int* fwd_bidx, const int* rev_bidx) {
     // Both strands of one window, as one genomic substitution changes both: the forward strand reads
     // window base i in column i, the reverse strand reads its complement (3 - b) in column L - 1 - i.
@@ -872,11 +1067,12 @@ PWMEditDistanceScorer::ScanMetrics PWMEditDistanceScorer::evaluate_windows(const
         return true;
     };
 
-    // For direction=BELOW with bidirectional scanning: a genomic substitution
-    // affects both strands, so we need enough edits to bring the *harder* strand
-    // below the threshold. Take max across strands at each position, then min
-    // across positions. (For ABOVE, min across strands is correct: any one strand
-    // reaching the threshold suffices.)
+    // For direction=BELOW with bidirectional scanning: a genomic substitution changes both
+    // readings of a window and both must end at or below the threshold, so the substitutions are
+    // searched for jointly (compute_window_edits_both). Minimising each reading on its own and
+    // taking the larger count undercounts: the two searches may want different bases in the same
+    // position. (For ABOVE, min across strands is correct: any one strand reaching the threshold
+    // suffices.)
     const bool below_bidirect = is_below() && scan_forward && scan_reverse && (need_min || need_n_mutations);
 
     // A window starts where at least min_window bases remain: motif_length, or fewer at a chromosome end
@@ -986,23 +1182,41 @@ PWMEditDistanceScorer::ScanMetrics PWMEditDistanceScorer::evaluate_windows(const
             const bool fwd_kept = passes_score_filter(window_start, seq_avail, /*reverse=*/false);
             const bool rev_kept = passes_score_filter(window_start, seq_avail, /*reverse=*/true);
             if (need_min && (fwd_kept || rev_kept)) {
-                float fwd_edits = std::numeric_limits<float>::quiet_NaN();
-                float rev_edits = std::numeric_limits<float>::quiet_NaN();
-                bool failed = false;
-                if (fwd_kept) {
-                    fwd_edits = compute_window_edits(fwd_bidx.data() + offset, seq_avail, /*reverse=*/false);
-                    failed = std::isnan(fwd_edits);
-                }
-                if (!failed && rev_kept) {
-                    rev_edits = compute_window_edits(rev_bidx.data() + offset, seq_avail, /*reverse=*/true);
-                    failed = std::isnan(rev_edits);
-                }
-                if (!failed) {
-                    // The harder strand decides; a tie goes to the forward strand
-                    if (!rev_kept || (fwd_kept && fwd_edits >= rev_edits)) {
-                        maybe_update_min(fwd_edits, offset, +1);
-                    } else {
-                        maybe_update_min(rev_edits, offset, -1);
+                if (fwd_kept && rev_kept && m_max_indels == 0) {
+                    // Both readings must end below: one search over both, reported as the
+                    // forward strand (the edits are genomic, so neither strand "wins")
+                    int cap = (m_max_edits >= 1) ? m_max_edits : -1;
+                    if (!std::isnan(metrics.min_edits)) {
+                        const int beat = (int)metrics.min_edits - 1;
+                        cap = (cap < 0 || beat < cap) ? beat : cap;
+                        if (cap < 0) {
+                            continue;   // no window can beat the best one so far
+                        }
+                    }
+                    const float edits = compute_window_edits_both(fwd_bidx.data() + offset, cap);
+                    maybe_update_min(edits, offset, +1);
+                } else {
+                    // With indels the readings are aligned apart, and a reading the score filter
+                    // removes is not a current match: the kept reading alone decides, and one
+                    // that cannot be brought below leaves the window out
+                    float fwd_edits = std::numeric_limits<float>::quiet_NaN();
+                    float rev_edits = std::numeric_limits<float>::quiet_NaN();
+                    bool failed = false;
+                    if (fwd_kept) {
+                        fwd_edits = compute_window_edits(fwd_bidx.data() + offset, seq_avail, /*reverse=*/false);
+                        failed = std::isnan(fwd_edits);
+                    }
+                    if (!failed && rev_kept) {
+                        rev_edits = compute_window_edits(rev_bidx.data() + offset, seq_avail, /*reverse=*/true);
+                        failed = std::isnan(rev_edits);
+                    }
+                    if (!failed) {
+                        // The harder strand decides; a tie goes to the forward strand
+                        if (!rev_kept || (fwd_kept && fwd_edits >= rev_edits)) {
+                            maybe_update_min(fwd_edits, offset, +1);
+                        } else {
+                            maybe_update_min(rev_edits, offset, -1);
+                        }
                     }
                 }
             }
@@ -1127,10 +1341,18 @@ PWMEditDistanceScorer::ScanMetrics PWMEditDistanceScorer::evaluate_windows(const
             int seq_avail = std::min(static_cast<int>(target_length - metrics.best_pwm_index),
                                      acgt_run[metrics.best_pwm_index]);
             bool is_reverse = metrics.best_pwm_direction < 0;
-            const int* bidx = is_reverse
-                ? rev_bidx.data() + metrics.best_pwm_index
-                : fwd_bidx.data() + metrics.best_pwm_index;
-            metrics.best_pwm_edits = compute_window_edits(bidx, seq_avail, is_reverse);
+            if (is_below() && scan_forward && scan_reverse && m_max_indels == 0 &&
+                passes_score_filter(seq_data + metrics.best_pwm_index, seq_avail, !is_reverse)) {
+                // both readings of the window must end below the threshold; one that the score filter
+                // removes is not a current match, and the best one then decides on its own
+                metrics.best_pwm_edits = compute_window_edits_both(
+                    fwd_bidx.data() + metrics.best_pwm_index, (m_max_edits >= 1) ? m_max_edits : -1);
+            } else {
+                const int* bidx = is_reverse
+                    ? rev_bidx.data() + metrics.best_pwm_index
+                    : fwd_bidx.data() + metrics.best_pwm_index;
+                metrics.best_pwm_edits = compute_window_edits(bidx, seq_avail, is_reverse);
+            }
         }
         metrics.best_pwm_position = encode_position(metrics.best_pwm_index,
                                                     target_length,

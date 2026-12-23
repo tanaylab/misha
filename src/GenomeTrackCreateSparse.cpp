@@ -1,3 +1,4 @@
+#include <cinttypes>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -90,7 +91,7 @@ SEXP gtrack_create_sparse(SEXP _track, SEXP _intervs, SEXP _values, SEXP _envir)
 			verror("Values argument is not numeric");
 
 		if (Rf_length(_values) != (int)intervs.size())
-			verror("Number of intervals (%ld) does not match the number of values (%d)", intervs.size(), (int)Rf_length(_values));
+			verror("Number of intervals (%" PRId64 ") does not match the number of values (%d)", intervs.size(), (int)Rf_length(_values));
 
 		const char *track = CHAR(STRING_ELT(_track, 0));
 

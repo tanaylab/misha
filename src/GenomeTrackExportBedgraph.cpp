@@ -17,6 +17,7 @@
 #include <thread>
 #include <vector>
 
+#include "CpuCount.h"
 #include "rdbinterval.h"
 #include "rdbutils.h"
 
@@ -358,8 +359,7 @@ SEXP gtrack_bedgraph_lines(SEXP _chrom, SEXP _start, SEXP _end, SEXP _value, SEX
 		unsigned num_threads = 1;
 		if (chrom_is_factor && end - begin >= 200000) {
 			IntervUtils iu(_envir);
-			unsigned hw = std::thread::hardware_concurrency();
-			num_threads = min<unsigned>({ hw ? hw : 1, (unsigned)max<uint64_t>(iu.get_max_processes(), 1), 8 });
+			num_threads = min<unsigned>({ (unsigned)process_cpu_count(), (unsigned)max<uint64_t>(iu.get_max_processes(), 1), 8 });
 		}
 
 		// A part's exception (bad_alloc, say) is kept and raised here once every thread is joined:

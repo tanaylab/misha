@@ -184,6 +184,7 @@ gintervals.pwm_hits <- function(intervals = NULL,
                                 strand = 1L,
                                 prior = 0.01,
                                 extend = TRUE) {
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     if (is.null(intervals) || is.null(pssm)) {
         stop("Usage: gintervals.pwm_hits(intervals, pssm, score.thresh, bidirect = TRUE, strand = 1, prior = 0.01, extend = TRUE)", call. = FALSE)
     }
@@ -204,7 +205,6 @@ gintervals.pwm_hits <- function(intervals = NULL,
         strand = strand, score.thresh = score.thresh
     ))
 
-    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
     res <- .gcall("C_gintervals_pwm_hits", intervals, params, .misha_env())
     if (is.null(res)) {
         return(NULL)

@@ -24,6 +24,7 @@
 #include <unistd.h>
 #include <vector>
 
+#include "CpuCount.h"
 #include "rdbinterval.h"
 #include "rdbutils.h"
 #include "GenomeTrack.h"
@@ -259,16 +260,14 @@ static IntervalsJoinMode parse_intervals_join(SEXP _intervals_join) {
 }
 
 // Pick a reasonable thread count for parallel column gathering. Capped by
-// hardware concurrency and by gmax.processes (so users keep one knob to tune
+// the CPUs of the process and by gmax.processes (so users keep one knob to tune
 // total in-process parallelism). Returns >= 1.
 static unsigned pick_gather_threads(IntervUtils &iu, R_xlen_t nrows, int n_in)
 {
 	// No benefit from threads for tiny outputs.
 	if (nrows < 200000 || n_in <= 1)
 		return 1;
-	unsigned hw = std::thread::hardware_concurrency();
-	if (hw == 0)
-		hw = 1;
+	unsigned hw = process_cpu_count();
 	unsigned cap = (unsigned)iu.get_max_processes();
 	if (cap == 0)
 		cap = hw;

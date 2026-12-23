@@ -232,8 +232,11 @@ test_that("every rescue_ALLGENOME() call is given substitute() of the argument",
         }
     }
     expect_gt(length(calls), 30)
+    # or the expression itself, for intervals given as the last of the ... arguments
+    last_arg <- quote(args[[length(args)]])
     for (cl in calls) {
-        expect_true(is.call(cl[[3]]) && identical(cl[[3]][[1]], as.name("substitute")), info = deparse(cl))
+        by_name <- is.call(cl[[3]]) && identical(cl[[3]][[1]], as.name("substitute"))
+        expect_true(by_name || identical(cl[[3]], last_arg), info = deparse(cl))
     }
 })
 

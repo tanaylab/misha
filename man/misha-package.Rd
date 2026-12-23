@@ -34,7 +34,8 @@ processes in KB before the limiting algorithm is invoked. \cr \tab \tab
 NA or a negative value is an error. When gmax.data.size sets no \cr \tab \tab
 limit, it also bounds the shared memory for the results of \cr \tab \tab
 child processes (half the RAM at most) and gquantiles' samples. \cr
-gmax.processes \tab AUTO \tab Auto-configured to min(32, 70\% of CPU cores). \cr \tab
+gmax.processes \tab AUTO \tab Auto-configured to min(32, 70\% of the CPU cores that \cr \tab \tab
+the R session may use: its affinity mask and cgroup limit). \cr \tab
 \tab Maximal number of processes for multitasking. Each is a fork of \cr
 \tab \tab the R session; from a session holding 20 GB in 4 KB pages \cr
 \tab \tab a fork took 0.7 s (see the user manual). \cr gmax.processes2core

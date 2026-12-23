@@ -25,6 +25,15 @@ void GenomeTrackComputed::set_computer(Computer2D* computer)
 
 void GenomeTrackComputed::read_interval(const Rectangle &interval, const DiagonalBand &band)
 {
+	if (has_object_functions()) {
+		const bool has_data = m_bfile.opened();
+		if (has_data)
+			load();
+		read_objects(has_data ? &m_qtree : NULL, interval, band);
+		if (has_only_object_functions())
+			return;
+	}
+
 	if (m_bfile.opened()) {
 		ComputedQuadTree::Stat result;
 		int64_t nan_area;

@@ -1,3 +1,4 @@
+#include <cinttypes>
 #include <cstdint>
 #include "port.h"
 
@@ -765,7 +766,7 @@ SEXP gtrack_liftover(SEXP _track,
 						mapping_meta.clear();
 						hint = chain_intervs.map_interval(src_interval, tgt_intervals, hint, &mapping_meta);
 						if (!tgt_intervals.empty() && mapping_meta.size() != tgt_intervals.size())
-							TGLError("Metadata size mismatch: %zu vs %zu", mapping_meta.size(), tgt_intervals.size());
+							TGLError("Metadata size mismatch: %zu vs %" PRIu64, mapping_meta.size(), tgt_intervals.size());
 						for (size_t idx = 0; idx < tgt_intervals.size(); ++idx) {
 							// Aggregation dedup key = (chain id, source bin index i). Pieces of
 							// the SAME source bin split by "agg" target segmentation share the key

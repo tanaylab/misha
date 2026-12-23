@@ -19,20 +19,23 @@ using namespace std;
 // back into the code that had already given up. Each function therefore throws the exception
 // itself if the handler comes back, which is what makes [[noreturn]] - and everything built
 // on it, such as rdb::verror - true by construction rather than by convention.
+//
+// The format attribute makes the compiler check the arguments against the format (-Wformat). Without it a
+// 64-bit value passed for %d is not reported and prints garbage. Counts are cast to the type of their format.
 
-void TGLAssert(bool cond, const char *format, ...);
+[[gnu::format(printf, 2, 3)]] void TGLAssert(bool cond, const char *format, ...);
 
-void TGLAssert(bool cond, int errcode, const char *format, ...);
+[[gnu::format(printf, 3, 4)]] void TGLAssert(bool cond, int errcode, const char *format, ...);
 
-[[noreturn]] void TGLError(const char *format, ...);
+[[noreturn, gnu::format(printf, 1, 2)]] void TGLError(const char *format, ...);
 
-[[noreturn]] void TGLError(int errcode, const char *format, ...);
+[[noreturn, gnu::format(printf, 2, 3)]] void TGLError(int errcode, const char *format, ...);
 
 template <typename T>
-[[noreturn]] void TGLError(const char *format, ...);
+[[noreturn, gnu::format(printf, 1, 2)]] void TGLError(const char *format, ...);
 
 template <typename T>
-[[noreturn]] void TGLError(int errcode, const char *format, ...);
+[[noreturn, gnu::format(printf, 2, 3)]] void TGLError(int errcode, const char *format, ...);
 
 
 // ------------------- TGLException --------------
