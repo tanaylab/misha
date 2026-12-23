@@ -6,6 +6,7 @@
 * `gtrack.2d.gen_insu_track()` takes `ignore_below`, as the lab's Hi-C scripts pass it.
 * New `gpileup()` sums the cis contacts of POINTS tracks on a grid around each anchor, as in PyMisha, without building a rectangle per anchor and cell. Replicate tracks can be pooled, anchors summed, and chromosomes run in parallel.
 * `gtrack.2d.import_contacts()` reads 4DN `.pairs` files (plain, gzipped or bgzipped) and gains `min.mapq`.
+* `gtrack.2d.import_contacts()` accepts `fends` with `.pairs` files: reads are assigned to restriction fragment ends.
 * New `gtrack.2d.export_cool()` writes 2D contact tracks to `.cool` and `.mcool` files, for cooler, cooltools and HiGlass (needs the hdf5r package).
 * New `gdb.install_redb()` creates the restriction fragment files and tracks of a genome and an enzyme, as umi4cPackage's Perl scripts do.
 * The Genomes vignette explains how to get a mappability track for a genome, for the `mapab_track` of `gdb.install_redb()`.
