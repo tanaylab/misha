@@ -4,6 +4,7 @@
  * In-memory track implementation with count-based statistics (matching GenomeTrackSparse)
  */
 
+#include <cinttypes>
 #include "GenomeTrackInMemory.h"
 #include "TGLException.h"
 #include <algorithm>
@@ -25,7 +26,7 @@ void GenomeTrackInMemory::init_from_data(
 {
 	if (intervals.size() != vals.size()) {
 		TGLError<GenomeTrackInMemory>(
-			"Intervals and values must have the same size: %zu vs %zu",
+			"Intervals and values must have the same size: %" PRIu64 " vs %zu",
 			intervals.size(), vals.size());
 	}
 

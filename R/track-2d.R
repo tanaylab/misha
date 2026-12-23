@@ -83,19 +83,20 @@
 #'
 #' @export gtrack.2d.create
 gtrack.2d.create <- function(track = NULL, description = NULL, intervals = NULL, values = NULL) {
-    if (is.null(substitute(track)) || is.null(description) || is.null(intervals) || is.null(values)) {
-        stop("Usage: gtrack.2d.create(track, description, intervals, values)", call. = FALSE)
-    }
-    .gcheckroot()
-
     # Capture the deparsed argument expressions for `created.by` BEFORE reassigning
     # `intervals` below - otherwise substitute(intervals) deparses the data frame value.
     # nlines = 1: the first line is all that is kept, and a data frame or a vector passed by
     # value (do.call) would be deparsed whole - seconds per million values.
     intervalsstr <- deparse(substitute(intervals), width.cutoff = 500, nlines = 1)
     valuesstr <- deparse(substitute(values), width.cutoff = 500, nlines = 1)
+    intervals <- rescue_ALLGENOME(intervals, substitute(intervals))
 
-    intervals <- .gscope_expand_2d(rescue_ALLGENOME(intervals, substitute(intervals)))
+    if (is.null(substitute(track)) || is.null(description) || is.null(intervals) || is.null(values)) {
+        stop("Usage: gtrack.2d.create(track, description, intervals, values)", call. = FALSE)
+    }
+    .gcheckroot()
+
+    intervals <- .gscope_expand_2d(intervals)
 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
     .gconfirmtrackcreate(trackstr)
@@ -363,7 +364,8 @@ gtrack.2d.import <- function(track = NULL, description = NULL, file = NULL) {
 #' @param track track name
 #' @param description a character string description
 #' @param contacts vector of contacts files
-#' @param fends name of fragment ends file
+#' @param fends name of fragment ends file, such as the '.fends' file of
+#' \code{\link{gdb.install_redb}}
 #' @param allow.duplicates if 'TRUE' duplicated contacts are allowed
 #' @param min.mapq minimal mapping quality of an imported read pair of a
 #' '.pairs' file: a line is skipped unless both its 'mapq1' and 'mapq2' are at
@@ -457,7 +459,10 @@ gtrack.2d.import_contacts <- function(track = NULL, description = NULL, contacts
 #' no contact across it is \code{NaN} where a patched one-track copy writes
 #' \code{-Inf}. The copies write a 'Sparse' track of the same bins. They read
 #' each window sum as a float, so where the values are not whole numbers theirs
-#' differ from these in the last digits.
+#' differ from these in the last digits. The values are those the copies give
+#' with misha up to 5.24.0; with later versions, whose 2D band ends one base
+#' earlier, the copies miss the contacts at \code{x = e - 1} and at
+#' \code{y = s}.
 #'
 #' Chromosomes are split across up to \code{getOption("gmax.processes")}
 #' worker processes when \code{gmultitasking} is on. The contacts of a
@@ -470,6 +475,13 @@ gtrack.2d.import_contacts <- function(track = NULL, description = NULL, contacts
 #' @param min_diag_d contacts with \code{y - x <= min_diag_d} (near the
 #' diagonal) are not counted. Less than \code{2 * scale}
 #' @param new_track name of the new track (a character string)
+#' @param ignore_below as in the lab's Hi-C code: contacts with
+#' \code{y - x <= ignore_below} are not counted either, and \code{ins} leaves
+#' out the last 'ignore_below' bases of the bin for \code{x} and its first
+#' 'ignore_below' bases for \code{y}: it sums
+#' \code{[s - scale, e - ignore_below) x [s + ignore_below, e + scale)}. When it
+#' is less than 'min_diag_d', only the second applies. Less than
+#' \code{2 * scale} and than \code{res - 1}
 #' @param description description of the new track; by default (\code{NULL}) one
 #' that names the tracks and the parameters
 #' @return None.
@@ -490,9 +502,9 @@ gtrack.2d.import_contacts <- function(track = NULL, description = NULL, contacts
 #' gtrack.rm("rects_insu", force = TRUE)
 #'
 #' @export gtrack.2d.gen_insu_track
-gtrack.2d.gen_insu_track <- function(track_nm, scale, res, min_diag_d = 1000, new_track, description = NULL) {
+gtrack.2d.gen_insu_track <- function(track_nm, scale, res, min_diag_d = 1000, new_track, ignore_below = 0, description = NULL) {
     if (missing(track_nm) || missing(scale) || missing(res) || missing(new_track)) {
-        stop("Usage: gtrack.2d.gen_insu_track(track_nm, scale, res, min_diag_d = 1000, new_track, description = NULL)", call. = FALSE)
+        stop("Usage: gtrack.2d.gen_insu_track(track_nm, scale, res, min_diag_d = 1000, new_track, ignore_below = 0, description = NULL)", call. = FALSE)
     }
     .gcheckroot()
 
@@ -523,6 +535,13 @@ gtrack.2d.gen_insu_track <- function(track_nm, scale, res, min_diag_d = 1000, ne
     if (min_diag_d >= 2 * scale) {
         stop("min_diag_d must be less than 2 * scale", call. = FALSE)
     }
+    ignore_below <- whole(ignore_below, "ignore_below", 0)
+    if (ignore_below >= 2 * scale) {
+        stop("ignore_below must be less than 2 * scale", call. = FALSE)
+    }
+    if (ignore_below > 0 && res <= ignore_below + 1) {
+        stop("ignore_below must be less than res - 1", call. = FALSE)
+    }
     if (!is.character(new_track) || length(new_track) != 1 || is.na(new_track)) {
         stop("new_track must be a track name", call. = FALSE)
     }
@@ -532,6 +551,9 @@ gtrack.2d.gen_insu_track <- function(track_nm, scale, res, min_diag_d = 1000, ne
             "Insulation of %s: scale %s, res %s, min_diag_d %s",
             paste(track_nm, collapse = ", "), num(scale), num(res), num(min_diag_d)
         )
+        if (ignore_below > 0) {
+            description <- sprintf("%s, ignore_below %s", description, num(ignore_below))
+        }
     } else if (!is.character(description) || length(description) != 1 || is.na(description)) {
         stop("description must be a character string", call. = FALSE)
     }
@@ -543,7 +565,7 @@ gtrack.2d.gen_insu_track <- function(track_nm, scale, res, min_diag_d = 1000, ne
         if (!.gwith_umask(dir.create(dir, mode = "0777"))) {
             stop(sprintf("Failed to create a directory %s", dir), call. = FALSE)
         }
-        .gtrack.2d.insu_files(track_nm, dir, scale, res, min_diag_d)
+        .gtrack.2d.insu_files(track_nm, dir, scale, res, min_diag_d, ignore_below)
     })
 
     final_dir <- .track_dir(new_track)
@@ -556,8 +578,9 @@ gtrack.2d.gen_insu_track <- function(track_nm, scale, res, min_diag_d = 1000, ne
                 names_str <- sprintf("c(%s)", names_str)
             }
             .gtrack_set_created_attrs(new_track, description, sprintf(
-                "gtrack.2d.gen_insu_track(%s, %s, %s, min_diag_d = %s, new_track = \"%s\", description)",
-                names_str, num(scale), num(res), num(min_diag_d), new_track
+                "gtrack.2d.gen_insu_track(%s, %s, %s, min_diag_d = %s, new_track = \"%s\"%s, description)",
+                names_str, num(scale), num(res), num(min_diag_d), new_track,
+                if (ignore_below > 0) sprintf(", ignore_below = %s", num(ignore_below)) else ""
             ), NULL)
 
             # If database is indexed, automatically convert the track to indexed format
@@ -582,10 +605,10 @@ gtrack.2d.gen_insu_track <- function(track_nm, scale, res, min_diag_d = 1000, ne
 }
 
 # Writes the files of an insulation track into 'dir', the chromosomes split among forked jobs
-.gtrack.2d.insu_files <- function(tracks, dir, scale, res, min_diag_d) {
+.gtrack.2d.insu_files <- function(tracks, dir, scale, res, min_diag_d, ignore_below) {
     # 10 is k_reg, the regularization of the ratio in the copies
     write <- function(chroms) {
-        .gcall("C_gen_insu_track", tracks, dir, chroms, scale, res, min_diag_d, 10, .misha_env())
+        .gcall("C_gen_insu_track", tracks, dir, chroms, scale, res, min_diag_d, ignore_below, 10, .misha_env())
         TRUE
     }
     sizes <- gintervals.all()

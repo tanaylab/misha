@@ -94,7 +94,7 @@ extern "C" {
     extern SEXP gtrackdist_multitask(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrack_import_contacts(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrackimport_mappedseq(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
-    extern SEXP gtrackimportwig(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP gtrackimport(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gimport_check_chroms(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gintervals_import_bigwig(SEXP, SEXP, SEXP);
     extern SEXP gintervals_import_bigbed(SEXP, SEXP);
@@ -108,7 +108,11 @@ extern "C" {
     extern SEXP parquet_columns(SEXP, SEXP, SEXP);
     extern SEXP parquet_field_metadata(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrackinfo(SEXP, SEXP, SEXP);
+    extern SEXP gprocess_cpu_count(SEXP, SEXP);
+    extern SEXP gprocess_memory_limit(SEXP, SEXP);
     extern SEXP gtrack_prefetch(SEXP, SEXP, SEXP, SEXP);
+    extern SEXP gredb_write_frags(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP gredb_write_map(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_cool_num_points(SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_cool_read(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_cool_coarsen(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -145,7 +149,7 @@ extern "C" {
     extern SEXP C_gvariants_reach(SEXP, SEXP);
     extern SEXP C_gextract_variants(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_gpileup(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
-    extern SEXP C_gen_insu_track(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP C_gen_insu_track(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_gseq_edited(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_potts_score_codes_cmp(SEXP, SEXP);
     extern SEXP C_split_by_range_shares(SEXP, SEXP, SEXP);
@@ -169,6 +173,7 @@ extern "C" {
     extern SEXP C_test_file_size_limit(SEXP);
     extern SEXP C_test_address_space_limit(SEXP);
     extern SEXP C_test_readahead_stats(SEXP, SEXP);
+    extern SEXP C_test_import_sort_records(SEXP);
     extern SEXP C_test_2d_whole_pair(SEXP);
     extern SEXP C_take_write_error(SEXP);
     extern SEXP C_gfile_ids(SEXP);
@@ -269,7 +274,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"gtrackdist_multitask", (DL_FUNC)&gtrackdist_multitask, 7},
     {"gtrack_import_contacts", (DL_FUNC)&gtrack_import_contacts, 7},
     {"gtrackimport_mappedseq", (DL_FUNC)&gtrackimport_mappedseq, 11},
-    {"gtrackimportwig", (DL_FUNC)&gtrackimportwig, 7},
+    {"gtrackimport", (DL_FUNC)&gtrackimport, 10},
     {"gimport_check_chroms", (DL_FUNC)&gimport_check_chroms, 4},
     {"gintervals_import_bigwig", (DL_FUNC)&gintervals_import_bigwig, 3},
     {"gintervals_import_bigbed", (DL_FUNC)&gintervals_import_bigbed, 2},
@@ -283,7 +288,11 @@ static const R_CallMethodDef CallEntries[] = {
     {"parquet_columns", (DL_FUNC)&parquet_columns, 3},
     {"parquet_field_metadata", (DL_FUNC)&parquet_field_metadata, 4},
     {"gtrackinfo", (DL_FUNC)&gtrackinfo, 3},
+    {"gprocess_cpu_count", (DL_FUNC)&gprocess_cpu_count, 2},
+    {"gprocess_memory_limit", (DL_FUNC)&gprocess_memory_limit, 2},
     {"gtrack_prefetch", (DL_FUNC)&gtrack_prefetch, 4},
+    {"gredb_write_frags", (DL_FUNC)&gredb_write_frags, 8},
+    {"gredb_write_map", (DL_FUNC)&gredb_write_map, 9},
     {"C_cool_num_points", (DL_FUNC)&C_cool_num_points, 4},
     {"C_cool_read", (DL_FUNC)&C_cool_read, 9},
     {"C_cool_coarsen", (DL_FUNC)&C_cool_coarsen, 8},
@@ -320,7 +329,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_gvariants_reach", (DL_FUNC)&C_gvariants_reach, 2},
     {"C_gextract_variants", (DL_FUNC)&C_gextract_variants, 7},
     {"C_gpileup", (DL_FUNC)&C_gpileup, 8},
-    {"C_gen_insu_track", (DL_FUNC)&C_gen_insu_track, 8},
+    {"C_gen_insu_track", (DL_FUNC)&C_gen_insu_track, 9},
     {"C_gseq_edited", (DL_FUNC)&C_gseq_edited, 9},
     {"C_potts_score_codes_cmp", (DL_FUNC)&C_potts_score_codes_cmp, 2},
     {"C_split_by_range_shares", (DL_FUNC)&C_split_by_range_shares, 3},
@@ -343,6 +352,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_test_file_size_limit", (DL_FUNC)&C_test_file_size_limit, 1},
     {"C_test_address_space_limit", (DL_FUNC)&C_test_address_space_limit, 1},
     {"C_test_readahead_stats", (DL_FUNC)&C_test_readahead_stats, 2},
+    {"C_test_import_sort_records", (DL_FUNC)&C_test_import_sort_records, 1},
     {"C_test_2d_whole_pair", (DL_FUNC)&C_test_2d_whole_pair, 1},
     {"C_take_write_error", (DL_FUNC)&C_take_write_error, 1},
     {"C_gfile_ids", (DL_FUNC)&C_gfile_ids, 1},

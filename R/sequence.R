@@ -687,10 +687,13 @@ gseq.potts <- function(seqs, model, mode = c("lse", "max", "pos", "count"),
 #'   \code{score.thresh}; \code{"below"} finds minimum edits to bring score
 #'   below \code{score.thresh}. With \code{"below"} and \code{bidirect = TRUE},
 #'   as in the \code{pwm.edit_distance} virtual track, both strand readings of a
-#'   window must end up below the threshold, so the strand needing more edits
-#'   decides \code{n_edits} (a strand that cannot be brought below makes the
-#'   window unreachable); the reported edits and \code{strand} are those of that
-#'   strand's reading, and the edits are what disrupts that reading.
+#'   window must end up below the threshold. A substitution changes both, so the
+#'   substitutions are searched for over the two readings at once, and a window
+#'   that cannot be brought below on both is left out. The window is reported as
+#'   its forward reading: \code{strand} is 1, and \code{window_seq}, the scores
+#'   and each edit's \code{gain} are those of that reading. With
+#'   \code{max_indels > 0} the readings are aligned separately and the strand
+#'   that needs more edits decides and is reported.
 #' @return A data frame (long format) with one row per edit, containing columns:
 #' \describe{
 #'   \item{seq_idx}{Index into input sequences/intervals (1-based)}
@@ -1034,7 +1037,9 @@ gseq.kmer <- function(seqs,
 #'        from an interval into an adjacent one is not counted.
 #' @param k Integer k-mer size (1-10). Default is 6.
 #' @param mask Optional intervals to exclude from counting. A k-mer that
-#'        overlaps the mask is not counted.
+#'        overlaps the mask is not counted. The mask names genome positions,
+#'        also for a strand -1 interval, whose sequence is read reverse
+#'        complemented.
 #'
 #' @return A data frame with columns:
 #'   \describe{

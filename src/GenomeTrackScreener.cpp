@@ -476,12 +476,12 @@ SEXP gscreen_multitask(SEXP _expr, SEXP _intervals, SEXP _iterator_policy, SEXP 
 		clear_pending_diagnostics(_envir);
 		single_shard = true;
 	} catch (TGLException &e) {
-		string msg(e.msg());
 		// Only the parent may re-run the call serially: returning from a child process
 		// hands control back to R inside the fork, and the child then exits through R's
 		// own shutdown, deleting the session tempdir out from under the parent.
-		// rerror() publishes the message to the parent, which retries.
-		if (msg.find("Result size exceeded the maximal allowed") != string::npos && !RdbInitializer::is_kid()) {
+		// rerror() publishes the message to the parent, which retries. Not for a result over
+		// half the job's memory limit: one process may be killed for it.
+		if (RdbInitializer::reruns_in_one_process(e.msg())) {
 			return C_gscreen(_expr, _intervals, _iterator_policy, _band, _intervals_set_out, _envir);
 		}
 		rerror("%s", e.msg());

@@ -1,3 +1,4 @@
+#include <cinttypes>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -70,6 +71,54 @@ unsigned get_empty_chrom_workers()
 
 } // namespace
 
+void create_empty_sparse_files(const vector<string> &paths)
+{
+	if (paths.empty())
+		return;
+
+	const int32_t sig = GenomeTrack::FORMAT_SIGNATURES[GenomeTrack::SPARSE];
+	unsigned nworkers = get_empty_chrom_workers();
+	if (nworkers == 0)
+		nworkers = 1;
+	if (nworkers > (unsigned)paths.size())
+		nworkers = (unsigned)paths.size();
+
+	std::atomic<int> first_errno{0};
+
+	if (nworkers <= 1) {
+		for (const auto &p : paths)
+			write_empty_sparse_signature(p, sig, first_errno);
+	} else {
+		std::atomic<size_t> next{0};
+		auto worker = [&]() {
+			for (;;) {
+				size_t i = next.fetch_add(1, std::memory_order_relaxed);
+				if (i >= paths.size())
+					return;
+				write_empty_sparse_signature(paths[i], sig, first_errno);
+			}
+		};
+		// As many threads as start: a thread that cannot start (e.g. under a limit of
+		// processes) leaves its files to the others and to this thread, as the workers
+		// take the next path until none is left. An exception here with joinable threads
+		// alive would abort R.
+		std::vector<std::thread> threads;
+		try {
+			threads.reserve(nworkers - 1);
+			for (unsigned t = 0; t < nworkers - 1; ++t)
+				threads.emplace_back(worker);
+		} catch (...) {
+		}
+		worker();
+		for (auto &th : threads)
+			th.join();
+	}
+
+	int e = first_errno.load();
+	if (e != 0)
+		TGLError("Failed to create empty chromosome track file: %s", strerror(e));
+}
+
 extern "C" {
 
 SEXP gtrack_create_sparse(SEXP _track, SEXP _intervs, SEXP _values, SEXP _envir)
@@ -90,7 +139,7 @@ SEXP gtrack_create_sparse(SEXP _track, SEXP _intervs, SEXP _values, SEXP _envir)
 			verror("Values argument is not numeric");
 
 		if (Rf_length(_values) != (int)intervs.size())
-			verror("Number of intervals (%ld) does not match the number of values (%d)", intervs.size(), (int)Rf_length(_values));
+			verror("Number of intervals (%" PRId64 ") does not match the number of values (%d)", intervs.size(), (int)Rf_length(_values));
 
 		const char *track = CHAR(STRING_ELT(_track, 0));
 
@@ -133,49 +182,7 @@ SEXP gtrack_create_sparse(SEXP _track, SEXP _intervs, SEXP _values, SEXP _envir)
 				}
 			}
 
-			if (!paths.empty()) {
-				const int32_t sig = GenomeTrack::FORMAT_SIGNATURES[GenomeTrack::SPARSE];
-				unsigned nworkers = get_empty_chrom_workers();
-				if (nworkers == 0)
-					nworkers = 1;
-				if (nworkers > (unsigned)paths.size())
-					nworkers = (unsigned)paths.size();
-
-				std::atomic<int> first_errno{0};
-
-				if (nworkers <= 1) {
-					for (const auto &p : paths)
-						write_empty_sparse_signature(p, sig, first_errno);
-				} else {
-					std::atomic<size_t> next{0};
-					auto worker = [&]() {
-						for (;;) {
-							size_t i = next.fetch_add(1, std::memory_order_relaxed);
-							if (i >= paths.size())
-								return;
-							write_empty_sparse_signature(paths[i], sig, first_errno);
-						}
-					};
-					// As many threads as start: a thread that cannot start (e.g. under a limit of
-					// processes) leaves its files to the others and to this thread, as the workers
-					// take the next path until none is left. An exception here with joinable threads
-					// alive would abort R.
-					std::vector<std::thread> threads;
-					try {
-						threads.reserve(nworkers - 1);
-						for (unsigned t = 0; t < nworkers - 1; ++t)
-							threads.emplace_back(worker);
-					} catch (...) {
-					}
-					worker();
-					for (auto &th : threads)
-						th.join();
-				}
-
-				int e = first_errno.load();
-				if (e != 0)
-					TGLError("Failed to create empty chromosome track file: %s", strerror(e));
-			}
+			create_empty_sparse_files(paths);
 		}
 
 		progress.report_last();

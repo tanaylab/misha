@@ -1213,7 +1213,8 @@ gdb.install_gtf_converter <- function(force = FALSE) {
 #' @param gtf_priority Character vector ordering GTF source preference for
 #'   sources that ship multiple GTFs (currently \code{ucsc-hub}). First found wins.
 #' @param overwrite If \code{FALSE} (default), error on existing target sets.
-#'   If \code{TRUE}, remove existing sets before saving.
+#'   If \code{TRUE}, remove existing sets before saving. The existing set is
+#'   removed also when the source has no intervals for it.
 #' @param registry Optional path to a registry YAML; overrides the resolution chain.
 #' @param target_chroms Optional character vector to pin the canonical column
 #'   to (e.g. chrom names from \code{halStats --sequenceStats} for a HAL you

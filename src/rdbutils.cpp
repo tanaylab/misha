@@ -48,6 +48,8 @@
 #include <Rembedded.h>
 #include <R_ext/Parse.h>
 
+#include "CpuCount.h"
+
 using namespace std;
 using namespace rdb;
 
@@ -637,6 +639,10 @@ void RdbInitializer::wait_for_kids(rdb::IntervUtils &iu, unsigned num_results)
             // The records of num_results results, each limited on its own: the largest holds at
             // least 1 / num_results of them
             iu.verify_max_data_size((res_num_records + num_results - 1) / num_results, "Result");
+            // The kids hold these records in memory of their own until they are done: under a cgroup's
+            // memory limit they are stopped once the arena cannot take them
+            if (s_res_size_from_ram && process_memory_limit() && res_num_records > s_max_res_size / s_res_var_size)
+                res_over_ram_error();
         }
 
         if (s_running_pids.empty()) 
@@ -808,6 +814,29 @@ void RdbInitializer::report_kid_write_error()
 	Rf_errorcall(R_NilValue, "%s", msg);
 }
 
+// Part of the error of allocate_res() about a result over half the memory limit
+static const char OVER_MEMORY_LIMIT[] = "Note: gmax.data.size allows more than the memory limit";
+
+void RdbInitializer::res_over_ram_error()
+{
+	// under a memory limit half of it, unless gmax.mem.usage is less: see reruns_in_one_process()
+	const uint64_t limit = process_memory_limit();
+	if (limit && s_max_mem_usage >= limit / 2)
+		verror("Result size exceeded the maximal allowed.\n"
+				"Try to bound the scope of the function.\n"
+				"%s of this session (%.1f GB), so the result\n"
+				"had to fit into half of it.", OVER_MEMORY_LIMIT, limit / 1e9);
+	verror("Result size exceeded the maximal allowed.\n"
+			"Try to bound the scope of the function.\n"
+			"Note: gmax.data.size sets no limit or more than can be mapped, so the result had to fit\n"
+			"into half the RAM, at most gmax.mem.usage (see options, getOptions).");
+}
+
+bool RdbInitializer::reruns_in_one_process(const char *msg)
+{
+	return !s_is_kid && strstr(msg, "Result size exceeded the maximal allowed") && !strstr(msg, OVER_MEMORY_LIMIT);
+}
+
 void *RdbInitializer::allocate_res(uint64_t res_num_records)
 {
 	if (!s_is_kid)
@@ -825,10 +854,7 @@ void *RdbInitializer::allocate_res(uint64_t res_num_records)
 		res_size > s_max_res_size - min(s_shm->res_offset, s_max_res_size))
 	{
 		if (s_res_size_from_ram)
-			verror("Result size exceeded the maximal allowed.\n"
-					"Try to bound the scope of the function.\n"
-					"Note: gmax.data.size sets no limit or more than can be mapped, so the result had to fit\n"
-					"into half the RAM, at most gmax.mem.usage (see options, getOptions).");
+			res_over_ram_error();
 		verror("Result size exceeded the maximal allowed.\n"
 				"Try to bound the scope of the function.\n"
 				"Note: the maximum data size is controlled via gmax.data.size option (see options, getOptions).");

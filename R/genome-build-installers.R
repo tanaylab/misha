@@ -1,13 +1,23 @@
 # R/genome-build-installers.R
 # Per-set interval installers (genes/rmsk/cgi/cytoband) and the shared .save_intervals() helper.
 
+# Remove the set an install with overwrite = TRUE replaces by nothing
+.remove_replaced_set <- function(name, verbose) {
+    if (gintervals.exists(name)) {
+        gintervals.rm(name, force = TRUE)
+        if (verbose) message(sprintf("  %s: removed the existing set", name))
+    }
+}
+
 # Save a data.frame as a misha intervals set under the active groot.
 # - Filters to ALLGENOME contigs (counts dropped rows in a single message).
 # - Errors on existing set unless overwrite = TRUE.
-# - Skips empty frames with a message (no error).
+# - Skips empty frames with a message (no error). With overwrite = TRUE an existing set of the
+#   name is removed all the same: it is from an earlier install.
 .save_intervals <- function(name, df, overwrite = FALSE, verbose = TRUE) {
     if (!nrow(df)) {
         if (verbose) message(sprintf("  %s: 0 rows after filtering, skipping", name))
+        if (overwrite) .remove_replaced_set(name, verbose)
         return(invisible(NULL))
     }
     if (gintervals.exists(name)) {
@@ -242,11 +252,12 @@
         target_name <- gene_sets[[role]]
         if (is.na(target_name)) next
         df <- result[[role]]
+        full_name <- paste0(prefix, target_name)
         if (is.null(df) || !nrow(df)) {
             if (verbose) message(sprintf("  %s: empty, skipping", role))
+            if (overwrite) .remove_replaced_set(full_name, verbose)
             next
         }
-        full_name <- paste0(prefix, target_name)
         # For dotted names (hierarchy), gintervals.save needs the directory to exist.
         parts <- strsplit(full_name, ".", fixed = TRUE)[[1]]
         if (length(parts) > 1L) {
