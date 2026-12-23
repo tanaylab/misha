@@ -43,6 +43,9 @@
 - [`gextract.matrix()`](https://tanaylab.github.io/misha/reference/gextract.matrix.md)
   gains `pad`: with `pad = TRUE` an interval may run past the ends of
   its chromosome, and its bins outside are NaN.
+- Scans of 2D tracks use much less memory by default: option
+  `gtrack.num.chunks` is now 1000 instead of 0 (unlimited). Set
+  `options(gtrack.num.chunks = 0)` for the old behaviour.
 - [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md)
   gains `keep_order`, which returns the rows in the order of the input
   intervals.

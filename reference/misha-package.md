@@ -50,8 +50,9 @@ function to alter the value of the options.
 |  |  | max_records estimates to avoid under-allocation. |
 | gtrack.chunk.size | 100000 | Chunk size in bytes of a 2D track. If '0' chunk size |
 |  |  | is unlimited. |
-| gtrack.num.chunks | 0 | Maximal number of 2D track chunks simultaneously stored |
-|  |  | in memory. |
+| gtrack.num.chunks | 1000 | Maximal number of chunks of each open 2D track |
+|  |  | simultaneously stored in memory. If '0' the number of |
+|  |  | chunks is unlimited. |
 | gmultitasking | TRUE | Enable/disable automatic parallelization. Some functions |
 |  |  | may choose single-threaded mode for very small workloads. |
 | gpermissions.umask | "0007" | umask applied around misha's own writes |

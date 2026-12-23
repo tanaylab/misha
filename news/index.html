@@ -58,6 +58,7 @@
 <code><a href="../reference/gextract.matrix.html">gextract.matrix()</a></code> takes 2D intervals of one size with <code>iterator = c(w, h)</code> and <code>band</code>, and returns one matrix of cells per interval.</li>
 <li>
 <code><a href="../reference/gextract.matrix.html">gextract.matrix()</a></code> gains <code>pad</code>: with <code>pad = TRUE</code> an interval may run past the ends of its chromosome, and its bins outside are NaN.</li>
+<li>Scans of 2D tracks use much less memory by default: option <code>gtrack.num.chunks</code> is now 1000 instead of 0 (unlimited). Set <code>options(gtrack.num.chunks = 0)</code> for the old behaviour.</li>
 <li>
 <code><a href="../reference/gextract.html">gextract()</a></code> gains <code>keep_order</code>, which returns the rows in the order of the input intervals.</li>
 <li>
