@@ -109,6 +109,7 @@ extern "C" {
     extern SEXP parquet_field_metadata(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gtrackinfo(SEXP, SEXP, SEXP);
     extern SEXP gprocess_cpu_count(SEXP, SEXP);
+    extern SEXP gprocess_memory_limit(SEXP, SEXP);
     extern SEXP gtrack_prefetch(SEXP, SEXP, SEXP, SEXP);
     extern SEXP gredb_write_frags(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gredb_write_map(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -148,7 +149,7 @@ extern "C" {
     extern SEXP C_gvariants_reach(SEXP, SEXP);
     extern SEXP C_gextract_variants(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_gpileup(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
-    extern SEXP C_gen_insu_track(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP C_gen_insu_track(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_gseq_edited(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_potts_score_codes_cmp(SEXP, SEXP);
     extern SEXP C_split_by_range_shares(SEXP, SEXP, SEXP);
@@ -287,6 +288,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"parquet_field_metadata", (DL_FUNC)&parquet_field_metadata, 4},
     {"gtrackinfo", (DL_FUNC)&gtrackinfo, 3},
     {"gprocess_cpu_count", (DL_FUNC)&gprocess_cpu_count, 2},
+    {"gprocess_memory_limit", (DL_FUNC)&gprocess_memory_limit, 2},
     {"gtrack_prefetch", (DL_FUNC)&gtrack_prefetch, 4},
     {"gredb_write_frags", (DL_FUNC)&gredb_write_frags, 8},
     {"gredb_write_map", (DL_FUNC)&gredb_write_map, 9},
@@ -326,7 +328,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_gvariants_reach", (DL_FUNC)&C_gvariants_reach, 2},
     {"C_gextract_variants", (DL_FUNC)&C_gextract_variants, 7},
     {"C_gpileup", (DL_FUNC)&C_gpileup, 8},
-    {"C_gen_insu_track", (DL_FUNC)&C_gen_insu_track, 8},
+    {"C_gen_insu_track", (DL_FUNC)&C_gen_insu_track, 9},
     {"C_gseq_edited", (DL_FUNC)&C_gseq_edited, 9},
     {"C_potts_score_codes_cmp", (DL_FUNC)&C_potts_score_codes_cmp, 2},
     {"C_split_by_range_shares", (DL_FUNC)&C_split_by_range_shares, 3},

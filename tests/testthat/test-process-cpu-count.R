@@ -1,6 +1,16 @@
 # The default numbers of processes and threads come from the CPUs the session may use: its affinity mask, at
 # most the CPU limit of its cgroup. As PyMisha's test_process_cpu_count.py.
 
+test_that("the default gmax.processes is all the CPUs of a share of the node, 70% of a whole node", {
+    rule <- function(cpus, node) sapply(cpus, .default_max_processes, node_cpus = node)
+    expect_identical(rule(c(1, 2, 4, 8, 32, 33, 127), 128), c(1L, 2L, 4L, 8L, 32L, 32L, 32L))
+    expect_identical(rule(128, 128), 32L)
+    whole <- c(1, 2, 4, 8, 46, 128)
+    expect_identical(sapply(whole, function(n) .default_max_processes(n, n)), c(1L, 1L, 2L, 5L, 32L, 32L))
+    # the node's CPUs could not be counted
+    expect_identical(rule(whole, NA_integer_), c(1L, 1L, 2L, 5L, 32L, 32L))
+})
+
 test_that("the default gmax.processes follows the affinity mask", {
     affinity <- parallel::mcaffinity()
     skip_if(length(affinity) < 4, "needs an affinity mask of 4 CPUs")
@@ -15,7 +25,7 @@ test_that("the default gmax.processes follows the affinity mask", {
     whole <- .process_cpu_count()
     for (k in c(1, 3, 4)) {
         n <- min(k, whole)
-        expect_equal(with_cpus(k), c(n, max(1, as.integer(n * 0.7))))
+        expect_equal(with_cpus(k), c(n, if (n < parallel::detectCores()) n else max(1, as.integer(n * 0.7))))
     }
 })
 

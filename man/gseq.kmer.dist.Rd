@@ -14,7 +14,9 @@ from an interval into an adjacent one is not counted.}
 \item{k}{Integer k-mer size (1-10). Default is 6.}
 
 \item{mask}{Optional intervals to exclude from counting. A k-mer that
-overlaps the mask is not counted.}
+overlaps the mask is not counted. The mask names genome positions,
+also for a strand -1 interval, whose sequence is read reverse
+complemented.}
 }
 \value{
 A data frame with columns:
