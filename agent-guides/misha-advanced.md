@@ -75,6 +75,17 @@ pair_mat <- gextract("obs", intervals = it, iterator = it,
 
 `band = c(-1e8, -1e3)` keeps only contacts at least 1kb off-diagonal. The `band =` arg is a 2D-specific feature of `gextract` / `gscreen` / `gdist`.
 
+**A region, or many windows, as matrices (`gextract.matrix`).** For a heatmap of a region or a stack of equal-size windows (loops, pile-ups), take the cells as an array instead of pivoting `gextract` rows:
+
+```r
+gvtrack.create("obs", src = "hic.es.contacts", func = "area")
+region <- gintervals.2d("chr1", 10e6, 12e6, "chr1", 10e6, 12e6)
+m      <- gextract.matrix("obs", intervals = region, iterator = c(5000, 5000))[1, , ]    # 400 x 400: m[i, j] is bin i of axis 1, bin j of axis 2
+stack  <- gextract.matrix("obs", intervals = loop_windows, iterator = c(5000, 5000))     # N x n1 x n2, every window of one size
+```
+
+Values are `gextract`'s with `iterator = c(w, h)`, cell by cell; cells start at each window's corner, so windows off the `c(w, h)` grid work too. `band =` as in `gextract`; cells outside the band are NaN. A cell without data is 0 for `area`, NaN for `weighted.sum`, `avg`, `min`, `max` and the bare track. Windows may be cis or trans, rectangular, unsorted or overlapping. Width and height must be multiples of `w` and `h`: for a whole chromosome, round its end down.
+
 **Per-axis distance binning** (asymmetric feature pile-up). Use the explicit-pair iterator (two different intervals sets, no band filter):
 
 ```r
@@ -452,6 +463,16 @@ gtrack.export_bedgraph("epi.k27me3.es",
 ```
 
 `header = FALSE` leaves out the `track type=bedGraph` line, for tools that read plain 4-column bedGraph (`bedGraphToBigWig`, `bedtools`).
+
+**Export a 2D contact track to cooler (`.cool` / `.mcool`).** For HiGlass, cooltools, or a collaborator's cooler pipeline; needs the hdf5r package (`install.packages("hdf5r")`):
+
+```r
+gtrack.2d.export_cool("hic.es", "hic_es.cool", 1e4)                   # one bin size
+gtrack.2d.export_cool(c("hic.es.rep1", "hic.es.rep2"), "hic_es.mcool",  # tracks summed
+                      c(1e3, 2e3, 5e3, 1e4, 2.5e4, 5e4, 1e5, 2.5e5, 5e5, 1e6))
+```
+
+A pixel is the sum of the point values in it (a `weighted.sum`), whole genome, cis and trans, upper triangle only: each contact of a `gtrack.2d.import_contacts` track counts once. Counts are int32 when every value is a whole number, float64 otherwise. A `.mcool` name gets HiGlass's `resolutions/<binsize>` layout; every bin size must be a multiple of the smallest. Balancing weights are not computed: run `cooler balance` on the result.
 
 **Persist provenance at import.** Pass `attrs = list(source = ..., date = ...)` to `gtrack.import` (or `gtrack.attr.set` post-import) so the track survives someone trying to reproduce your analysis a year later.
 

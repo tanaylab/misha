@@ -5,7 +5,11 @@
 * New `gtrack.2d.gen_insu_track()` creates a Dense insulation track from one or more 2D contact tracks.
 * New `gpileup()` sums the cis contacts of POINTS tracks on a grid around each anchor, as in PyMisha, without building a rectangle per anchor and cell. Replicate tracks can be pooled, anchors summed, and chromosomes run in parallel.
 * `gtrack.2d.import_contacts()` reads 4DN `.pairs` files (plain, gzipped or bgzipped) and gains `min.mapq`.
+* New `gtrack.2d.export_cool()` writes 2D contact tracks to `.cool` and `.mcool` files, for cooler, cooltools and HiGlass (needs the hdf5r package).
 * New `gtrack.prefetch()` reads the files of tracks into the page cache ahead of use, so that scans of tracks on a network file system are faster.
+* `gextract.matrix()` takes 2D intervals of one size with `iterator = c(w, h)` and `band`, and returns one matrix of cells per interval.
+* `gextract.matrix()` gains `pad`: with `pad = TRUE` an interval may run past the ends of its chromosome, and its bins outside are NaN.
+* `gextract()` gains `keep_order`, which returns the rows in the order of the input intervals.
 
 ### Fixes
 
@@ -18,6 +22,7 @@
 * Opening a database from many sessions at once no longer leaves its `.db.cache` marked dirty, which made every later session rescan.
 * A `.db.cache` lock left by a killed session is recognised as stale also when the file server's clock differs from the host's.
 * **Behavior fix:** `gintervals.annotate()` saves its result to `intervals.set.out` also when no neighbor is found.
+* **Behavior fix:** the `utr5` and `utr3` sets of `gintervals.import_genes()` are the parts of the exons outside the coding region (they were 1 bp); sets created earlier need to be imported again.
 * `gtrack.array.extract(intervals.set.out = )` no longer fails on an empty result.
 * `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
 * `ggenome.implant()` and `ggenome.transplant()` refuse a `trackdb_path` that is the output directory or one above it; with `overwrite = TRUE` that directory was deleted.
@@ -26,6 +31,7 @@
 ### Performance
 
 * Scattered intervals of dense tracks and of the sequence (`gextract()`, `gextract.windows()`, `gseq.extract()`, `gseq.onehot()`) read several times faster when their files are not in the page cache, as on a network file system.
+* A region of a 2D track is read without reading the rest of its chromosome pair, so extracting it takes less time and memory.
 
 # misha 5.24.0
 
