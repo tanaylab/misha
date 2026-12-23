@@ -126,6 +126,7 @@
 <li>A failed write of track or interval set attributes, a track variable, the read-only attributes, the column names of an array track or an updated interval set (<code><a href="../reference/gintervals.update.html">gintervals.update()</a></code>) leaves the old file as it was. It was lost or cut off.</li>
 <li>
 <code><a href="../reference/gtrack.attr.set.html">gtrack.attr.set()</a></code>, <code><a href="../reference/gtrack.attr.import.html">gtrack.attr.import()</a></code>, <code><a href="../reference/gintervals.attr.set.html">gintervals.attr.set()</a></code>, <code><a href="../reference/gintervals.attr.import.html">gintervals.attr.import()</a></code> and updates of small sets by <code><a href="../reference/gintervals.update.html">gintervals.update()</a></code> from several processes at once are all kept; most were lost.</li>
+<li>Multitasked <code><a href="../reference/gquantiles.html">gquantiles()</a></code> and <code><a href="../reference/gintervals.quantiles.html">gintervals.quantiles()</a></code> are exact up to <code>gmax.data.size</code> values, as in one process; they sampled as soon as one process had more than its share.</li>
 <li>
 <strong>Behavior fix:</strong> <code><a href="../reference/gtrack.attr.import.html">gtrack.attr.import()</a></code> checks the whole table first: one that changes a read-only attribute, or names a track that cannot be written, changes no track.</li>
 <li>

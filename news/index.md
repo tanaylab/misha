@@ -181,6 +181,12 @@
   and updates of small sets by
   [`gintervals.update()`](https://tanaylab.github.io/misha/reference/gintervals.update.md)
   from several processes at once are all kept; most were lost.
+- Multitasked
+  [`gquantiles()`](https://tanaylab.github.io/misha/reference/gquantiles.md)
+  and
+  [`gintervals.quantiles()`](https://tanaylab.github.io/misha/reference/gintervals.quantiles.md)
+  are exact up to `gmax.data.size` values, as in one process; they
+  sampled as soon as one process had more than its share.
 - **Behavior fix:**
   [`gtrack.attr.import()`](https://tanaylab.github.io/misha/reference/gtrack.attr.import.md)
   checks the whole table first: one that changes a read-only attribute,
