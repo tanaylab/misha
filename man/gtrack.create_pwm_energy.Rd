@@ -23,7 +23,8 @@ presented in 'GROOT/pssms' directory}
 
 \item{pssmid}{PSSM id}
 
-\item{prior}{prior}
+\item{prior}{prior added to the probabilities of each position. The rows of
+the PSSM are first divided by their sums, as in the \code{pwm} virtual track}
 
 \item{iterator}{track expression iterator for the newly created track}
 }

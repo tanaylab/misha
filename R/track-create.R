@@ -136,7 +136,8 @@ gtrack.create <- function(track = NULL, description = NULL, expr = NULL, iterato
 #' @param pssmset name of PSSM set: 'pssmset.key' and 'pssmset.data' must be
 #' presented in 'GROOT/pssms' directory
 #' @param pssmid PSSM id
-#' @param prior prior
+#' @param prior prior added to the probabilities of each position. The rows of
+#' the PSSM are first divided by their sums, as in the \code{pwm} virtual track
 #' @param iterator track expression iterator for the newly created track
 #' @return None.
 #' @seealso \code{\link{gtrack.create}}, \code{\link{gtrack.2d.create}},

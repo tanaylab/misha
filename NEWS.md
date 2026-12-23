@@ -26,6 +26,7 @@
 * `gtrack.array.extract(intervals.set.out = )` no longer fails on an empty result.
 * `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
 * `ggenome.implant()` and `ggenome.transplant()` refuse a `trackdb_path` that is the output directory or one above it; with `overwrite = TRUE` that directory was deleted.
+* **Behavior fix:** `gtrack.create_pwm_energy()` divides each PSSM row by its sum before it adds the prior, so its values are those of the `pwm` virtual track also for rows that do not sum to 1.
 
 ### Performance
 

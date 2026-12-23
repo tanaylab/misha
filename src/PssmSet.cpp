@@ -13,6 +13,17 @@ DnaPSSM &PssmSet::get_pssm(int id)
 	return m_pssms[id];
 }
 
+// A position of a PSSM from the numbers of the file: turned into probabilities, then the prior is
+// added to those, as the pwm virtual track does (DnaPSSM::add_dirichlet_prior)
+static DnaProbVec prob_row(float pa, float pc, float pg, float pt, float prior)
+{
+	const DnaProbVec p(pa, pc, pg, pt);
+	if (prior <= 0)
+		return p;
+	return DnaProbVec(p.get_direct_prob(0) + prior, p.get_direct_prob(1) + prior,
+					  p.get_direct_prob(2) + prior, p.get_direct_prob(3) + prior);
+}
+
 void PssmSet::read(const string &key_fn, const string &data_fn, float prior, bool logodds)
 {
 	ifstream key(key_fn.c_str());
@@ -81,7 +92,7 @@ void PssmSet::read(istream &pssm_key, istream &pssm_data, float prior, bool logo
 
 		m_pssms[id].resize(pos + 1);
 		if(!logodds) {
-			m_pssms[id][pos] = DnaProbVec(pa + prior, pc + prior, pg + prior, pt + prior);
+			m_pssms[id][pos] = prob_row(pa, pc, pg, pt, prior);
 		} else {
 			m_pssms[id][pos] = DnaProbVec();
 			m_pssms[id][pos].reset_log_odds(pa, pc, pg, pt);
@@ -151,7 +162,7 @@ void PssmSet::read_old(istream &pssm_key, istream &pssm_data, int max_range, int
 
 		m_pssms[id].resize(pos + 1);
 		if(!logodds) {
-			m_pssms[id][pos] = DnaProbVec(pa + prior, pc + prior, pg + prior, pt + prior);
+			m_pssms[id][pos] = prob_row(pa, pc, pg, pt, prior);
 		} else {
 			m_pssms[id][pos] = DnaProbVec();
 			m_pssms[id][pos].reset_log_odds(pa, pc, pg, pt);
