@@ -1616,7 +1616,8 @@ TrackExpressionVars::Interv_var &TrackExpressionVars::add_vtrack_var_src_interv(
 		if (dist_margin < 0)
 			verror("Virtual track %s, function %s: distance cannot be a negative number", vtrack.c_str(), func.c_str());
 
-		var.dist_margin = dist_margin;
+		// distances between intervals are whole numbers: a fraction of the margin reaches no further source
+		var.dist_margin = std::floor(dist_margin);
 		var.sintervs.swap(intervs1d);
 		var.sintervs.sort();
 

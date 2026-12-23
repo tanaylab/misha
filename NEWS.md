@@ -26,6 +26,7 @@
 * `gtrack.array.extract(intervals.set.out = )` no longer fails on an empty result.
 * `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
 * `ggenome.implant()` and `ggenome.transplant()` refuse a `trackdb_path` that is the output directory or one above it; with `overwrite = TRUE` that directory was deleted.
+* **Behavior fix:** `neighbor.count` virtual tracks count a source interval at distance exactly `params`, as `distance.edge` and `gintervals.neighbors()` report it.
 
 ### Performance
 
