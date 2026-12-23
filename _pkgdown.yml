@@ -185,6 +185,7 @@ reference:
     contents:
       - gtrack.export_bedgraph
       - gtrack.export_bigwig
+      - gtrack.2d.export_cool
   - title: Motif import and export
     desc: Functions to read and write motifs in standard motif file formats
     contents:

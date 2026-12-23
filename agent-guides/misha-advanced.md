@@ -447,6 +447,16 @@ gtrack.export_bedgraph("epi.k27me3.es",
 
 `header = FALSE` leaves out the `track type=bedGraph` line, for tools that read plain 4-column bedGraph (`bedGraphToBigWig`, `bedtools`).
 
+**Export a 2D contact track to cooler (`.cool` / `.mcool`).** For HiGlass, cooltools, or a collaborator's cooler pipeline; needs the hdf5r package (`install.packages("hdf5r")`):
+
+```r
+gtrack.2d.export_cool("hic.es", "hic_es.cool", 1e4)                   # one bin size
+gtrack.2d.export_cool(c("hic.es.rep1", "hic.es.rep2"), "hic_es.mcool",  # tracks summed
+                      c(1e3, 2e3, 5e3, 1e4, 2.5e4, 5e4, 1e5, 2.5e5, 5e5, 1e6))
+```
+
+A pixel is the sum of the point values in it (a `weighted.sum`), whole genome, cis and trans, upper triangle only: each contact of a `gtrack.2d.import_contacts` track counts once. Counts are int32 when every value is a whole number, float64 otherwise. A `.mcool` name gets HiGlass's `resolutions/<binsize>` layout; every bin size must be a multiple of the smallest. Balancing weights are not computed: run `cooler balance` on the result.
+
 **Persist provenance at import.** Pass `attrs = list(source = ..., date = ...)` to `gtrack.import` (or `gtrack.attr.set` post-import) so the track survives someone trying to reproduce your analysis a year later.
 
 **Copy a track between databases.** `gtrack.copy(src, dest = NULL, db = NULL, overwrite = FALSE)` copies a track from the *active* trackdb to `db` (another trackdb on disk), preserving indexed-format files, attributes, and metadata. `dest = NULL` keeps the same name in the destination; pass a vector of `src` names with `dest` as a namespace prefix to copy many at once. Useful for staging tracks from a personal trackdb to a shared one, or for promoting a derived track from a project-local trackdb (attached via `gdataset.load`) into the main `<GROOT>`. Distinct from `gsetroot` (which only switches which DB is *active*) and `gdataset.load` (which *attaches* a secondary DB read-only).

@@ -91,6 +91,13 @@ public:
 	// Works in a similar way as a bandless get_stat. The band further restricts the query area.
 	void get_stat(const Rectangle &rect, const DiagonalBand &band, Stat &stat, int64_t &nan_area);
 
+	// Calls f(piece, val) for each object of the leaves, piece being the object cut to the arena of its
+	// leaf. An object stored in several leaves gives a piece in each, and the pieces partition it
+	// (get_stat sums over the same pieces); a point lies in one leaf only. Subtrees whose arena enter(arena)
+	// refuses are not read. The leaves come in the order of Iterator.
+	template <class Enter, class F>
+	void for_each_piece(const Enter &enter, const F &f);
+
 	uint64_t get_num_objs() const { return m_num_objs; }
 
 	bool empty() const { return !m_num_objs; }
@@ -223,6 +230,8 @@ private:
 	bool do_intersect(const Chunk &chunk, const NodeBase *node_base, const Rectangle &rect);
 	void get_stat(const Chunk &chunk, const NodeBase *node_base, const Rectangle &rect, Stat &stat, int64_t &nan_area);
 	void get_stat(const Chunk &chunk, const NodeBase *node_base, const Rectangle &rect, const DiagonalBand &band, Stat &stat, int64_t &nan_area);
+	template <class Enter, class F>
+	void for_each_piece(const Chunk &chunk, NodeBase *node_base, const Enter &enter, const F &f);
 	void update_stat(const T &obj, Stat &stat, const Rectangle &intersection, int64_t &nan_area) const;
 	void update_stat(const T &obj, Stat &stat, const Rectangle &intersection, const DiagonalBand &band, int64_t &nan_area) const;
 	void update_stat(const NodeBase *node_base, Stat &stat) const;
@@ -891,6 +900,40 @@ void StatQuadTreeCached<T, Size>::get_stat(const Chunk &chunk, const NodeBase *n
 					}
 				}
 			}
+		}
+	}
+}
+
+template <class T, class Size>
+template <class Enter, class F>
+void StatQuadTreeCached<T, Size>::for_each_piece(const Enter &enter, const F &f)
+{
+	if (!empty())
+		for_each_piece(m_root_chunk, m_root_chunk.top_node, enter, f);
+}
+
+template <class T, class Size>
+template <class Enter, class F>
+void StatQuadTreeCached<T, Size>::for_each_piece(const Chunk &chunk, NodeBase *node_base, const Enter &enter, const F &f)
+{
+	if (!enter(node_base->arena))
+		return;
+
+	if (node_base->is_leaf) {
+		Leaf *leaf = (Leaf *)node_base;
+		Obj *objs = get_objs(leaf);
+
+		for (unsigned i = 0; i < leaf->num_objs; ++i) {
+			const T &obj = objs[i].obj;
+			Rectangle piece = obj.intersect(leaf->arena);
+			if (piece.is_non_empty_area())
+				f(piece, obj.v);
+		}
+	} else {
+		Node *node = (Node *)node_base;
+		for (int iquad = 0; iquad < NUM_QUADS; ++iquad) {
+			QuadRetriever qr(this, chunk, node->kid_ptr[iquad]);
+			for_each_piece(qr.chunk(), qr.quad(), enter, f);
 		}
 	}
 }
