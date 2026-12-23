@@ -1341,8 +1341,10 @@ PWMEditDistanceScorer::ScanMetrics PWMEditDistanceScorer::evaluate_windows(const
             int seq_avail = std::min(static_cast<int>(target_length - metrics.best_pwm_index),
                                      acgt_run[metrics.best_pwm_index]);
             bool is_reverse = metrics.best_pwm_direction < 0;
-            if (is_below() && scan_forward && scan_reverse && m_max_indels == 0) {
-                // both readings of the window must end below the threshold
+            if (is_below() && scan_forward && scan_reverse && m_max_indels == 0 &&
+                passes_score_filter(seq_data + metrics.best_pwm_index, seq_avail, !is_reverse)) {
+                // both readings of the window must end below the threshold; one that the score filter
+                // removes is not a current match, and the best one then decides on its own
                 metrics.best_pwm_edits = compute_window_edits_both(
                     fwd_bidx.data() + metrics.best_pwm_index, (m_max_edits >= 1) ? m_max_edits : -1);
             } else {

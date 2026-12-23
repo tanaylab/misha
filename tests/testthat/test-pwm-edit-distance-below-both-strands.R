@@ -100,3 +100,36 @@ test_that("the edit distance virtual tracks give the fewest substitutions for bo
         expect_gt(sum(case$apart[window] < edits, na.rm = TRUE), 0)
     }
 })
+
+test_that("a strand that score.min leaves out does not have to end below the threshold", {
+    local_db_state()
+    gdb.init_examples()
+    withr::local_seed(60427)
+    iv <- gintervals("chr2", 2000:2299, 2001:2300)
+    case <- both_strands_case(5, 0.3, alpha = 0.25)
+    seq <- toupper(gseq.extract(gintervals("chr2", 2000, 2304)))
+    window <- match(substring(seq, 1:300, 5:304), case$words)
+    fwd <- case$fwd[window]
+    rev <- case$rev[window]
+    score_min <- unname(quantile(case$fwd, 0.6))
+    expect_gt(score_min, case$thresh)
+    expect_true(any(xor(fwd >= score_min, rev >= score_min)))
+
+    create <- function(name, func, ...) {
+        gvtrack.create(name, NULL, func,
+            pssm = case$pssm, score.thresh = case$thresh, prior = case$prior, direction = "below", extend = TRUE, ...
+        )
+    }
+    for (func in c("pwm.edit_distance", "pwm.max.edit_distance")) {
+        create("both", func, bidirect = TRUE)
+        create("fwd", func, bidirect = FALSE, strand = 1)
+        create("rev", func, bidirect = FALSE, strand = -1)
+        create("kept", func, bidirect = TRUE, score.min = score_min)
+        got <- gextract("both", "fwd", "rev", "kept", iv, iterator = iv)
+        got <- got[order(got$intervalID), ]
+        expected <- ifelse(fwd >= score_min & rev >= score_min, got$both,
+            ifelse(fwd >= score_min, got$fwd, ifelse(rev >= score_min, got$rev, NaN))
+        )
+        expect_equal(got$kept, expected, info = func)
+    }
+})
