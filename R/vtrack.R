@@ -2230,7 +2230,7 @@ gvtrack.filter <- function(vtrack = NULL, filter = NULL) {
             }
         }
 
-        stop(sprintf("Filter '%s' is neither an intervals set nor a track", filter), call. = FALSE)
+        stop(.with_unlisted_hint(sprintf("Filter '%s' is neither an intervals set nor a track", filter), filter), call. = FALSE)
     }
 
     stop("Filter must be a data.frame, intervals set name, track name, or list of these", call. = FALSE)
