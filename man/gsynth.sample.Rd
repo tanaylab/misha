@@ -147,15 +147,16 @@ positions whose original reference is N are copied verbatim into the
 output, so gaps and centromeres remain N rather than being fabricated as
 ACGT. Where the sampler still has to fill an N-adjacent k-mer context
 (the first k bp inside an interval, or any k-mer window containing a
-preserved N), it falls back to uniform random base selection until a
-valid context is re-established. Similarly, if a bin has no learned
+preserved N), it draws bases from the model's marginal base distribution
+(its k-mer counts summed over all bins and contexts; uniform for a model
+without counts) until a valid context is re-established. Similarly, if a bin has no learned
 statistics (sparse bin with NA CDF), uniform sampling is used for that
 position. Pass \code{preserve_n = FALSE} to recover the pre-5.6.22
 behavior of sampling every position regardless of the reference.
 
 \strong{Positions without a bin:} A position without a bin (in a row
 without iterator intervals, or where a track value is \code{NaN} or outside
-the breaks) is drawn uniformly from A, C, G and T; with
+the breaks) is drawn from the model's marginal base distribution; with
 \code{preserve_n = TRUE} an N in the reference is still kept as N.
 
 \strong{Sparse bins:} If the model has sparse bins (from \code{min_obs} during
