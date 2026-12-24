@@ -25,7 +25,7 @@ gtrack.convert <- function(src.track = NULL, tgt.track = NULL) {
     .gcheckroot()
 
     src.trackstr <- do.call(.gexpr2str, list(substitute(src.track)), envir = parent.frame())
-    if (is.na(match(src.trackstr, get("GTRACKS", envir = .misha)))) {
+    if (!.gtrack_listed(src.trackstr)) {
         stop(.with_unlisted_hint(sprintf("Track %s does not exist", src.trackstr), src.trackstr), call. = FALSE)
     }
 
@@ -33,7 +33,7 @@ gtrack.convert <- function(src.track = NULL, tgt.track = NULL) {
     if (is.null(substitute(tgt.track))) {
         tgt.trackstr <- paste(src.trackstr, "_converted", sep = "")
         counter <- 2
-        while (!is.na(match(tgt.trackstr, get("GTRACKS", envir = .misha)))) {
+        while (.gtrack_listed(tgt.trackstr)) {
             tgt.trackstr <- paste(src.trackstr, "_converted", counter, sep = "")
             counter <- counter + 1
         }
