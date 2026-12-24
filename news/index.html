@@ -134,6 +134,10 @@
 <li>
 <strong>Behavior fix:</strong> <code><a href="../reference/gtrack.import.html">gtrack.import()</a></code> of a BED file no longer stops at a row with more columns than the ones before it, which left the rest of the file out of the track.</li>
 <li>
+<strong>Behavior fix:</strong> a filtered virtual track of an intervals data frame counts the values of an unmasked part that holds both <code>Inf</code> and <code>-Inf</code>; it returned <code>NaN</code>, or 0 for <code>size</code> and <code>exists</code>.</li>
+<li>
+<strong>Behavior fix:</strong> for data frame sources <code>min</code> of infinite values is <code>Inf</code> and <code>max</code> of <code>-Inf</code> values is <code>-Inf</code>, not <code>NaN</code>.</li>
+<li>
 <strong>Behavior fix:</strong> with zeros in the PSSM and <code>prior = 0</code>, <code>gseq.pwm_edits(direction = "below")</code> counts one substitution to a base of probability 0 as enough; it returned too many edits or no row.</li>
 <li>
 <strong>Behavior fix:</strong> <code>pwm.n_mutations</code>, <code>pwm.edit_distance.lse</code> and <code>pwm.edit_distance.lse.pos</code> virtual tracks are right for such PSSMs too, in both directions.</li>
