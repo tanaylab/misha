@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <vector>
 #include <queue>
 #include <cstdint>
@@ -40,14 +41,18 @@ void PWMLseEditDistanceScorer::precompute_tables()
     m_S_max = 0.0f;
     m_S_min = 0.0f;
     m_logp.assign(L * 5, 0.0);
+    m_has_zeros = false;
 
     for (int i = 0; i < L; i++) {
         float sum = 0.0f;
         for (int b = 0; b < 4; b++) {
-            m_logp[i * 5 + b] = static_cast<double>(m_pssm[i].get_log_prob_from_code(b));
+            const float logp = m_pssm[i].get_log_prob_from_code(b);
+            m_has_zeros = m_has_zeros || !std::isfinite(logp);
+            m_logp[i * 5 + b] = std::isfinite(logp) ? static_cast<double>(logp) : LOG_ZERO;
             sum += m_pssm[i].get_log_prob_from_code(b);
         }
-        m_logp[i * 5 + 4] = static_cast<double>(sum / 4.0f);
+        // a window with an unknown base scores -Inf whatever this is, but it has to be finite
+        m_logp[i * 5 + 4] = std::isfinite(sum) ? static_cast<double>(sum / 4.0f) : 0.0;
 
         float max_score = -std::numeric_limits<float>::infinity();
         float min_score = std::numeric_limits<float>::infinity();
@@ -198,6 +203,12 @@ void PWMLseEditDistanceScorer::init_partition(const std::vector<int>& seq_bases,
         return;
     }
 
+    // With zeros every window may hold one: the shift is the highest score a window can have, so that the
+    // weight of one that loses its zero stays finite
+    if (m_has_zeros) {
+        m = static_cast<double>(m_S_max);
+    }
+
     // Compute shifted weights and partition function
     Z = 0.0;
     for (int w = 0; w < W; w++) {
@@ -205,16 +216,58 @@ void PWMLseEditDistanceScorer::init_partition(const std::vector<int>& seq_bases,
         Z += A_p[w];
     }
 
-    F = std::log(Z) + m;
+    F = Z > 0.0 ? std::log(Z) + m : LOG_ZERO;
+}
+
+double PWMLseEditDistanceScorer::edited_F(int q, int y, const std::vector<int>& seq_bases,
+                                          const std::vector<double>& S_p, const std::vector<double>& A_p,
+                                          double Z, double m, double dz, int N, int L) const
+{
+    double new_Z = Z + dz;
+    if (!m_has_zeros || new_Z > 1e-6 * Z) {
+        return std::log(new_Z) + m;
+    }
+
+    // Nearly all the weight went: what is left of the subtraction is rounding, so sum the windows
+    new_Z = 0.0;
+    double best = -std::numeric_limits<double>::infinity();
+    for (int d = 0; d < m_ndirs; d++) {
+        for (int p = 0; p < N; p++) {
+            const int w = d * N + p;
+            const bool covers = q >= p && q < p + L;
+            double s = S_p[w];
+            if (covers) {
+                s += win_score(w, q, y, N, L) - win_score(w, q, seq_bases[q], N, L);
+            }
+            new_Z += covers ? std::exp(s - m) : A_p[w];
+            best = std::max(best, s);
+        }
+    }
+    return new_Z > 0.0 ? std::log(new_Z) + m : std::min(best, LOG_ZERO / 2);
 }
 
 double PWMLseEditDistanceScorer::compute_delta_z(int q, int y_idx,
                                                   const std::vector<int>& seq_bases,
+                                                  const std::vector<double>& S_p,
                                                   const std::vector<double>& A_p,
+                                                  double m,
                                                   int N, int L) const
 {
     int cur_base = seq_bases[q];
     if (cur_base == y_idx) return 0.0;  // No change
+
+    if (m_has_zeros) {
+        // from the scores: a window whose weight is 0 can get one
+        double delta_z = 0.0;
+        for (int d = 0; d < m_ndirs; d++) {
+            for (int p = std::max(0, q - L + 1); p <= std::min(N - 1, q); p++) {
+                const int w = d * N + p;
+                const double delta_s = win_score(w, q, y_idx, N, L) - win_score(w, q, cur_base, N, L);
+                delta_z += std::exp(S_p[w] + delta_s - m) - A_p[w];
+            }
+        }
+        return delta_z;
+    }
 
     double delta_z = 0.0;
 
@@ -243,7 +296,8 @@ double PWMLseEditDistanceScorer::compute_delta_z(int q, int y_idx,
 }
 
 double PWMLseEditDistanceScorer::edit_position(int q, int y, const std::vector<int>& seq_bases,
-                                               const std::vector<double>& A_p, int N, int L, int direction) const
+                                               const std::vector<double>& S_p, const std::vector<double>& A_p,
+                                               double m, int N, int L, int direction) const
 {
     const size_t R = seq_bases.size();
     if (direction != 0)
@@ -255,7 +309,8 @@ double PWMLseEditDistanceScorer::edit_position(int q, int y, const std::vector<i
     for (int d = 0; d < m_ndirs; d++) {
         for (int p = p_min; p <= p_max; p++) {
             const int w = d * N + p;
-            dz[d] += A_p[w] * std::expm1(win_score(w, q, y, N, L) - win_score(w, q, seq_bases[q], N, L));
+            const double delta_s = win_score(w, q, y, N, L) - win_score(w, q, seq_bases[q], N, L);
+            dz[d] += m_has_zeros ? std::exp(S_p[w] + delta_s - m) - A_p[w] : A_p[w] * std::expm1(delta_s);
         }
     }
     const double pos = static_cast<double>(q) + 1.0;
@@ -281,9 +336,19 @@ void PWMLseEditDistanceScorer::apply_edit(int q, int y_idx,
             const double delta_s = win_score(w, q, y_idx, N, L) - win_score(w, q, old_base, N, L);
             const double A_old = A_p[w];
             S_p[w] += delta_s;
+            if (m_has_zeros) {
+                A_p[w] = std::exp(S_p[w] - m);
+                continue;
+            }
             A_p[w] = A_old * std::exp(delta_s);
             Z += A_old * std::expm1(delta_s);
         }
+    }
+
+    if (m_has_zeros) {
+        // the shift is the highest score there can be: nothing to renormalize
+        Z = std::accumulate(A_p.begin(), A_p.end(), 0.0);
+        return;
     }
 
     // Renormalize if drift is too large (threshold for double: ~700)
@@ -312,6 +377,7 @@ void PWMLseEditDistanceScorer::apply_edit(int q, int y_idx,
 
 PWMLseEditDistanceScorer::LseResult
 PWMLseEditDistanceScorer::try_k1_exhaustive(const std::vector<int>& seq_bases,
+                                             const std::vector<double>& S_p,
                                              const std::vector<double>& A_p,
                                              double Z, double m, double F,
                                              int N, int L,
@@ -335,11 +401,10 @@ PWMLseEditDistanceScorer::try_k1_exhaustive(const std::vector<int>& seq_bases,
         for (int y = 0; y < 4; y++) {
             if (y == cur) continue;
 
-            double dz = compute_delta_z(q, y, seq_bases, A_p, N, L);
-            double new_Z = Z + dz;
-            if (new_Z <= 0.0) continue;
+            double dz = compute_delta_z(q, y, seq_bases, S_p, A_p, m, N, L);
+            if (!m_has_zeros && Z + dz <= 0.0) continue;
 
-            double new_F = std::log(new_Z) + m;
+            double new_F = edited_F(q, y, seq_bases, S_p, A_p, Z, m, dz, N, L);
             bool meets_threshold = is_below ? (new_F <= T) : (new_F >= T);
             if (meets_threshold) {
                 // Found a valid 1-edit solution
@@ -357,7 +422,7 @@ PWMLseEditDistanceScorer::try_k1_exhaustive(const std::vector<int>& seq_bases,
         result.min_edits = 1.0f;
         result.best_edit_index = best_q;
         result.best_edit_direction = direction;
-        result.best_pos = edit_position(best_q, best_y, seq_bases, A_p, N, L, direction);
+        result.best_pos = edit_position(best_q, best_y, seq_bases, S_p, A_p, m, N, L, direction);
     }
 
     return result;
@@ -381,7 +446,7 @@ PWMLseEditDistanceScorer::try_k2_exhaustive(const std::vector<int>& seq_bases,
     int best_q1 = -1;
     int best_y1 = -1;
 
-    std::vector<double> A_p_temp;
+    std::vector<double> S_p_temp, A_p_temp;
     std::vector<int> bases_temp(seq_bases);
 
     // For each first edit (q1, y1)
@@ -395,6 +460,7 @@ PWMLseEditDistanceScorer::try_k2_exhaustive(const std::vector<int>& seq_bases,
             const int p_min1 = std::max(0, q1 - L + 1);
             const int p_max1 = std::min(N - 1, q1);
 
+            if (m_has_zeros) S_p_temp = S_p;
             A_p_temp = A_p;
             double Z_temp = Z;
 
@@ -403,9 +469,17 @@ PWMLseEditDistanceScorer::try_k2_exhaustive(const std::vector<int>& seq_bases,
                     const int w = d * N + p;
                     const double ds = win_score(w, q1, y1, N, L) - win_score(w, q1, cur1, N, L);
                     const double A_old = A_p_temp[w];
+                    if (m_has_zeros) {
+                        S_p_temp[w] += ds;
+                        A_p_temp[w] = std::exp(S_p_temp[w] - m);
+                        continue;
+                    }
                     A_p_temp[w] = A_old * std::exp(ds);
                     Z_temp += A_old * std::expm1(ds);
                 }
+            }
+            if (m_has_zeros) {
+                Z_temp = std::accumulate(A_p_temp.begin(), A_p_temp.end(), 0.0);
             }
 
             // Now try all second edits (q2, y2) with q2 > q1
@@ -416,11 +490,10 @@ PWMLseEditDistanceScorer::try_k2_exhaustive(const std::vector<int>& seq_bases,
                 for (int y2 = 0; y2 < 4; y2++) {
                     if (y2 == seq_bases[q2]) continue;
 
-                    double dz2 = compute_delta_z(q2, y2, bases_temp, A_p_temp, N, L);
-                    double new_Z = Z_temp + dz2;
-                    if (new_Z <= 0.0) continue;
+                    double dz2 = compute_delta_z(q2, y2, bases_temp, S_p_temp, A_p_temp, m, N, L);
+                    if (!m_has_zeros && Z_temp + dz2 <= 0.0) continue;
 
-                    double new_F = std::log(new_Z) + m;
+                    double new_F = edited_F(q2, y2, bases_temp, S_p_temp, A_p_temp, Z_temp, m, dz2, N, L);
                     bool meets_threshold = is_below ? (new_F <= T) : (new_F >= T);
                     if (meets_threshold) {
                         bool is_better = is_below ? (new_F < best_F_after) : (new_F > best_F_after);
@@ -440,7 +513,7 @@ PWMLseEditDistanceScorer::try_k2_exhaustive(const std::vector<int>& seq_bases,
         result.min_edits = 2.0f;
         result.best_edit_index = best_q1;
         result.best_edit_direction = direction;
-        result.best_pos = edit_position(best_q1, best_y1, seq_bases, A_p, N, L, direction);
+        result.best_pos = edit_position(best_q1, best_y1, seq_bases, S_p, A_p, m, N, L, direction);
     }
 
     return result;
@@ -496,7 +569,7 @@ PWMLseEditDistanceScorer::beam_search(const std::vector<int>& seq_bases,
         for (int y = 0; y < 4; y++) {
             st.dz[q * 4 + y] = (st.bases[q] != seq_bases[q] || seq_bases[q] == 4 || y == seq_bases[q])
                                    ? nan
-                                   : compute_delta_z(q, y, st.bases, st.A, N, L);
+                                   : compute_delta_z(q, y, st.bases, st.S, st.A, st.m, N, L);
         }
     };
 
@@ -523,7 +596,7 @@ PWMLseEditDistanceScorer::beam_search(const std::vector<int>& seq_bases,
     std::vector<Child> children;
     auto by_key = [](const Child& a, const Child& b) { return a.key > b.key; };
 
-    double best_key = sgn * (std::log(Z) + m);
+    double best_key = sgn * (Z > 0.0 ? std::log(Z) + m : LOG_ZERO * L);
     int last_improved = 0;
 
     for (int d = 1; d <= max_k; d++) {
@@ -533,10 +606,10 @@ PWMLseEditDistanceScorer::beam_search(const std::vector<int>& seq_bases,
             for (int e = 0; e < R * 4; e++) {
                 const double dz = st.dz[e];
                 if (std::isnan(dz)) continue;
-                const double new_Z = st.Z + dz;
-                if (new_Z <= 0.0) continue;
+                if (!m_has_zeros && st.Z + dz <= 0.0) continue;
                 const int q = e / 4, y = e % 4;
-                children.push_back({sgn * (std::log(new_Z) + st.m), si, q, y, st.hash ^ edit_hash(q, y)});
+                const double F = edited_F(q, y, st.bases, st.S, st.A, st.Z, st.m, dz, N, L);
+                children.push_back({sgn * F, si, q, y, st.hash ^ edit_hash(q, y)});
             }
         }
         if (children.empty()) break;
@@ -553,7 +626,7 @@ PWMLseEditDistanceScorer::beam_search(const std::vector<int>& seq_bases,
             result.best_edit_direction = direction;
             if (std::isnan(par.first_pos)) {
                 result.best_edit_index = top.q;
-                result.best_pos = edit_position(top.q, top.y, par.bases, par.A, N, L, direction);
+                result.best_pos = edit_position(top.q, top.y, par.bases, par.S, par.A, par.m, N, L, direction);
             } else {
                 result.best_pos = par.first_pos;
             }
@@ -585,7 +658,7 @@ PWMLseEditDistanceScorer::beam_search(const std::vector<int>& seq_bases,
             const State& par = beam[c.parent];
             State st = par;
             if (std::isnan(st.first_pos)) {
-                st.first_pos = edit_position(c.q, c.y, par.bases, par.A, N, L, direction);
+                st.first_pos = edit_position(c.q, c.y, par.bases, par.S, par.A, par.m, N, L, direction);
             }
             const double m_before = st.m;
             apply_edit(c.q, c.y, st.bases, st.S, st.A, st.Z, st.m, N, L);
@@ -696,7 +769,7 @@ PWMLseEditDistanceScorer::compute_lse_edit_distance(const std::string& seq,
     }
 
     // Try k=1 exhaustive
-    LseResult k1 = try_k1_exhaustive(seq_bases, A_p, Z, m, F,
+    LseResult k1 = try_k1_exhaustive(seq_bases, S_p, A_p, Z, m, F,
                                       N, L, target_length, L, direction);
     if (!std::isnan(k1.min_edits)) {
         return k1;

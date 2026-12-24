@@ -250,6 +250,9 @@ private:
     inline char complement_base(char base) const;
     inline float compute_window_edits(const int* bidx, int seq_avail, bool reverse);
     float compute_n_mutations(const int* bidx, bool reverse);
+    struct ReadingScore;
+    bool reading_satisfied(const ReadingScore& r) const;
+    bool substitution_satisfies(const ReadingScore& r, float cur, float sub) const;
     // n_mutations of one window over both strands: substitutions after which both strands satisfy the threshold
     float compute_n_mutations_both(const int* fwd_bidx, const int* rev_bidx);
     // BELOW with bidirect: the fewest substitutions after which both readings of one window are

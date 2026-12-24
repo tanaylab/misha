@@ -158,6 +158,17 @@ private:
     // column mean, as single precision computed it before)
     std::vector<double> m_logp;
 
+    // A PSSM with zeros (and no prior): log(0) is kept in m_logp as LOG_ZERO, so far below any score that
+    // the weight of a window holding a zero is 0, yet finite: substituting the zero away gives the window
+    // its score back. Scores of LOG_ZERO / 2 or less stand for -Inf.
+    static constexpr double LOG_ZERO = -1e6;
+    bool m_has_zeros = false;
+
+    // F once base y is substituted at q, or its highest window score if no window has a weight then (a
+    // value <= LOG_ZERO / 2, which still tells edit sets that leave fewer zeros from others)
+    double edited_F(int q, int y, const std::vector<int>& seq_bases, const std::vector<double>& S_p,
+                    const std::vector<double>& A_p, double Z, double m, double dz, int N, int L) const;
+
     // Score of window w at sequence position q holding base b
     inline double win_score(int w, int q, int b, int N, int L) const {
         if (w < N)
@@ -167,8 +178,8 @@ private:
 
     // Reported position of an edit at q to base y. direction is the pass (1 or -1) of a one-strand search;
     // 0 marks a joint search, where the edit moves both strands and is signed by the one it moves more.
-    double edit_position(int q, int y, const std::vector<int>& seq_bases, const std::vector<double>& A_p,
-                         int N, int L, int direction) const;
+    double edit_position(int q, int y, const std::vector<int>& seq_bases, const std::vector<double>& S_p,
+                         const std::vector<double>& A_p, double m, int N, int L, int direction) const;
 
     /**
      * Initialize per-start scores and partition function
@@ -191,14 +202,18 @@ private:
      * @param q Genomic position (0-based in resolved sequence)
      * @param y_idx Target base index (0-3)
      * @param seq_bases Current resolved sequence bases
+     * @param S_p Current per-start scores
      * @param A_p Current shifted weights
+     * @param m Current shift
      * @param N Number of starts
      * @param L Motif length
      * @return Change in Z from this edit
      */
     double compute_delta_z(int q, int y_idx,
                            const std::vector<int>& seq_bases,
+                           const std::vector<double>& S_p,
                            const std::vector<double>& A_p,
+                           double m,
                            int N, int L) const;
 
     /**
@@ -216,6 +231,7 @@ private:
      * @return number of edits (1) if found, or NaN if no single edit suffices
      */
     LseResult try_k1_exhaustive(const std::vector<int>& seq_bases,
+                                 const std::vector<double>& S_p,
                                  const std::vector<double>& A_p,
                                  double Z, double m, double F,
                                  int N, int L,
