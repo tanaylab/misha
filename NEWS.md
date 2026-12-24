@@ -69,6 +69,7 @@
 
 ### Performance
 
+* Writes of track attributes, track variables and the other metadata files are 10-15% faster on a network file system.
 * Calls that do little work (set operations on a few intervals, `gvtrack.create()`, `gtrack.info()`) have less fixed overhead.
 * Scattered intervals of dense tracks and of the sequence (`gextract()`, `gextract.windows()`, `gseq.extract()`, `gseq.onehot()`) read several times faster when their files are not in the page cache, as on a network file system.
 * A region of a 2D track is read without reading the rest of its chromosome pair, so extracting it takes less time and memory.
