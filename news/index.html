@@ -133,6 +133,10 @@
 <strong>Behavior fix:</strong> <code><a href="../reference/gtrack.attr.import.html">gtrack.attr.import()</a></code> checks the whole table first: one that changes a read-only attribute, or names a track that cannot be written, changes no track.</li>
 <li>
 <strong>Behavior fix:</strong> <code><a href="../reference/gtrack.import.html">gtrack.import()</a></code> of a BED file no longer stops at a row with more columns than the ones before it, which left the rest of the file out of the track.</li>
+<li>
+<strong>Behavior fix:</strong> with zeros in the PSSM and <code>prior = 0</code>, <code>gseq.pwm_edits(direction = "below")</code> counts one substitution to a base of probability 0 as enough; it returned too many edits or no row.</li>
+<li>
+<strong>Behavior fix:</strong> <code>pwm.n_mutations</code>, <code>pwm.edit_distance.lse</code> and <code>pwm.edit_distance.lse.pos</code> virtual tracks are right for such PSSMs too, in both directions.</li>
 </ul></div>
 <div class="section level4">
 <h4 id="performance-development-version">Performance<a class="anchor" aria-label="anchor" href="#performance-development-version"></a></h4>
