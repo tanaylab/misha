@@ -126,15 +126,17 @@ SEXP gtrackinfo(SEXP _track, SEXP _validate, SEXP _envir)
 				files.chromids();
 			else
 				files.chrom_pairs();
-			for (const GenomeTrack::ChromFiles::File &file : files.files()) {
-				string fullpath(trackpath + "/" + file.name);
-				if (stat(fullpath.c_str(), &buf)) {
-					if (file.link)
-						continue;
-					verror("Cannot stat %s: %s", fullpath.c_str(), strerror(errno));
-				}
-				if (!file.link)
-					totsize += buf.st_size;
+			vector<string> paths;
+			vector<int64_t> sizes;
+			for (const GenomeTrack::ChromFiles::File &file : files.files())
+				paths.push_back(trackpath + "/" + file.name);
+			GenomeTrack::file_sizes(paths, sizes);
+			for (size_t i = 0; i < paths.size(); ++i) {
+				if (files.files()[i].link)
+					continue;
+				if (sizes[i] < 0)
+					verror("Cannot stat %s: %s", paths[i].c_str(), strerror((int)-sizes[i]));
+				totsize += sizes[i];
 			}
 		}
 

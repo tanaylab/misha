@@ -2098,6 +2098,9 @@ void TrackExpressionVars::init(const TrackExpressionIteratorBase &expr_itr)
 					GenomeTrackFixedBin gtrack_fbin;
 					vector<int> chromids = files.chromids();
 
+					if (track_type == GenomeTrack::FIXED_BIN)
+						files.read_sizes(chromids);
+
 					for (vector<int>::const_iterator ichromid = chromids.begin(); ichromid != chromids.end(); ++ichromid)
 					{
 						int chromid = *ichromid;
@@ -2109,7 +2112,7 @@ void TrackExpressionVars::init(const TrackExpressionIteratorBase &expr_itr)
 							// otherwise does. With many tracks × many
 							// chromosomes the per-call open + mmap + madvise +
 							// close was dominating gextract setup time.
-							gtrack_fbin.init_read_metadata(files.path(chromid).c_str(), chromid);
+							gtrack_fbin.init_read_metadata(files.path(chromid).c_str(), chromid, &files);
 							if (ichromid == chromids.begin())
 							{
 								binsize = gtrack_fbin.get_bin_size();

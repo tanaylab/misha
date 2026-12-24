@@ -1432,6 +1432,10 @@ for (unsigned ivar = 0; ivar < vars.get_num_track_vars(); ++ivar) {
 				// tracks (single track.dat) instead of re-mmapping per chromosome.
 				GenomeTrackFixedBin gtrack_fbin;
 
+				// (a track that is not indexed: its chromosomes have files)
+				if (track_type == GenomeTrack::FIXED_BIN && !files.files().empty())
+					files.read_sizes(chromids);
+
 				for (vector<int>::const_iterator ichromid = chromids.begin(); ichromid != chromids.end(); ++ichromid) {
 					int chromid = *ichromid;
 
@@ -1441,7 +1445,7 @@ for (unsigned ivar = 0; ivar < vars.get_num_track_vars(); ++ivar) {
                         // otherwise does. With many tracks × many chromosomes
                         // the per-call open+mmap+madvise+close was dominating
                         // gextract setup time.
-                        gtrack_fbin.init_read_metadata(files.path(chromid).c_str(), chromid);
+                        gtrack_fbin.init_read_metadata(files.path(chromid).c_str(), chromid, &files);
                         int64_t expected_num_bins = (int64_t)ceil(all_genome_intervs[chromid].end / (double)gtrack_fbin.get_bin_size());
 
                         if (gtrack_fbin.get_num_samples() != expected_num_bins){
