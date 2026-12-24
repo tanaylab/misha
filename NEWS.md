@@ -71,6 +71,7 @@
 
 * Scattered intervals of dense tracks and of the sequence (`gextract()`, `gextract.windows()`, `gseq.extract()`, `gseq.onehot()`) read several times faster when their files are not in the page cache, as on a network file system.
 * A region of a 2D track is read without reading the rest of its chromosome pair, so extracting it takes less time and memory.
+* `gextract()` and the other scans of a 2D track over scattered 2D intervals read only the contacts the intervals reach, and are many times faster.
 * Scans of a rectangles or points 2D track over its own contacts (`gextract()`, `gquantiles()`, `gsummary()`, `gcis_decay()`) are several times faster.
 * `gtrack.import()` reads, unzips and writes a file a block at a time: its memory no longer grows with the file, and compressed text is not unzipped to disk first.
 
