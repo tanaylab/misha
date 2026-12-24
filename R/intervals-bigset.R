@@ -8,7 +8,9 @@
             intervfname <- .intervals_dir(intervals.set)
         }
         if (file.exists(intervfname)) {
-            if (file.info(intervfname)$isdir) {
+            # (extra_cols = FALSE: the names of the owner and the group of the file are not looked up,
+            # which on a machine that takes its users from the network is a request to a server)
+            if (file.info(intervfname, extra_cols = FALSE)$isdir) {
                 return(TRUE)
             }
         } else if (err_if_non_exist) {
