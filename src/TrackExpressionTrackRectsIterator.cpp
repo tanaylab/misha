@@ -37,6 +37,8 @@ bool TrackExpressionTrackRectsIterator::begin(const string &track_dir, GenomeTra
 	m_scope_started = false;
 	m_chromid1 = -1;
 	m_chromid2 = -1;
+	m_obj_alone = m_last_alone = false;
+	m_obj_val = 0;
 
 	return next();
 }
@@ -52,6 +54,8 @@ bool TrackExpressionTrackRectsIterator::next()
 			m_scope_chrom_idx = m_intersected_objs_indices[m_iintersection - m_intersection.begin()];
 			m_last_scope_interval = m_scope_qtree.get_objs()[m_scope_chrom_idx];
 			m_scope_idx = m_start_scope_idx + m_scope_chrom_idx;
+			// a part that is the whole leaf is read from the statistics kept in the tree
+			m_last_alone = m_obj_alone && !m_obj_leaf.is_inside(*m_iintersection);
 			++m_iintersection;
 			return true;
 		}
@@ -64,8 +68,10 @@ bool TrackExpressionTrackRectsIterator::next()
 
 			if (m_intersection.empty())
 				m_iintersection = m_intersection.end();
-			else
+			else {
 				m_iintersection = m_intersection.begin();
+				m_obj_alone = m_track->cur_object(m_obj_val, m_obj_leaf);
+			}
 
 			m_track->next_interval();
 			continue;
