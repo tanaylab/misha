@@ -75,6 +75,7 @@
 * A region of a 2D track is read without reading the rest of its chromosome pair, so extracting it takes less time and memory.
 * A 2D track read at the contacts of another 2D track, or through shifted 2D virtual tracks, takes up to a fifth less time.
 * `gtrack.import()` reads, unzips and writes a file a block at a time: its memory no longer grows with the file, and compressed text is not unzipped to disk first.
+* `gvtrack.filter()` with the name of an intervals set reads the set once per session, not at every call, while its file is unchanged.
 
 # misha 5.24.0
 

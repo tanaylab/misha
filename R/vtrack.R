@@ -2173,14 +2173,24 @@ gvtrack.filter <- function(vtrack = NULL, filter = NULL) {
         return(invisible(NULL))
     }
 
-    # Resolve filter to canonical intervals
-    filter_df <- .resolve_filter_sources(filter)
+    # A named intervals set kept in one file: its mask is taken from the last time it was used,
+    # while the file is the same
+    cached <- .gvtrack_filter_of_set(filter)
+    if (!is.null(cached)) {
+        filter_df <- cached$df
+        key <- cached$key
+    } else {
+        # Resolve filter to canonical intervals
+        filter_df <- .resolve_filter_sources(filter)
 
-    # Canonicalize: sort, merge overlaps, validate
-    filter_df <- gintervals.canonic(filter_df, unify_touching_intervals = TRUE)
+        # Canonicalize: sort, merge overlaps, validate
+        filter_df <- gintervals.canonic(filter_df, unify_touching_intervals = TRUE)
 
-    # Generate cache key
-    key <- .make_filter_key(filter_df, substitute(filter))
+        # Generate cache key
+        key <- .make_filter_key(filter_df, substitute(filter))
+
+        .gvtrack_filter_keep_set(filter, filter_df, key)
+    }
 
     # Ensure filter is compiled (calls C to register if needed)
     .ensure_filter_compiled(filter_df, key)
@@ -2192,6 +2202,45 @@ gvtrack.filter <- function(vtrack = NULL, filter = NULL) {
     invisible(NULL)
 }
 
+
+# The masks of filters given as the name of an intervals set that is kept in one file: the
+# canonic intervals and the key of the set, by its file. A mask is reused only while the size
+# and the modification time of the file are those it was read with, so a set that was saved
+# again is read again. Sets of more than a million intervals are not kept.
+.gvtrack_filter_set_file <- function(filter) {
+    if (!is.character(filter) || length(filter) != 1 || !(filter %in% get("GINTERVS", envir = .misha))) {
+        return(NULL)
+    }
+    path <- .intervals_dir(filter)
+    info <- file.info(path, extra_cols = FALSE)
+    if (is.na(info$size) || isTRUE(info$isdir)) {
+        return(NULL)
+    }
+    list(id = paste(get("GWD", envir = .misha), path, sep = "\n"), stamp = c(info$size, as.numeric(info$mtime)))
+}
+
+.gvtrack_filter_of_set <- function(filter) {
+    file <- .gvtrack_filter_set_file(filter)
+    if (is.null(file) || !exists("GVTRACK_FILTER_SETS", envir = .misha, inherits = FALSE)) {
+        return(NULL)
+    }
+    kept <- get("GVTRACK_FILTER_SETS", envir = .misha)[[file$id]]
+    if (is.null(kept) || !identical(kept$stamp, file$stamp)) {
+        return(NULL)
+    }
+    kept
+}
+
+.gvtrack_filter_keep_set <- function(filter, filter_df, key) {
+    file <- .gvtrack_filter_set_file(filter)
+    if (is.null(file) || nrow(filter_df) > 1e6) {
+        return(invisible(NULL))
+    }
+    sets <- if (exists("GVTRACK_FILTER_SETS", envir = .misha, inherits = FALSE)) get("GVTRACK_FILTER_SETS", envir = .misha) else list()
+    sets[[file$id]] <- list(df = filter_df, key = key, stamp = file$stamp)
+    assign("GVTRACK_FILTER_SETS", sets, envir = .misha)
+    invisible(NULL)
+}
 
 # Helper: resolve filter sources to a unified data.frame
 .resolve_filter_sources <- function(filter) {
