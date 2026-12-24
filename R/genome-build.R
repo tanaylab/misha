@@ -1214,7 +1214,9 @@ gdb.install_gtf_converter <- function(force = FALSE) {
 #'   sources that ship multiple GTFs (currently \code{ucsc-hub}). First found wins.
 #' @param overwrite If \code{FALSE} (default), error on existing target sets.
 #'   If \code{TRUE}, remove existing sets before saving. The existing set is
-#'   removed also when the source has no intervals for it.
+#'   removed also when the source has no intervals for it, and so are the
+#'   \code{rmsk_<class>} sets of an earlier install whose repeat class the
+#'   source no longer has.
 #' @param registry Optional path to a registry YAML; overrides the resolution chain.
 #' @param target_chroms Optional character vector to pin the canonical column
 #'   to (e.g. chrom names from \code{halStats --sequenceStats} for a HAL you

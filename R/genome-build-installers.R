@@ -62,8 +62,36 @@
     invisible(NULL)
 }
 
+# The class in the name of its set, before it is put in lower case
+.rmsk_class_suffix <- function(cls) gsub("\\?$", "_qmark", cls)
+
+# The `<prefix>rmsk_<class>` sets of the active groot that an earlier install wrote and that are not
+# among `keep`: those whose rows are all of the class of the name (in lower case, or in its own case
+# as early pymisha releases wrote it). Another set named rmsk_... is the user's.
+.stale_rmsk_class_sets <- function(prefix, keep) {
+    start <- paste0(prefix, "rmsk_")
+    sets <- gintervals.ls(db = get("GROOT", envir = .misha))
+    sets <- setdiff(sets[startsWith(sets, start)], keep)
+    installed <- vapply(sets, function(set) {
+        rows <- tryCatch(gintervals.load(set), error = function(e) {
+            warning(sprintf(
+                "Could not read the intervals set %s, which is left in place: %s", set, conditionMessage(e)
+            ), call. = FALSE)
+            NULL
+        })
+        if (is.null(rows) || !all(c("strand", "name", "class", "family") %in% names(rows))) {
+            return(FALSE)
+        }
+        cls <- unique(as.character(rows$class))
+        length(cls) == 1L && !is.na(cls) &&
+            substring(set, nchar(start) + 1L) %in% c(.rmsk_class_suffix(cls), tolower(.rmsk_class_suffix(cls)))
+    }, logical(1))
+    sets[installed]
+}
+
 # Save the combined `<prefix>rmsk` and a `<prefix>rmsk_<class>` per unique class.
 # Class normalization: lowercase; trailing '?' -> '_qmark'.
+# With overwrite = TRUE the class sets of an earlier install whose class df does not have are removed.
 # df must already be chrom-translated and contain columns:
 #   chrom start end strand name class family
 .install_rmsk_set <- function(df, prefix = "", overwrite = FALSE, verbose = TRUE) {
@@ -81,17 +109,24 @@
     options(gbig.intervals.size = max(if (is.null(old_big)) 0 else old_big, 1e9))
     on.exit(options(gbig.intervals.size = old_big), add = TRUE)
 
+    valid <- !is.na(df$class) & nzchar(df$class)
+    if (overwrite) {
+        new_sets <- paste0(prefix, "rmsk_", tolower(.rmsk_class_suffix(unique(df$class[valid]))))
+        for (set in .stale_rmsk_class_sets(prefix, keep = new_sets)) {
+            .remove_replaced_set(set, verbose)
+        }
+    }
+
     .save_intervals(paste0(prefix, "rmsk"), df,
         overwrite = overwrite, verbose = verbose
     )
 
     # Split once instead of N full-table scans (was ~20 passes over ~5M rows
     # for hg38). split() drops NA groups by default; explicitly drop empties.
-    valid <- !is.na(df$class) & nzchar(df$class)
     if (any(valid)) {
         groups <- split(df[valid, , drop = FALSE], df$class[valid])
         for (cls in names(groups)) {
-            suffix <- gsub("\\?$", "_qmark", tolower(cls))
+            suffix <- tolower(.rmsk_class_suffix(cls))
             .save_intervals(sprintf("%srmsk_%s", prefix, suffix), groups[[cls]],
                 overwrite = overwrite, verbose = verbose
             )
