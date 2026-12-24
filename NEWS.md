@@ -69,6 +69,7 @@
 
 ### Performance
 
+* `gseq.pwm()` starts only as many processes as its sequences are worth, and one for a small input: scoring up to tens of thousands of sequences, as in a loop over a motif library, is several times faster. Results are unchanged.
 * Scattered intervals of dense tracks and of the sequence (`gextract()`, `gextract.windows()`, `gseq.extract()`, `gseq.onehot()`) read several times faster when their files are not in the page cache, as on a network file system.
 * A region of a 2D track is read without reading the rest of its chromosome pair, so extracting it takes less time and memory.
 * `gtrack.import()` reads, unzips and writes a file a block at a time: its memory no longer grows with the file, and compressed text is not unzipped to disk first.

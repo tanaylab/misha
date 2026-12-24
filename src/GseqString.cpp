@@ -1290,14 +1290,26 @@ SEXP C_gseq_pwm_multitask(SEXP r_seqs, SEXP r_pssm, SEXP r_mode, SEXP r_bidirect
             total_work *= 2;
         }
 
+        // "lse" scores every window in full. The other modes skip the windows that cannot
+        // change the result, and take about a quarter of the time.
+        std::string mode = CHAR(STRING_ELT(r_mode, 0));
+        if (mode == "lse")
+            total_work *= 4;
+
         // Get threshold from options
         rdb::IntervUtils iu(_envir);
         uint64_t min_work = iu.get_min_seqs_work4process();
 
-        // If workload is below threshold, use sequential version (see the
-        // rdb::SingleShard handler below - the serial entry point must not run
-        // while our RdbInitializer is still alive).
-        if (total_work < min_work)
+        // The number of processes that the work is worth. Each process costs about as much
+        // time as scoring min_work, so n processes take work / n + n * min_work, which is
+        // least at n = sqrt(work / min_work) (every process then has at least min_work).
+        // All the processes of a large machine took longer than one process on anything but
+        // the largest inputs. With fewer than three, the time saved is less than what a
+        // multitasked call costs before its first process starts: the sequential version
+        // runs (see the rdb::SingleShard handler below - the serial entry point must not
+        // run while our RdbInitializer is still alive).
+        uint64_t worth_processes = (uint64_t)sqrt((double)total_work / (double)std::max<uint64_t>(min_work, 1));
+        if (worth_processes < 3)
             throw rdb::SingleShard();
 
         // Get number of processes
@@ -1307,13 +1319,13 @@ SEXP C_gseq_pwm_multitask(SEXP r_seqs, SEXP r_pssm, SEXP r_mode, SEXP r_bidirect
             (int)iu.get_max_processes()
         );
         int num_processes = std::min(std::min(max_processes, n_seqs), (int)MAX_KIDS);
+        num_processes = (int)std::min<uint64_t>(num_processes, worth_processes);
 
         // Not enough work to parallelize
         if (num_processes <= 1)
             throw rdb::SingleShard();
 
         // Determine result types
-        std::string mode = CHAR(STRING_ELT(r_mode, 0));
         bool return_strand = Rf_asLogical(r_return_strand);
         bool is_pos_mode = (mode == "pos");
 
@@ -1333,7 +1345,8 @@ SEXP C_gseq_pwm_multitask(SEXP r_seqs, SEXP r_pssm, SEXP r_mode, SEXP r_bidirect
         rdb::warn_if_forks_are_slow(iu.get_env(), num_processes);
 
         for (int proc_id = 0; proc_id < num_processes; ++proc_id) {
-            if (!rdb::launch_process()) {  // child process: score our chunk into shared memory
+            // (the kids read no files, so their start is not staggered)
+            if (!rdb::launch_process(false)) {  // child process: score our chunk into shared memory
                 int start_idx = proc_id * chunk_size;
                 int end_idx = std::min(start_idx + chunk_size, n_seqs);
                 int chunk_len = end_idx - start_idx;
