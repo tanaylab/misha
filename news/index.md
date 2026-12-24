@@ -226,6 +226,10 @@
 
 #### Performance
 
+- Calls that do little work (set operations on a few intervals,
+  [`gvtrack.create()`](https://tanaylab.github.io/misha/reference/gvtrack.create.md),
+  [`gtrack.info()`](https://tanaylab.github.io/misha/reference/gtrack.info.md))
+  have less fixed overhead.
 - Scattered intervals of dense tracks and of the sequence
   ([`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md),
   [`gextract.windows()`](https://tanaylab.github.io/misha/reference/gextract.windows.md),

@@ -151,7 +151,8 @@
 </ul></div>
 <div class="section level4">
 <h4 id="performance-development-version">Performance<a class="anchor" aria-label="anchor" href="#performance-development-version"></a></h4>
-<ul><li>Scattered intervals of dense tracks and of the sequence (<code><a href="../reference/gextract.html">gextract()</a></code>, <code><a href="../reference/gextract.windows.html">gextract.windows()</a></code>, <code><a href="../reference/gseq.extract.html">gseq.extract()</a></code>, <code><a href="../reference/gseq.onehot.html">gseq.onehot()</a></code>) read several times faster when their files are not in the page cache, as on a network file system.</li>
+<ul><li>Calls that do little work (set operations on a few intervals, <code><a href="../reference/gvtrack.create.html">gvtrack.create()</a></code>, <code><a href="../reference/gtrack.info.html">gtrack.info()</a></code>) have less fixed overhead.</li>
+<li>Scattered intervals of dense tracks and of the sequence (<code><a href="../reference/gextract.html">gextract()</a></code>, <code><a href="../reference/gextract.windows.html">gextract.windows()</a></code>, <code><a href="../reference/gseq.extract.html">gseq.extract()</a></code>, <code><a href="../reference/gseq.onehot.html">gseq.onehot()</a></code>) read several times faster when their files are not in the page cache, as on a network file system.</li>
 <li>A region of a 2D track is read without reading the rest of its chromosome pair, so extracting it takes less time and memory.</li>
 <li>
 <code><a href="../reference/gtrack.import.html">gtrack.import()</a></code> reads, unzips and writes a file a block at a time: its memory no longer grows with the file, and compressed text is not unzipped to disk first.</li>
