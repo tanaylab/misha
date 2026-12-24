@@ -57,6 +57,8 @@
 * Multitasked `gquantiles()` and `gintervals.quantiles()` are exact up to `gmax.data.size` values, as in one process; they sampled as soon as one process had more than its share.
 * **Behavior fix:** `gtrack.attr.import()` checks the whole table first: one that changes a read-only attribute, or names a track that cannot be written, changes no track.
 * **Behavior fix:** `gtrack.import()` of a BED file no longer stops at a row with more columns than the ones before it, which left the rest of the file out of the track.
+* **Behavior fix:** a filtered virtual track of an intervals data frame counts the values of an unmasked part that holds both `Inf` and `-Inf`; it returned `NaN`, or 0 for `size` and `exists`.
+* **Behavior fix:** for data frame sources `min` of infinite values is `Inf` and `max` of `-Inf` values is `-Inf`, not `NaN`.
 
 ### Performance
 

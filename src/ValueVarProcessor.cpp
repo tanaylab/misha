@@ -40,7 +40,17 @@ void ValueVarProcessor::process_single_value_var(
 		// the unmasked parts do not overlap, so each unmasked bp of an interval counts once
 		std::vector<GInterval> parts;
 		var.filter->subtract(eval_interval, parts);
-		var.var[idx] = TrackVarProcessor::aggregate_weighted_sum_with_filter(*var.track, parts);
+		// a part's sum is NaN also when it holds both Inf and -Inf: only the count tells that from no values
+		double total = 0;
+		bool has_value = false;
+		for (const auto &part : parts) {
+			var.track->read_interval(part);
+			if (var.track->last_size() > 0) {
+				total += var.track->last_weighted_sum();
+				has_value = true;
+			}
+		}
+		var.var[idx] = has_value ? total : numeric_limits<double>::quiet_NaN();
 	} else if (var.filter) {
 		std::vector<GInterval> eval_intervals;
 		var.filter->subtract(eval_interval, eval_intervals);
@@ -89,12 +99,13 @@ void ValueVarProcessor::process_single_value_var(
 			bool has_value = false;
 
 			void add_interval(GenomeTrackInMemory &track) {
-				double part_avg = track.last_avg();
-				double part_sum = track.last_sum();
-				if (std::isnan(part_avg) || std::isnan(part_sum))
+				// The average and the sum of a part with values are NaN when it holds both Inf and -Inf
+				double part_size = track.last_size();
+				if (!(part_size > 0))
 					return;
 
-				double part_size = track.last_size();
+				double part_avg = track.last_avg();
+				double part_sum = track.last_sum();
 				double part_stddev = track.last_stddev();
 				double part_min = track.last_min();
 				double part_max = track.last_max();
@@ -106,7 +117,9 @@ void ValueVarProcessor::process_single_value_var(
 				double part_last_pos = track.last_last_pos();
 				double part_exists = track.last_exists();
 
-				if (part_size > 0) {
+				if (!std::isfinite(part_avg)) {
+					sd_m2 = numeric_limits<double>::quiet_NaN();
+				} else {
 					const double prev_n = total_size;
 					const double part_m2 = part_size > 1 && !std::isnan(part_stddev) ? part_stddev * part_stddev * (part_size - 1) : 0;
 					const double delta = part_avg - sd_mean;
@@ -179,7 +192,7 @@ void ValueVarProcessor::process_single_value_var(
 					var.var[idx] = agg.total_sum;
 					break;
 				case TrackExpressionVars::Value_var::LSE:
-					var.var[idx] = std::isfinite(agg.lse_val) ? agg.lse_val : numeric_limits<double>::quiet_NaN();
+					var.var[idx] = agg.lse_val;
 					break;
 				case TrackExpressionVars::Value_var::MIN:
 					var.var[idx] = agg.min_val;
