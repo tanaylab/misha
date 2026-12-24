@@ -5,6 +5,7 @@
  *      Author: hoichman
  */
 
+#include <charconv>
 #include <cctype>
 #include <climits>
 #include <cstdint>
@@ -962,6 +963,19 @@ static void write_parquet(TrackExprScanner &scanner, IntervUtils &iu, const char
 	tmp.paths.clear();
 }
 
+// Appends a tab and start, a tab and end to a row of the file of gextract, as "\t%" PRId64 "\t%" PRId64 formats them
+static inline void append_coords(std::string &line, int64_t start, int64_t end)
+{
+	char field[48];   // two numbers of up to 20 characters and two tabs
+	char *p = field;
+
+	*p++ = '\t';
+	p = std::to_chars(p, field + sizeof(field), start).ptr;
+	*p++ = '\t';
+	p = std::to_chars(p, field + sizeof(field), end).ptr;
+	line.append(field, p - field);
+}
+
 extern "C" {
 
 SEXP C_gextract(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iterator_policy, SEXP _band, SEXP _file, SEXP _intervals_set_out, SEXP _intervals_join, SEXP _envir)
@@ -1064,12 +1078,10 @@ SEXP C_gextract(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iterator_pol
 				} else {
 					const GInterval2D &interval = scanner.last_interval2d();
 					line = iu.id2chrom(interval.chromid1());
-					n = snprintf(field, sizeof(field), "\t%" PRId64 "\t%" PRId64, interval.start1(), interval.end1());
-					line.append(field, n);
+					append_coords(line, interval.start1(), interval.end1());
 					line += '\t';
 					line += iu.id2chrom(interval.chromid2());
-					n = snprintf(field, sizeof(field), "\t%" PRId64 "\t%" PRId64, interval.start2(), interval.end2());
-					line.append(field, n);
+					append_coords(line, interval.start2(), interval.end2());
 				}
 
 				for (unsigned iexpr = 0; iexpr < num_exprs; ++iexpr) {
@@ -1747,12 +1759,10 @@ SEXP gextract_multitask(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iter
 				} else {
 					const GInterval2D &interval = scanner.last_interval2d();
 					line = iu.id2chrom(interval.chromid1());
-					n = snprintf(field, sizeof(field), "\t%" PRId64 "\t%" PRId64, interval.start1(), interval.end1());
-					line.append(field, n);
+					append_coords(line, interval.start1(), interval.end1());
 					line += '\t';
 					line += iu.id2chrom(interval.chromid2());
-					n = snprintf(field, sizeof(field), "\t%" PRId64 "\t%" PRId64, interval.start2(), interval.end2());
-					line.append(field, n);
+					append_coords(line, interval.start2(), interval.end2());
 				}
 
 				for (unsigned iexpr = 0; iexpr < num_exprs; ++iexpr) {
