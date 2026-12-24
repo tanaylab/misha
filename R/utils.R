@@ -86,6 +86,8 @@
             if (!identical(Sys.getpid(), pid)) {
                 pskill(Sys.getpid(), SIGKILL)
             }
+            # a Ctrl-C that came as the call ended: raised here, not wherever R looks next
+            .Call("C_check_user_interrupt")
         },
         interrupt = function(interrupt) {
             stop("Command interrupted!", call. = FALSE)

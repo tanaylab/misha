@@ -777,7 +777,11 @@ private:
 	static struct sigaction     s_old_sigchld_act;
 
 	static int                  s_ref_count;
-	static int                  s_sigint_fired;
+	// Set by the handlers. s_interrupt_reported: check_interrupt() raised the error of s_sigint_fired;
+	// a Ctrl-C that no check saw is handed to R when the call ends (release_process_state).
+	static volatile sig_atomic_t s_sigint_fired;
+	static volatile sig_atomic_t s_sigchld_fired;
+	static bool                 s_interrupt_reported;
 	static unsigned             s_protect_counter;
 
 	// Saved by the outermost RdbInitializer, put back when the last one ends (or by
@@ -797,6 +801,7 @@ private:
 	static pid_t   launch_process();
     static void    check_kids_state(bool ignore_errors);
 	static void    wait_for_kids(rdb::IntervUtils &iu, unsigned num_results);
+	static void    sleep_until_signal(int64_t delay_msec);
 	static int64_t update_kids_mem_usage(bool &counted);
 	static int     get_num_kids() { return s_kid_index; }
 	[[noreturn]] static void handle_error(const char *msg);

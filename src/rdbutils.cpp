@@ -18,7 +18,11 @@
 #include <unistd.h>
 #include <signal.h>
 #include <sys/mman.h>
+#if defined(__linux__)
+    #include <sys/prctl.h>
+#endif
 #include <sys/resource.h>
+#include <sys/select.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -177,7 +181,9 @@ struct sigaction     RdbInitializer::s_old_sigchld_act;
 mode_t               RdbInitializer::s_old_umask = 0;
 TGLException::Error_handler RdbInitializer::s_old_error_handler = NULL;
 int                  RdbInitializer::s_ref_count = 0;
-int                  RdbInitializer::s_sigint_fired = 0;
+volatile sig_atomic_t RdbInitializer::s_sigint_fired = 0;
+volatile sig_atomic_t RdbInitializer::s_sigchld_fired = 0;
+bool                 RdbInitializer::s_interrupt_reported = false;
 unsigned             RdbInitializer::s_protect_counter = 0;
 
 // To delete all unreleased shared memory run command:
@@ -186,9 +192,11 @@ RdbInitializer::RdbInitializer()
 {
 // disable R check stack limit: required if eval is called not from the main thread
 //R_CStackLimit=-1;
-	s_sigint_fired = 0;
-
 	if (!s_ref_count) {
+		// Not in a call nested in another one: a Ctrl-C that came before it is the outer call's too
+		s_sigint_fired = 0;
+		s_interrupt_reported = false;
+
 		// A previous call drew random numbers, and .gcall() did not save the generator state
 		// (the function was called through .Call() directly): save it now, before anything that
 		// could fail is set up, so that this call does not draw the same numbers again.
@@ -337,6 +345,13 @@ void RdbInitializer::release_process_state()
 	sigaction(SIGCHLD, &s_old_sigchld_act, NULL);
 
 	umask(s_old_umask);
+
+	// A Ctrl-C that came after the last check_interrupt() of the call: hand it to R, which would
+	// otherwise carry on with the next command
+	if (!s_is_kid && s_sigint_fired && !s_interrupt_reported) {
+		s_sigint_fired = 0;
+		raise(SIGINT);
+	}
 }
 
 bool RdbInitializer::repair_leaked_scope()
@@ -471,6 +486,14 @@ pid_t RdbInitializer::launch_process()
 
 		sigaction(SIGINT, &s_old_sigint_act, NULL);
 		sigaction(SIGCHLD, &s_old_sigchld_act, NULL);
+
+#if defined(__linux__)
+		// The kid ends with its parent. The parent may be killed before it can end its kids, for one
+		// a worker of parallel::mclapply() that Ctrl-C ends.
+		prctl(PR_SET_PDEATHSIG, SIGKILL);
+		if (getppid() != s_parent_pid)
+			kill(getpid(), SIGKILL);
+#endif
 
 		// Reset error option to NULL in child process to prevent issues with
 		// error handlers like recover/dump.frames that don't work with redirected stdio
@@ -611,23 +634,40 @@ void RdbInitializer::check_kids_state(bool ignore_errors)
     }
 }
 
+// Sleeps delay_msec, or until Ctrl-C or the end of a kid. SIGINT and SIGCHLD are let in only by
+// pselect(), so that one that came since the caller's checks, just before the sleep, ends it too. A
+// signal that another thread of the process takes does not end pselect(): it sleeps in slices.
+void RdbInitializer::sleep_until_signal(int64_t delay_msec)
+{
+	static const int64_t SLICE = 200;
+	SigBlocker sb;
+	sigset_t unblocked = sb.oldsigset;
+
+	sigdelset(&unblocked, SIGINT);
+	sigdelset(&unblocked, SIGCHLD);
+	for (; delay_msec > 0 && !s_sigint_fired && !s_sigchld_fired; delay_msec -= SLICE) {
+		struct timespec timeout;
+
+		set_rel_timeout(min(delay_msec, SLICE), timeout);
+		pselect(0, NULL, NULL, NULL, &timeout, &unblocked);
+	}
+}
+
 void RdbInitializer::wait_for_kids(rdb::IntervUtils &iu, unsigned num_results)
 {
 	int64_t delay_msec = LAUNCH_DELAY / 2;
     // bool slept_once = false;
 
-	struct timespec timeout, last_progress_time, last_delay_change_time;
+	struct timespec now, last_progress_time, last_delay_change_time;
 	int last_progress = -1;
 	int64_t last_resident_usage = -1;
 
-	clock_gettime(CLOCK_REALTIME, &timeout);
-	last_progress_time = last_delay_change_time = timeout;
+	clock_gettime(CLOCK_REALTIME, &now);
+	last_progress_time = last_delay_change_time = now;
 
     while (1) {
-        clock_gettime(CLOCK_REALTIME, &timeout);
-        set_rel_timeout(delay_msec, timeout);
-
         check_interrupt();
+        s_sigchld_fired = 0;
         check_kids_state(false);
 
         {
@@ -653,7 +693,7 @@ void RdbInitializer::wait_for_kids(rdb::IntervUtils &iu, unsigned num_results)
         if (s_running_pids.empty()) 
             break;
 
-        nanosleep(&timeout, NULL);
+        sleep_until_signal(delay_msec);
 
         int64_t total_mem_usage = s_shm->total_mem_usage;
         bool counted;
@@ -913,7 +953,7 @@ void *RdbInitializer::allocate_res_columns(uint64_t capacity)
 
 void RdbInitializer::sigint_handler(int)
 {
-	++s_sigint_fired;
+	s_sigint_fired = 1;
 
 	// Normally this condition should be always true since the kid installs the default handler for SIGINT.
 	// However due to race condition the old handler might still be in use.
@@ -923,6 +963,7 @@ void RdbInitializer::sigint_handler(int)
 
 void RdbInitializer::sigchld_handler(int)
 {
+	s_sigchld_fired = 1;
 }
 
 void RdbInitializer::get_open_fds(set<int> &fds)
@@ -1019,8 +1060,10 @@ void RdbInitializer::vdebug_print(const char *fmt, ...)
 
 void rdb::check_interrupt()
 {
-	if (RdbInitializer::s_sigint_fired)
+	if (RdbInitializer::s_sigint_fired) {
+		RdbInitializer::s_interrupt_reported = true;
 		TGLError("Command interrupted!");
+	}
 	monitor_memusage();
 }
 
@@ -1677,6 +1720,14 @@ SEXP C_lifetime_counters()
 SEXP C_lifetime_repair()
 {
 	return Rf_ScalarLogical(RdbInitializer::repair_leaked_scope());
+}
+
+// Raises an interrupt that is pending in R: a Ctrl-C that a call handed over as it ended (see
+// release_process_state). No C++ object may live here: the interrupt is a longjmp.
+SEXP C_check_user_interrupt()
+{
+	R_CheckUserInterrupt();
+	return R_NilValue;
 }
 
 // Saves R's generator state to .Random.seed (PutRNGstate()) if a draw of r_unif_rand() loaded it

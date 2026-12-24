@@ -186,6 +186,7 @@ extern "C" {
     extern SEXP C_gread_file(SEXP);
     extern SEXP C_gpublish_trylock(SEXP, SEXP);
     extern SEXP C_gpublish_unlock(SEXP, SEXP);
+    extern SEXP C_check_user_interrupt();
     extern SEXP C_save_rng_state();
 }
 
@@ -367,6 +368,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_gpublish_trylock", (DL_FUNC)&C_gpublish_trylock, 2},
     {"C_gpublish_unlock", (DL_FUNC)&C_gpublish_unlock, 2},
     {"C_gfile_nlinks", (DL_FUNC)&C_gfile_nlinks, 1},
+    {"C_check_user_interrupt", (DL_FUNC)&C_check_user_interrupt, 0},
     {"C_save_rng_state", (DL_FUNC)&C_save_rng_state, 0},
     {NULL, NULL, 0}
 };

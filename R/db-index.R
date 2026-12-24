@@ -288,6 +288,10 @@ gdb.convert_to_indexed <- function(groot = NULL, remove_old_files = FALSE, force
                 list(item = x, status = "ok", error = NULL, value = value)
             },
             error = function(e) {
+                # Ctrl-C ends the conversion; it is not the failure of one element
+                if (endsWith(conditionMessage(e), "Command interrupted!")) {
+                    stop("Command interrupted!", call. = FALSE)
+                }
                 list(item = x, status = "error", error = conditionMessage(e), value = NULL)
             }
         )
@@ -317,6 +321,9 @@ gdb.convert_to_indexed <- function(groot = NULL, remove_old_files = FALSE, force
                 item = xs[[i]], status = "error",
                 error = msg, value = NULL
             )
+        }
+        if (identical(results[[i]]$error, "Command interrupted!")) {
+            stop("Command interrupted!", call. = FALSE)
         }
     }
     results
