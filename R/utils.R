@@ -216,10 +216,14 @@
         if (is.null(val) && exists(".misha_defaults") && x %in% names(.misha_defaults)) {
             val <- .misha_defaults[[x]]
         }
-    } else if (x %in% names(options())) {
-        val <- options(x)[[1L]]
     } else {
-        val <- default
+        # An option that is set is never NULL, so NULL tells that it is not set. Not
+        # x %in% names(options()): options() lists and sorts every option of the session, which
+        # took most of the time of a call on a few intervals.
+        val <- options(x)[[1L]]
+        if (is.null(val)) {
+            val <- default
+        }
     }
     if (identical(x, "gmultitasking")) {
         # if (.ggetOption("gmultitasking")) would stop with "missing value where TRUE/FALSE needed"

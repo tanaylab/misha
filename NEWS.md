@@ -70,6 +70,8 @@
 ### Performance
 
 * `gtrack.exists()`, `gvtrack.create()` and the other functions that take a track name look it up several times faster in a database of many tracks.
+* Writes of track attributes, track variables and the other metadata files are 10-15% faster on a network file system.
+* Calls that do little work (set operations on a few intervals, `gvtrack.create()`, `gtrack.info()`) have less fixed overhead.
 * Scattered intervals of dense tracks and of the sequence (`gextract()`, `gextract.windows()`, `gseq.extract()`, `gseq.onehot()`) read several times faster when their files are not in the page cache, as on a network file system.
 * A region of a 2D track is read without reading the rest of its chromosome pair, so extracting it takes less time and memory.
 * `gtrack.import()` reads, unzips and writes a file a block at a time: its memory no longer grows with the file, and compressed text is not unzipped to disk first.
