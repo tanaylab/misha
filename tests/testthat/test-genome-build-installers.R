@@ -102,6 +102,41 @@ test_that(".install_rmsk_set produces combined + per-class subsets", {
     expect_equal(nrow(gintervals.load("rmsk_dna_qmark")), 1L)
 })
 
+test_that("overwrite = TRUE removes the rmsk_<class> sets of classes the new file does not have", {
+    groot <- make_test_groot()
+    on.exit(unlink(groot, recursive = TRUE))
+    gdb.init(groot, rescan = TRUE)
+    rmsk <- function(classes) {
+        n <- length(classes)
+        data.frame(
+            chrom = rep("chr1", n), start = 100 * seq_len(n), end = 100 * seq_len(n) + 50, strand = rep(1L, n),
+            name = rep("x", n), class = classes, family = rep("f", n), stringsAsFactors = FALSE
+        )
+    }
+    for (prefix in c("", "hg.x.")) {
+        name <- function(set) paste0(prefix, set)
+        installed <- function() sort(grep(paste0("^", prefix, "rmsk"), gintervals.ls(), value = TRUE))
+        install <- function(classes, overwrite = TRUE) {
+            .install_rmsk_set(rmsk(classes), prefix = prefix, overwrite = overwrite, verbose = FALSE)
+        }
+        install(c("SINE", "LINE", "DNA?"))
+        # a user's sets: the class is not the one in the name, or there is none
+        gintervals.save(name("rmsk_mine"), gintervals.load(name("rmsk_line")))
+        gintervals.save(name("rmsk_ltr"), gintervals("chr1", 0, 10))
+        own <- name(c("rmsk_ltr", "rmsk_mine"))
+        before <- installed()
+
+        expect_error(install("SINE", overwrite = FALSE), "already exists")
+        expect_equal(installed(), before)
+
+        install(c("SINE", "Satellite"))
+        expect_equal(installed(), sort(c(name(c("rmsk", "rmsk_sine", "rmsk_satellite")), own)))
+
+        install(character(0))
+        expect_equal(installed(), sort(own))
+    }
+})
+
 test_that(".install_rmsk_set respects prefix", {
     groot <- make_test_groot()
     on.exit(unlink(groot, recursive = TRUE))

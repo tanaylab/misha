@@ -47,7 +47,9 @@ sources that ship multiple GTFs (currently \code{ucsc-hub}). First found wins.}
 
 \item{overwrite}{If \code{FALSE} (default), error on existing target sets.
 If \code{TRUE}, remove existing sets before saving. The existing set is
-removed also when the source has no intervals for it.}
+removed also when the source has no intervals for it, and so are the
+\code{rmsk_<class>} sets of an earlier install whose repeat class the
+source no longer has.}
 
 \item{registry}{Optional path to a registry YAML; overrides the resolution chain.}
 
