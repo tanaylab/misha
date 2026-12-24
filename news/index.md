@@ -241,6 +241,8 @@
   as on a network file system.
 - A region of a 2D track is read without reading the rest of its
   chromosome pair, so extracting it takes less time and memory.
+- A 2D track read at the contacts of another 2D track, or through
+  shifted 2D virtual tracks, takes up to a fifth less time.
 - [`gtrack.import()`](https://tanaylab.github.io/misha/reference/gtrack.import.md)
   reads, unzips and writes a file a block at a time: its memory no
   longer grows with the file, and compressed text is not unzipped to
