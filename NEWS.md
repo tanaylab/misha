@@ -69,6 +69,7 @@
 
 ### Performance
 
+* `gtrack.attr.export()` and `gtrack.ls()` with attribute filters read the attributes of many tracks on several threads: over 10 times faster for tracks on a network file system that were not read before.
 * Writes of track attributes, track variables and the other metadata files are 10-15% faster on a network file system.
 * Calls that do little work (set operations on a few intervals, `gvtrack.create()`, `gtrack.info()`) have less fixed overhead.
 * Scattered intervals of dense tracks and of the sequence (`gextract()`, `gextract.windows()`, `gseq.extract()`, `gseq.onehot()`) read several times faster when their files are not in the page cache, as on a network file system.

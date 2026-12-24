@@ -1,3 +1,4 @@
+#include <atomic>
 #include <cstdint>
 #include "GdbPublishLock.h"
 #include "GenomeTrack.h"
@@ -5,6 +6,7 @@
 #include "rdbprogress.h"
 #include "rdbutils.h"
 #include "ReplaceFile.h"
+#include "WorkerThreads.h"
 
 using namespace rdb;
 
@@ -87,11 +89,50 @@ SEXP gget_tracks_attrs(SEXP _tracks, SEXP _attrs, SEXP _envir)
 
 		Progress_reporter progress;
 		progress.init(Rf_length(_tracks), 1);
-		GenomeTrack::TrackAttrs track_attrs;
+
+		// The attributes files are read a batch of tracks at a time, by several threads: on a network file
+		// system each is an open and a read that wait for the server (tens of milliseconds for a track that
+		// was not looked at before). The threads call nothing of R; the paths are made here first. The
+		// attributes are then taken a track after another as before, and an error is that of the first
+		// track that has one.
+		const int BATCH = 256;
+		const int TRACKS_PER_THREAD = 4;
+		const unsigned MAX_THREADS = 16;
+		vector<string> paths;
+		vector<GenomeTrack::TrackAttrs> batch_attrs;
+		vector<string> batch_errors;
 
 		for (int itrack = 0; itrack < Rf_length(_tracks); ++itrack) {
-			const char *trackname = CHAR(STRING_ELT(_tracks, itrack));
-			GenomeTrack::load_attrs(trackname, track2attrs_path(_envir, trackname).c_str(), track_attrs); 
+			if (itrack % BATCH == 0) {
+				int batch_size = min(BATCH, Rf_length(_tracks) - itrack);
+				paths.resize(batch_size);
+				batch_attrs.assign(batch_size, GenomeTrack::TrackAttrs());
+				batch_errors.assign(batch_size, string());
+				for (int i = 0; i < batch_size; ++i) {
+					try {
+						paths[i] = track2attrs_path(_envir, CHAR(STRING_ELT(_tracks, itrack + i)));
+					} catch (TGLException &e) {
+						batch_errors[i] = e.msg();
+					}
+				}
+
+				atomic<int> next{0};
+				run_in_threads(min(MAX_THREADS, (unsigned)(batch_size / TRACKS_PER_THREAD)), [&]() {
+					for (int i = next.fetch_add(1); i < batch_size; i = next.fetch_add(1)) {
+						if (!batch_errors[i].empty())
+							continue;
+						try {
+							GenomeTrack::load_attrs("", paths[i].c_str(), batch_attrs[i]);
+						} catch (TGLException &e) {
+							batch_errors[i] = e.msg();
+						}
+					}
+				});
+			}
+
+			if (!batch_errors[itrack % BATCH].empty())
+				TGLError("%s", batch_errors[itrack % BATCH].c_str());
+			const GenomeTrack::TrackAttrs &track_attrs = batch_attrs[itrack % BATCH];
 
 			for (GenomeTrack::TrackAttrs::const_iterator itrack_attr = track_attrs.begin(); itrack_attr != track_attrs.end(); ++itrack_attr) {
 				AttrsMap::iterator iattr = attrs.find(itrack_attr->first);
