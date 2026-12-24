@@ -966,14 +966,12 @@ static void write_parquet(TrackExprScanner &scanner, IntervUtils &iu, const char
 // Appends a tab and start, a tab and end to a row of the file of gextract, as "\t%" PRId64 "\t%" PRId64 formats them
 static inline void append_coords(std::string &line, int64_t start, int64_t end)
 {
-	char field[48];   // two numbers of up to 20 characters and two tabs
-	char *p = field;
+	char number[24];   // a 64-bit integer takes up to 20 characters
 
-	*p++ = '\t';
-	p = std::to_chars(p, field + sizeof(field), start).ptr;
-	*p++ = '\t';
-	p = std::to_chars(p, field + sizeof(field), end).ptr;
-	line.append(field, p - field);
+	line += '\t';
+	line.append(number, std::to_chars(number, number + sizeof(number), start).ptr - number);
+	line += '\t';
+	line.append(number, std::to_chars(number, number + sizeof(number), end).ptr - number);
 }
 
 extern "C" {
