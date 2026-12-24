@@ -411,8 +411,10 @@ WindowResult compute_window_edits_detailed_both(
         result.window_seq[i] = base;
         fwd_fixed[i] = score[i][b];
         rev_fixed[i] = score[L - 1 - i][3 - b];
-        fwd_drop[i] = fwd_fixed[i] - (double)col_min_scores[i];
-        rev_drop[i] = rev_fixed[i] - (double)col_min_scores[L - 1 - i];
+        // a base already at the column minimum takes nothing off (-Inf - -Inf is NaN)
+        fwd_drop[i] = fwd_fixed[i] > (double)col_min_scores[i] ? fwd_fixed[i] - (double)col_min_scores[i] : 0.0;
+        rev_drop[i] = rev_fixed[i] > (double)col_min_scores[L - 1 - i] ?
+            rev_fixed[i] - (double)col_min_scores[L - 1 - i] : 0.0;
         fwd0 += fwd_fixed[i];
         rev0 += rev_fixed[i];
     }
@@ -584,7 +586,9 @@ WindowResult compute_window_edits_detailed_both(
             edit.motif_col = i + 1;
             edit.ref_base = result.window_seq[i];
             edit.alt_base = index_to_base(chosen[i]);
-            edit.gain = (float)(score[i][chosen[i]] - score[i][orig[i]]);
+            // from one zero of the PSSM to another: no change
+            edit.gain = score[i][chosen[i]] == score[i][orig[i]] ?
+                0.0f : (float)(score[i][chosen[i]] - score[i][orig[i]]);
             edit.edit_type = "sub";
             result.edits.push_back(edit);
             result.mutated_seq[i] = edit.alt_base;
@@ -1252,7 +1256,7 @@ SEXP C_gseq_pwm_edits(SEXP r_seqs, SEXP r_pssm, SEXP r_score_thresh,
             for (int b = 0; b < 4; b++) {
                 float s = core.pssm[i].get_log_prob_from_code(b);
                 if (s > max_score) max_score = s;
-                if (s < min_score && std::isfinite(s)) min_score = s;
+                if (s < min_score) min_score = s;  // -Inf for a zero of the PSSM
             }
             col_max_scores[i] = max_score;
             col_min_scores[i] = min_score;
