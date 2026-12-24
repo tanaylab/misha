@@ -69,6 +69,7 @@
 
 ### Performance
 
+* `gdb.reload()`, and `gsetroot()` when it has to scan the database, list the directories of tracks on several threads: 2 to 3 times faster on a database of 68,000 tracks on a network file system.
 * Writes of track attributes, track variables and the other metadata files are 10-15% faster on a network file system.
 * Calls that do little work (set operations on a few intervals, `gvtrack.create()`, `gtrack.info()`) have less fixed overhead.
 * Scattered intervals of dense tracks and of the sequence (`gextract()`, `gextract.windows()`, `gseq.extract()`, `gseq.onehot()`) read several times faster when their files are not in the page cache, as on a network file system.
