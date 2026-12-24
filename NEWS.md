@@ -72,6 +72,7 @@
 * Scattered intervals of dense tracks and of the sequence (`gextract()`, `gextract.windows()`, `gseq.extract()`, `gseq.onehot()`) read several times faster when their files are not in the page cache, as on a network file system.
 * A region of a 2D track is read without reading the rest of its chromosome pair, so extracting it takes less time and memory.
 * `gtrack.import()` reads, unzips and writes a file a block at a time: its memory no longer grows with the file, and compressed text is not unzipped to disk first.
+* A single `avg`, `nearest`, `min` or `max` virtual track of a dense track with `sshift`/`eshift` wider than the iterator's step is computed from the previous window instead of reading each window whole: 7 to 11 times faster for a 10 kb window over 20 bp bins; the values are unchanged.
 
 # misha 5.24.0
 
