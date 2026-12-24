@@ -65,7 +65,8 @@ gdb.install_intervals(
 
   If `FALSE` (default), error on existing target sets. If `TRUE`, remove
   existing sets before saving. The existing set is removed also when the
-  source has no intervals for it.
+  source has no intervals for it, and so are the `rmsk_<class>` sets of
+  an earlier install whose repeat class the source no longer has.
 
 - registry:
 

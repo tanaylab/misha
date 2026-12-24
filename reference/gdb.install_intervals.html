@@ -112,7 +112,9 @@ sources that ship multiple GTFs (currently <code>ucsc-hub</code>). First found w
 <dt id="arg-overwrite">overwrite<a class="anchor" aria-label="anchor" href="#arg-overwrite"></a></dt>
 <dd><p>If <code>FALSE</code> (default), error on existing target sets.
 If <code>TRUE</code>, remove existing sets before saving. The existing set is
-removed also when the source has no intervals for it.</p></dd>
+removed also when the source has no intervals for it, and so are the
+<code>rmsk_&lt;class&gt;</code> sets of an earlier install whose repeat class the
+source no longer has.</p></dd>
 
 
 <dt id="arg-registry">registry<a class="anchor" aria-label="anchor" href="#arg-registry"></a></dt>

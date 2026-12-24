@@ -134,6 +134,10 @@
 <li>
 <strong>Behavior fix:</strong> <code><a href="../reference/gtrack.import.html">gtrack.import()</a></code> of a BED file no longer stops at a row with more columns than the ones before it, which left the rest of the file out of the track.</li>
 <li>
+<code>gintervals.ls(db = )</code> lists the sets of the database when no dataset is loaded; in a new session it returned none.</li>
+<li>
+<code>gdb.install_intervals(overwrite = TRUE)</code> removes the <code>rmsk_&lt;class&gt;</code> sets of repeat classes that the new source does not have.</li>
+<li>
 <strong>Behavior fix:</strong> a filtered virtual track of an intervals data frame counts the values of an unmasked part that holds both <code>Inf</code> and <code>-Inf</code>; it returned <code>NaN</code>, or 0 for <code>size</code> and <code>exists</code>.</li>
 <li>
 <strong>Behavior fix:</strong> for data frame sources <code>min</code> of infinite values is <code>Inf</code> and <code>max</code> of <code>-Inf</code> values is <code>-Inf</code>, not <code>NaN</code>.</li>

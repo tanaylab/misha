@@ -198,6 +198,10 @@
   [`gtrack.import()`](https://tanaylab.github.io/misha/reference/gtrack.import.md)
   of a BED file no longer stops at a row with more columns than the ones
   before it, which left the rest of the file out of the track.
+- `gintervals.ls(db = )` lists the sets of the database when no dataset
+  is loaded; in a new session it returned none.
+- `gdb.install_intervals(overwrite = TRUE)` removes the `rmsk_<class>`
+  sets of repeat classes that the new source does not have.
 - **Behavior fix:** a filtered virtual track of an intervals data frame
   counts the values of an unmasked part that holds both `Inf` and
   `-Inf`; it returned `NaN`, or 0 for `size` and `exists`.
