@@ -209,7 +209,7 @@ private:
 	int64_t             m_num_chunks;
 	BufferedFile       *m_bfile;
 	Chunk               m_root_chunk;
-	Chunks              m_chunks;      // LRU list of chunks, the front element is the least recently used chunk
+	Chunks              m_chunks;      // LRU list of chunks, the front element is the most recently used chunk
 	Fpos2ichunk         m_fpos2ichunk;
 	uint64_t            m_num_objs;
 	vector<Size>       *m_local2global_id; // id map for tree objects (used for qtree serializationg as a chunk)
@@ -710,11 +710,9 @@ const typename StatQuadTreeCached<T, Size>::Chunk &StatQuadTreeCached<T, Size>::
 
 	if (ifpos2ichunk != m_fpos2ichunk.end()) {
 		typename Chunks::iterator ichunk = ifpos2ichunk->second;
-		// move the chunk to the end of LRU list
-		m_chunks.push_front(*ichunk);
-		m_chunks.erase(ichunk);
-		ichunk = m_chunks.begin();
-		ifpos2ichunk->second = ichunk;
+		// the chunk becomes the most recently used one: its list node moves to the front, and stays valid
+		if (ichunk != m_chunks.begin())
+			m_chunks.splice(m_chunks.begin(), m_chunks, ichunk);
 		return *ichunk;
 	}
 
