@@ -128,7 +128,9 @@ int fill_file(int fd, const void *data, size_t size, const struct stat *old)
 			return errno;
 		// (fails for a user who is not a member of the group: the file then has the user's group)
 		if (created.st_gid != old->st_gid && fchown(fd, (uid_t)-1, old->st_gid)) {}
-		if (fchmod(fd, old->st_mode & 07777))
+		// (a mode that is right already is not set again: on a network file system setting it is a request to
+		// the server, a quarter of the time of the whole replacement)
+		if (((created.st_mode ^ old->st_mode) & 07777) && fchmod(fd, old->st_mode & 07777))
 			return errno;
 	}
 
