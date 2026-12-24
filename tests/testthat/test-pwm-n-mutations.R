@@ -699,12 +699,13 @@ test_that("pwm.n_mutations returns 0 for windows where threshold is already met 
     motif_len <- nrow(pssm)
 
     # Use extend=TRUE with 1bp iterator to check individual windows
-    # Very low threshold that most windows should already satisfy
+    # Very low threshold that every window satisfies with a prior; with prior = 0 one that lacks the A or
+    # the C scores -Inf
     threshold <- -20.0
     gvtrack.create("nmut_easy", NULL,
         func = "pwm.n_mutations",
         pssm = pssm, score.thresh = threshold,
-        bidirect = FALSE, extend = TRUE, prior = 0
+        bidirect = FALSE, extend = TRUE, prior = 0.01
     )
 
     result <- gextract("nmut_easy", gintervals(1, 200, 210), iterator = 1)

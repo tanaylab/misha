@@ -741,45 +741,56 @@ float PWMEditDistanceScorer::compute_window_edits(const int* bidx, int seq_avail
     return compute_heuristic(bidx, reverse, m_max_edits);
 }
 
-float PWMEditDistanceScorer::compute_n_mutations(const int* bidx, bool reverse) {
-    int L = m_pssm.length();
+// The score of one reading of a window for the n_mutations count: the sum of its finite scores and the
+// number of its bases with probability 0, each of which makes the score -Inf
+struct PWMEditDistanceScorer::ReadingScore {
+    double finite = 0.0;
+    int zeros = 0;
 
-    // Compute current window score using the flat lookup table
-    double score = 0;
+    void add(float s) {
+        if (std::isfinite(s)) finite += s;
+        else zeros++;
+    }
+};
+
+bool PWMEditDistanceScorer::reading_satisfied(const ReadingScore& r) const {
+    return r.zeros > 0 ? is_below() : threshold_satisfied(r.finite);
+}
+
+// Does the reading satisfy the threshold once a base scoring cur is replaced by one scoring sub?
+bool PWMEditDistanceScorer::substitution_satisfies(const ReadingScore& r, float cur, float sub) const {
+    const bool cur_zero = !std::isfinite(cur), sub_zero = !std::isfinite(sub);
+    if (r.zeros - cur_zero + sub_zero > 0) {
+        return is_below();
+    }
+    if (cur_zero) {
+        return threshold_satisfied(r.finite + (double)sub);
+    }
+    const double delta = is_below() ? cur - sub : sub - cur;
+    return delta >= compute_deficit(r.finite);
+}
+
+float PWMEditDistanceScorer::compute_n_mutations(const int* bidx, bool reverse) {
+    // bidx holds ACGT bases only: evaluate_windows skips windows with any other
+    const int L = m_pssm.length();
+
+    ReadingScore score;
     for (int i = 0; i < L; i++) {
-        int col = reverse ? (L - 1 - i) : i;
-        int base = bidx[i];
-        if (base >= 4) {
-            score += m_score_table[col][4];
-        } else {
-            score += m_score_table[col][base];
-        }
+        score.add(m_pssm[reverse ? (L - 1 - i) : i].get_log_prob_from_code(bidx[i]));
     }
 
     // If threshold already satisfied, return 0
-    if (threshold_satisfied(score)) return 0.0f;
-
-    // Compute deficit
-    double deficit = compute_deficit(score);
+    if (reading_satisfied(score)) return 0.0f;
 
     // Count single-base substitutions that independently cross threshold
     int count = 0;
     for (int i = 0; i < L; i++) {
-        int col = reverse ? (L - 1 - i) : i;
-        int current_base = bidx[i];
-        if (current_base >= 4) continue; // skip N bases
-
+        const DnaProbVec& col = m_pssm[reverse ? (L - 1 - i) : i];
         for (int b = 0; b < 4; b++) {
-            if (b == current_base) continue;
-
-            double delta;
-            if (is_below()) {
-                delta = m_score_table[col][current_base] - m_score_table[col][b];
-            } else {
-                delta = m_score_table[col][b] - m_score_table[col][current_base];
+            if (b != bidx[i] && substitution_satisfies(score, col.get_log_prob_from_code(bidx[i]),
+                                                       col.get_log_prob_from_code(b))) {
+                count++;
             }
-
-            if (delta >= deficit) count++;
         }
     }
 
@@ -821,8 +832,9 @@ float PWMEditDistanceScorer::compute_window_edits_both(const int* bidx, int cap)
         const double r = (double)m_score_table[L - 1 - i][3 - b];
         fwd_fixed[i] = f;
         rev_fixed[i] = r;
-        fwd_drop[i] = f - (double)m_col_min_scores[i];
-        rev_drop[i] = r - (double)m_col_min_scores[L - 1 - i];
+        // a base already at the column minimum takes nothing off (-Inf - -Inf is NaN)
+        fwd_drop[i] = f > (double)m_col_min_scores[i] ? f - (double)m_col_min_scores[i] : 0.0;
+        rev_drop[i] = r > (double)m_col_min_scores[L - 1 - i] ? r - (double)m_col_min_scores[L - 1 - i] : 0.0;
         fwd0 += f;
         rev0 += r;
     }
@@ -986,42 +998,28 @@ float PWMEditDistanceScorer::compute_n_mutations_both(const int* fwd_bidx, const
     // window base i in column i, the reverse strand reads its complement (3 - b) in column L - 1 - i.
     const int L = m_pssm.length();
 
-    double fwd_score = 0;
-    double rev_score = 0;
+    ReadingScore fwd, rev;
     for (int i = 0; i < L; i++) {
-        fwd_score += m_score_table[i][fwd_bidx[i]];
-        rev_score += m_score_table[L - 1 - i][rev_bidx[i]];
+        fwd.add(m_pssm[i].get_log_prob_from_code(fwd_bidx[i]));
+        rev.add(m_pssm[L - 1 - i].get_log_prob_from_code(rev_bidx[i]));
     }
 
-    if (threshold_satisfied(fwd_score) && threshold_satisfied(rev_score)) return 0.0f;
+    if (reading_satisfied(fwd) && reading_satisfied(rev)) return 0.0f;
 
-    // A strand already past the threshold has a deficit <= 0: a substitution may move it by as much
-    // and no further back
-    const double fwd_deficit = compute_deficit(fwd_score);
-    const double rev_deficit = compute_deficit(rev_score);
-
+    // A strand already past the threshold must stay there: its deficit is <= 0, and a substitution may
+    // move it by as much and no further back
     int count = 0;
     for (int i = 0; i < L; i++) {
-        const int fcur = fwd_bidx[i];
-        const int rcur = rev_bidx[i];
-        if (fcur >= 4 || rcur >= 4) continue; // skip N bases
-        const int fcol = i;
-        const int rcol = L - 1 - i;
-
+        const DnaProbVec& fcol = m_pssm[i];
+        const DnaProbVec& rcol = m_pssm[L - 1 - i];
         for (int b = 0; b < 4; b++) {
-            if (b == fcur) continue;
-            const int rb = 3 - b;
-
-            double fwd_delta, rev_delta;
-            if (is_below()) {
-                fwd_delta = m_score_table[fcol][fcur] - m_score_table[fcol][b];
-                rev_delta = m_score_table[rcol][rcur] - m_score_table[rcol][rb];
-            } else {
-                fwd_delta = m_score_table[fcol][b] - m_score_table[fcol][fcur];
-                rev_delta = m_score_table[rcol][rb] - m_score_table[rcol][rcur];
+            if (b != fwd_bidx[i] &&
+                substitution_satisfies(fwd, fcol.get_log_prob_from_code(fwd_bidx[i]),
+                                       fcol.get_log_prob_from_code(b)) &&
+                substitution_satisfies(rev, rcol.get_log_prob_from_code(rev_bidx[i]),
+                                       rcol.get_log_prob_from_code(3 - b))) {
+                count++;
             }
-
-            if (fwd_delta >= fwd_deficit && rev_delta >= rev_deficit) count++;
         }
     }
 
