@@ -80,11 +80,101 @@ test_that("an interrupt inside a track expression aborts the call, not the sessi
     expect_true(r_interrupt_works())
 })
 
+test_that("a misha call inside a track expression does not lose the Ctrl-C of the outer call", {
+    scope <- gintervals(1, 0, 1000)
+    fired <- FALSE
+    e <- new.env(parent = globalenv())
+    e$sigme <- function(x) {
+        if (!fired) {
+            fired <<- TRUE
+            tools::pskill(Sys.getpid(), tools::SIGINT)
+            gextract("test.fixedbin", scope)
+        }
+        x
+    }
+    withr::with_options(list(gmultitasking = FALSE), {
+        expect_error(
+            eval(quote(gextract("sigme(test.fixedbin)", gintervals(1, 0, 1000), iterator = 100)), e),
+            "Command interrupted"
+        )
+    })
+    expect_true(r_interrupt_works())
+})
+
+test_that("a Ctrl-C after the last check of a call stops it all the same", {
+    # nothing checks for an interrupt after the one evaluation of FUN
+    steps <- character(0)
+    res <- tryCatch(
+        {
+            gintervals.mapply(function(x) {
+                steps <<- c(steps, "signal")
+                tools::pskill(Sys.getpid(), tools::SIGINT)
+                sum(x)
+            }, "test.fixedbin", gintervals(1, 0, 1000), iterator = 100)
+            "completed"
+        },
+        interrupt = function(i) "interrupted",
+        error = function(e) conditionMessage(e)
+    )
+    expect_equal(steps, "signal")
+    expect_equal(res, "Command interrupted!")
+    # and only once
+    expect_equal(tryCatch(
+        {
+            Sys.sleep(0.2)
+            "nothing pending"
+        },
+        interrupt = function(i) "interrupted"
+    ), "nothing pending")
+    expect_true(r_interrupt_works())
+})
+
+test_that("the processes of a multitasked call end when the process that made the call is killed", {
+    skip_on_cran()
+    skip_if_not(file.exists("/proc/self/stat"), "needs Linux")
+    dir <- withr::local_tempdir()
+    withr::local_options(list(gmultitasking = TRUE, gmax.processes = 4, gmin.scope4process = 1))
+    e <- new.env(parent = globalenv())
+    e$in_kid <- function(x) {
+        if (Sys.getpid() != e$worker) {
+            file.create(file.path(dir, Sys.getpid()))
+            Sys.sleep(60)
+        }
+        x
+    }
+    job <- parallel::mcparallel({
+        e$worker <- Sys.getpid()
+        eval(quote(gextract("in_kid(test.fixedbin)", gintervals.all(), iterator = 100)), e)
+    })
+    wait_for <- function(done) {
+        for (i in 1:300) {
+            if (done()) {
+                return(TRUE)
+            }
+            Sys.sleep(0.1)
+        }
+        FALSE
+    }
+    # a process that ended but was not reaped (the init of a container may not reap) counts as ended
+    running <- function(pids) {
+        Filter(function(pid) {
+            stat <- tryCatch(suppressWarnings(readLines(file.path("/proc", pid, "stat"))), error = function(e) "")
+            nzchar(stat[1]) && !grepl("\\) Z ", stat[1])
+        }, pids)
+    }
+    expect_true(wait_for(function() length(list.files(dir)) > 1))
+    tools::pskill(job$pid, tools::SIGTERM)
+    ended <- wait_for(function() length(running(list.files(dir))) == 0)
+    lapply(as.integer(running(list.files(dir))), tools::pskill, tools::SIGKILL)
+    suppressWarnings(parallel::mccollect(job))
+    expect_true(ended)
+})
+
 test_that("Ctrl-C stops a running gseq.pwm scan", {
     skip_on_cran()
     # Timing-based, but only in one direction: the workload is far larger than the delay,
     # and if the machine still outran the signal the test skips rather than failing.
-    delay <- 2
+    delay <- 0.5
     n <- 40000
     seqs <- vapply(
         seq_len(n),
