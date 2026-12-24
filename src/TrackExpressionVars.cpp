@@ -1763,11 +1763,13 @@ TrackExpressionVars::Value_var &TrackExpressionVars::add_vtrack_var_src_value(SE
 	// Initialize track with data
 	var.track->init_from_data(sorted_intervals, sorted_values, chromid);
 
+	// The number of values tells an interval without any from one whose sum is NaN (Inf and -Inf)
+	var.track->register_function(GenomeTrack1D::SIZE);
+
 	// Register required function
 	switch (var.val_func) {
 		case Value_var::AVG:
 			var.track->register_function(GenomeTrack1D::AVG);
-			var.track->register_function(GenomeTrack1D::SIZE);
 			break;
 		case Value_var::MIN:
 			var.track->register_function(GenomeTrack1D::MIN);
@@ -1783,21 +1785,17 @@ TrackExpressionVars::Value_var &TrackExpressionVars::add_vtrack_var_src_value(SE
 			break;
 		case Value_var::STDDEV:
 			var.track->register_function(GenomeTrack1D::STDDEV);
-			var.track->register_function(GenomeTrack1D::SIZE);
 			break;
 		case Value_var::QUANTILE:
 			var.track->register_quantile(10000, 1000, 1000);
 			break;
 		case Value_var::NEAREST:
 			var.track->register_function(GenomeTrack1D::NEAREST);
-			// with a filter the parts' means are merged through their value counts
-			var.track->register_function(GenomeTrack1D::SIZE);
 			break;
 		case Value_var::EXISTS:
 			var.track->register_function(GenomeTrack1D::EXISTS);
 			break;
 		case Value_var::SIZE:
-			var.track->register_function(GenomeTrack1D::SIZE);
 			break;
 		case Value_var::FIRST:
 			var.track->register_function(GenomeTrack1D::FIRST);
@@ -1807,8 +1805,6 @@ TrackExpressionVars::Value_var &TrackExpressionVars::add_vtrack_var_src_value(SE
 			break;
 		case Value_var::SAMPLE:
 			var.track->register_function(GenomeTrack1D::SAMPLE);
-			// with a filter one part's draw is kept with chance proportional to the part's value count
-			var.track->register_function(GenomeTrack1D::SIZE);
 			break;
 		case Value_var::FIRST_POS_ABS:
 		case Value_var::FIRST_POS_REL:
@@ -1821,7 +1817,6 @@ TrackExpressionVars::Value_var &TrackExpressionVars::add_vtrack_var_src_value(SE
 		case Value_var::SAMPLE_POS_ABS:
 		case Value_var::SAMPLE_POS_REL:
 			var.track->register_function(GenomeTrack1D::SAMPLE_POS);
-			var.track->register_function(GenomeTrack1D::SIZE);
 			break;
 		case Value_var::MIN_POS_ABS:
 		case Value_var::MIN_POS_REL:

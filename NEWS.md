@@ -60,6 +60,12 @@
 * Ctrl-C is no longer lost when it comes as a call ends, or before a misha call that a track expression makes; a script used to carry on.
 * Ctrl-C stops `gdb.convert_to_indexed()`; it was reported as a failure of one track and the conversion went on.
 * The processes of a multitasked call end with the R process that made it (on Linux), such as a worker of `parallel::mclapply()` that is killed or interrupted; they ran on, and `mclapply()` could wait for them.
+* `gintervals.ls(db = )` lists the sets of the database when no dataset is loaded; in a new session it returned none.
+* `gdb.install_intervals(overwrite = TRUE)` removes the `rmsk_<class>` sets of repeat classes that the new source does not have.
+* **Behavior fix:** a filtered virtual track of an intervals data frame counts the values of an unmasked part that holds both `Inf` and `-Inf`; it returned `NaN`, or 0 for `size` and `exists`.
+* **Behavior fix:** for data frame sources `min` of infinite values is `Inf` and `max` of `-Inf` values is `-Inf`, not `NaN`.
+* **Behavior fix:** with zeros in the PSSM and `prior = 0`, `gseq.pwm_edits(direction = "below")` counts one substitution to a base of probability 0 as enough; it returned too many edits or no row.
+* **Behavior fix:** `pwm.n_mutations`, `pwm.edit_distance.lse` and `pwm.edit_distance.lse.pos` virtual tracks are right for such PSSMs too, in both directions.
 
 ### Performance
 
