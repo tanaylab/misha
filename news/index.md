@@ -226,6 +226,8 @@
 
 #### Performance
 
+- Writes of track attributes, track variables and the other metadata
+  files are 10-15% faster on a network file system.
 - Calls that do little work (set operations on a few intervals,
   [`gvtrack.create()`](https://tanaylab.github.io/misha/reference/gvtrack.create.md),
   [`gtrack.info()`](https://tanaylab.github.io/misha/reference/gtrack.info.md))
