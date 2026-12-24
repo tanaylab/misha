@@ -80,7 +80,7 @@
 .gtrack.array.get_colnames <- function(trackstr) {
     .gcheckroot()
 
-    if (is.na(match(trackstr, get("GTRACKS", envir = .misha)))) {
+    if (!.gtrack_listed(trackstr)) {
         stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
 
@@ -104,7 +104,7 @@
 .gtrack.array.set_colnames <- function(trackstr, names, check_num_cols) {
     .gcheckroot()
 
-    if (is.na(match(trackstr, get("GTRACKS", envir = .misha)))) {
+    if (!.gtrack_listed(trackstr)) {
         stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
 
@@ -356,7 +356,7 @@ gtrack.array.import <- function(track = NULL, description = NULL, ...) {
     for (src in args) {
         src <- do.call(.gexpr2str, list(src), envir = parent.frame())
         srcs <- c(srcs, src)
-        if (is.na(match(src, get("GTRACKS", envir = .misha)))) {
+        if (!.gtrack_listed(src)) {
             colnames[[length(colnames) + 1]] <- as.character(NULL)
         } else {
             if (.gcall_noninteractive(gtrack.info, src)$type != "array") {
