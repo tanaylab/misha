@@ -108,7 +108,7 @@ The full record:
 
 gdb.info()
 #> $path
-#> [1] "/tmp/RtmpajGNPg/trackdb/test"
+#> [1] "/tmp/RtmpXnDC5q/trackdb/test"
 #> 
 #> $is_db
 #> [1] TRUE
@@ -274,7 +274,7 @@ source_db <- .misha$GROOT
 target_db <- file.path(tempdir(), "target_db")
 unlink(target_db, recursive = TRUE)
 gdb.create_linked(target_db, parent = source_db)
-#> Created linked database at /tmp/RtmpajGNPg/target_db (linked to /tmp/RtmpajGNPg/trackdb/test)
+#> Created linked database at /tmp/RtmpXnDC5q/target_db (linked to /tmp/RtmpXnDC5q/trackdb/test)
 
 # One track, or many
 gtrack.copy("dense_track", db = target_db)

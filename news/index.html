@@ -133,6 +133,9 @@
 <strong>Behavior fix:</strong> <code><a href="../reference/gtrack.attr.import.html">gtrack.attr.import()</a></code> checks the whole table first: one that changes a read-only attribute, or names a track that cannot be written, changes no track.</li>
 <li>
 <strong>Behavior fix:</strong> <code><a href="../reference/gtrack.import.html">gtrack.import()</a></code> of a BED file no longer stops at a row with more columns than the ones before it, which left the rest of the file out of the track.</li>
+<li>Ctrl-C is no longer lost when it comes as a call ends, or before a misha call that a track expression makes; a script used to carry on.</li>
+<li>Ctrl-C stops <code><a href="../reference/gdb.convert_to_indexed.html">gdb.convert_to_indexed()</a></code>; it was reported as a failure of one track and the conversion went on.</li>
+<li>The processes of a multitasked call end with the R process that made it (on Linux), such as a worker of <code><a href="https://rdrr.io/r/parallel/mclapply.html" class="external-link">parallel::mclapply()</a></code> that is killed or interrupted; they ran on, and <code>mclapply()</code> could wait for them.</li>
 <li>
 <code>gintervals.ls(db = )</code> lists the sets of the database when no dataset is loaded; in a new session it returned none.</li>
 <li>

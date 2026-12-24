@@ -198,6 +198,16 @@
   [`gtrack.import()`](https://tanaylab.github.io/misha/reference/gtrack.import.md)
   of a BED file no longer stops at a row with more columns than the ones
   before it, which left the rest of the file out of the track.
+- Ctrl-C is no longer lost when it comes as a call ends, or before a
+  misha call that a track expression makes; a script used to carry on.
+- Ctrl-C stops
+  [`gdb.convert_to_indexed()`](https://tanaylab.github.io/misha/reference/gdb.convert_to_indexed.md);
+  it was reported as a failure of one track and the conversion went on.
+- The processes of a multitasked call end with the R process that made
+  it (on Linux), such as a worker of
+  [`parallel::mclapply()`](https://rdrr.io/r/parallel/mclapply.html)
+  that is killed or interrupted; they ran on, and `mclapply()` could
+  wait for them.
 - `gintervals.ls(db = )` lists the sets of the database when no dataset
   is loaded; in a new session it returned none.
 - `gdb.install_intervals(overwrite = TRUE)` removes the `rmsk_<class>`
