@@ -95,6 +95,12 @@ public:
 	// Works in a similar way as a bandless get_stat. The band further restricts the query area.
 	void get_stat(const Rectangle &rect, const DiagonalBand &band, Stat &stat, int64_t &nan_area);
 
+	// What get_stat(rect, stat, nan_area), or get_stat(rect, band, stat, nan_area) for a band, gives when rect lies
+	// inside one object of value val that no other object intersects, inside a leaf that holds the object, and rect is
+	// not the whole arena of that leaf. The query then reaches the leaves through nodes that are not inside rect and
+	// adds this object alone, so no part of the tree is read here.
+	static void get_object_stat(double val, const Rectangle &rect, const DiagonalBand *band, Stat &stat, int64_t &nan_area);
+
 	// Calls f(piece, val) for each object of the leaves, piece being the object cut to the arena of its
 	// leaf. An object stored in several leaves gives a piece in each, and the pieces partition it
 	// (get_stat sums over the same pieces); a point lies in one leaf only. Subtrees whose arena enter(arena)
@@ -249,6 +255,7 @@ private:
 	void update_stat(const T &obj, Stat &stat, const Rectangle &intersection, int64_t &nan_area) const;
 	void update_stat(const T &obj, Stat &stat, const Rectangle &intersection, const DiagonalBand &band, int64_t &nan_area) const;
 	void update_stat(const NodeBase *node_base, Stat &stat) const;
+	static void update_stat(double val, int64_t occupied_area, Stat &stat, int64_t &nan_area);
 
 	void debug_print_tree(const Chunk &chunk, NodeBase *node_base, unsigned depth);
 
@@ -277,10 +284,16 @@ public:
 
 		const Rectangle &containing_quad() const { return m_call_stack.back()->quad()->arena; }
 
+		// True if the current object lies inside the arena of its leaf and intersects no other object of the leaf.
+		// An object is stored in every leaf whose arena it intersects, so no other object of the tree intersects it.
+		bool is_alone();
+
 	private:
 		typedef vector<QuadRetriever *> CallStack;
 
 		StatQuadTreeCached<T, Size> *m_parent;
+		const NodeBase              *m_checked_leaf{NULL};   // the leaf m_leaf_disjoint is of
+		bool                         m_leaf_disjoint{false}; // no two objects of the leaf intersect
 		bool                         m_has_query;
 		Rectangle                    m_query;
 		vector<bool>                 m_obj_used;    // STL implements it as a bit_vector
@@ -384,8 +397,34 @@ bool StatQuadTreeCached<T, Size>::Iterator::begin()
 	clear_stack();
 	m_call_stack.push_back(new QuadRetriever(m_parent, m_parent->m_root_chunk, m_parent->m_root_chunk.fpos));
 	m_cur_obj_idx = -1;
+	m_checked_leaf = NULL;
 	m_obj_used.resize(m_parent->get_num_objs(), 0);
 	return next();
+}
+
+template <class T, class Size>
+bool StatQuadTreeCached<T, Size>::Iterator::is_alone()
+{
+	const NodeBase *quad = m_call_stack.back()->quad();
+	const Leaf *leaf = (const Leaf *)quad;
+	const Obj *objs = m_parent->get_objs(m_call_stack.back()->quad());
+
+	if (m_checked_leaf != quad) {
+		m_checked_leaf = quad;
+		// a leaf holds up to 20 objects unless its arena is a few cells wide or the tree 20 deep
+		m_leaf_disjoint = leaf->num_objs <= 64;
+		for (unsigned i = 1; m_leaf_disjoint && i < leaf->num_objs; ++i) {
+			const T &obj = objs[i].obj;
+			const Rectangle rect(obj.get_x1(), obj.get_y1(), obj.get_x2(), obj.get_y2());
+			for (unsigned j = 0; j < i; ++j) {
+				if (objs[j].obj.do_intersect(rect)) {
+					m_leaf_disjoint = false;
+					break;
+				}
+			}
+		}
+	}
+	return m_leaf_disjoint && objs[m_cur_obj_idx].obj.is_inside(leaf->arena);
 }
 
 template <class T, class Size>
@@ -434,6 +473,7 @@ bool StatQuadTreeCached<T, Size>::Iterator::next()
 			}
 
 			m_cur_obj_idx = 0;
+			m_checked_leaf = NULL;   // the memory of the leaf can be released and used again from here on
 			last_quad_ptr = qr->quad_ptr();
 			delete qr;
 			m_call_stack.pop_back();
@@ -1069,8 +1109,19 @@ bool StatQuadTreeCached<T, Size>::for_each_object(const Chunk &chunk, NodeBase *
 template <class T, class Size>
 void StatQuadTreeCached<T, Size>::update_stat(const T &obj, Stat &stat, const Rectangle &intersection, int64_t &nan_area) const
 {
-	int64_t occupied_area = intersection.area();
-	double val = obj.val(intersection, m_uptr);
+	update_stat(obj.val(intersection, m_uptr), intersection.area(), stat, nan_area);
+}
+
+
+template <class T, class Size>
+void StatQuadTreeCached<T, Size>::update_stat(const T &obj, Stat &stat, const Rectangle &intersection, const DiagonalBand &band, int64_t &nan_area) const
+{
+	update_stat(obj.val(intersection, band, m_uptr), band.intersected_area(intersection), stat, nan_area);
+}
+
+template <class T, class Size>
+void StatQuadTreeCached<T, Size>::update_stat(double val, int64_t occupied_area, Stat &stat, int64_t &nan_area)
+{
 	stat.occupied_area += occupied_area;
 	if (std::isnan(val)) {
 		nan_area += occupied_area;
@@ -1081,20 +1132,25 @@ void StatQuadTreeCached<T, Size>::update_stat(const T &obj, Stat &stat, const Re
 	stat.max_val = max(val, stat.max_val);
 }
 
-
 template <class T, class Size>
-void StatQuadTreeCached<T, Size>::update_stat(const T &obj, Stat &stat, const Rectangle &intersection, const DiagonalBand &band, int64_t &nan_area) const
+void StatQuadTreeCached<T, Size>::get_object_stat(double val, const Rectangle &rect, const DiagonalBand *band, Stat &stat, int64_t &nan_area)
 {
-	int64_t occupied_area = band.intersected_area(intersection);
-	double val = obj.val(intersection, band, m_uptr);
-	stat.occupied_area += occupied_area;
-	if (std::isnan(val)) {
-		nan_area += occupied_area;
-		return;
+	stat.reset();
+	nan_area = 0;
+
+	// the steps of get_stat() in the leaf, for the one object whose intersection with rect is rect
+	if (rect.is_non_empty_area()) {
+		if (!band || band->do_contain(rect))
+			update_stat(val, rect.area(), stat, nan_area);
+		else if (band->do_intersect(rect)) {
+			Rectangle intersection(rect);
+			band->shrink2intersected(intersection);
+			update_stat(val, band->intersected_area(intersection), stat, nan_area);
+		}
 	}
-	stat.weighted_sum += val * occupied_area;
-	stat.min_val = min(val, stat.min_val);
-	stat.max_val = max(val, stat.max_val);
+
+	if (stat.occupied_area == nan_area)
+		stat.weighted_sum = stat.min_val = stat.max_val = numeric_limits<double>::quiet_NaN();
 }
 
 template <class T, class Size>

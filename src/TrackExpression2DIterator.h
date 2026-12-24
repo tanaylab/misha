@@ -12,6 +12,14 @@ public:
 
 	const DiagonalBand &get_band() const { return m_band; }
 
+	// The directory of the 2D track whose objects the iterator gives, if last_value() can be true
+	virtual const string *value_track() const { return NULL; }
+
+	// True if the last interval is a part of one object of value_track(), of value val, that no other object of
+	// the track intersects, and reading the track there (GenomeTrack2D::read_interval) gives what
+	// GenomeTrack2D::read_object does
+	virtual bool last_value(float &val) const { return false; }
+
 protected:
 	template<typename T>
 	struct GInterval2DVal : public GInterval2D {
