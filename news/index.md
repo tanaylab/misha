@@ -226,6 +226,10 @@
 
 #### Performance
 
+- [`gtrack.exists()`](https://tanaylab.github.io/misha/reference/gtrack.exists.md),
+  [`gvtrack.create()`](https://tanaylab.github.io/misha/reference/gvtrack.create.md)
+  and the other functions that take a track name look it up several
+  times faster in a database of many tracks.
 - Writes of track attributes, track variables and the other metadata
   files are 10-15% faster on a network file system.
 - Calls that do little work (set operations on a few intervals,
