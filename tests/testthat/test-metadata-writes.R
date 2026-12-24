@@ -108,6 +108,10 @@ test_that("a replaced file keeps its permission bits, and a new one has those of
     for (writer in writers) writer$write(5)
     expect_equal(format(file.mode(writers$variable$path)), "660")
     expect_equal(format(file.mode(writers$attributes$path)), "660")
+    # replaced by a file that already has their permission bits when it is created
+    for (writer in writers) writer$write(6)
+    expect_equal(format(file.mode(writers$variable$path)), "660")
+    expect_equal(format(file.mode(writers$attributes$path)), "660")
     for (what in names(writers)) {
         writer <- writers[[what]]
         Sys.chmod(writer$path, "0604", use_umask = FALSE)
