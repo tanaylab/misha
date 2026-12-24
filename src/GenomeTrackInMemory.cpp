@@ -169,9 +169,6 @@ void GenomeTrackInMemory::calc_vals_coverage_weighted(const GInterval &interval)
 	if (has_function(SAMPLE_POS))
 		all_positions.reserve(100);
 
-	m_last_min = numeric_limits<float>::max();
-	m_last_max = -numeric_limits<float>::max();
-
 	if (has_function(MAX_POS))
 		m_last_max_pos = numeric_limits<double>::quiet_NaN();
 	if (has_function(MIN_POS))
@@ -195,7 +192,7 @@ void GenomeTrackInMemory::calc_vals_coverage_weighted(const GInterval &interval)
 				wsum_accum += (double)v * (std::min(iinterv->end, interval.end) - std::max(iinterv->start, interval.start));
 
 			// Min/Max tracking
-			if (v < m_last_min) {
+			if (num_vs == 0 || v < m_last_min) {
 				m_last_min = v;
 				if (has_function(MIN_POS))
 					m_last_min_pos = std::max(iinterv->start, interval.start);
@@ -204,7 +201,7 @@ void GenomeTrackInMemory::calc_vals_coverage_weighted(const GInterval &interval)
 					m_last_min_pos = std::max(iinterv->start, interval.start);
 			}
 
-			if (v > m_last_max) {
+			if (num_vs == 0 || v > m_last_max) {
 				m_last_max = v;
 				if (has_function(MAX_POS))
 					m_last_max_pos = std::max(iinterv->start, interval.start);
@@ -282,12 +279,6 @@ void GenomeTrackInMemory::calc_vals_coverage_weighted(const GInterval &interval)
 
 	if (has_function(WEIGHTED_SUM))
 		m_last_weighted_sum = num_vs > 0 ? wsum_accum : numeric_limits<double>::quiet_NaN();
-
-	// Handle min/max edge cases
-	if (m_last_min == numeric_limits<float>::max())
-		m_last_min = numeric_limits<float>::quiet_NaN();
-	if (m_last_max == -numeric_limits<float>::max())
-		m_last_max = numeric_limits<float>::quiet_NaN();
 
 	// Unbiased sample standard deviation via Welford's stable algorithm.
 	if (has_function(STDDEV))
