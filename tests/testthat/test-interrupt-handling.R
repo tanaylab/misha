@@ -129,6 +129,26 @@ test_that("a Ctrl-C after the last check of a call stops it all the same", {
     expect_true(r_interrupt_works())
 })
 
+test_that("a Ctrl-C during gdb.convert_to_indexed stops it", {
+    for (threads in c(1, 2)) {
+        tried <- withr::local_tempdir()
+        convert <- function(track) {
+            file.create(file.path(tried, track))
+            if (track == "b") {
+                stop("Failed to convert track b: Command interrupted!")
+            }
+        }
+        expect_error(
+            # mclapply() warns of the worker's error
+            suppressWarnings(.gdb.convert_to_indexed.parallel_apply(c("a", "b", "c"), convert, threads)),
+            "^Command interrupted!$"
+        )
+        if (threads == 1) {
+            expect_setequal(list.files(tried), c("a", "b"))
+        }
+    }
+})
+
 test_that("the processes of a multitasked call end when the process that made the call is killed", {
     skip_on_cran()
     skip_if_not(file.exists("/proc/self/stat"), "needs Linux")
