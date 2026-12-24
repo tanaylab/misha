@@ -2175,7 +2175,9 @@ gvtrack.filter <- function(vtrack = NULL, filter = NULL) {
 
     # A named intervals set kept in one file: its mask is taken from the last time it was used,
     # while the file is the same
-    cached <- .gvtrack_filter_of_set(filter)
+    # (the file is looked at before the set is read: a set saved again meanwhile is read again next time)
+    set_file <- .gvtrack_filter_set_file(filter)
+    cached <- .gvtrack_filter_of_set(set_file)
     if (!is.null(cached)) {
         filter_df <- cached$df
         key <- cached$key
@@ -2189,7 +2191,7 @@ gvtrack.filter <- function(vtrack = NULL, filter = NULL) {
         # Generate cache key
         key <- .make_filter_key(filter_df, substitute(filter))
 
-        .gvtrack_filter_keep_set(filter, filter_df, key)
+        .gvtrack_filter_keep_set(set_file, filter_df, key)
     }
 
     # Ensure filter is compiled (calls C to register if needed)
@@ -2219,8 +2221,7 @@ gvtrack.filter <- function(vtrack = NULL, filter = NULL) {
     list(id = paste(get("GWD", envir = .misha), path, sep = "\n"), stamp = c(info$size, as.numeric(info$mtime)))
 }
 
-.gvtrack_filter_of_set <- function(filter) {
-    file <- .gvtrack_filter_set_file(filter)
+.gvtrack_filter_of_set <- function(file) {
     if (is.null(file) || !exists("GVTRACK_FILTER_SETS", envir = .misha, inherits = FALSE)) {
         return(NULL)
     }
@@ -2231,8 +2232,7 @@ gvtrack.filter <- function(vtrack = NULL, filter = NULL) {
     kept
 }
 
-.gvtrack_filter_keep_set <- function(filter, filter_df, key) {
-    file <- .gvtrack_filter_set_file(filter)
+.gvtrack_filter_keep_set <- function(file, filter_df, key) {
     if (is.null(file) || nrow(filter_df) > 1e6) {
         return(invisible(NULL))
     }
