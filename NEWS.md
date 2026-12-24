@@ -57,6 +57,7 @@
 * Multitasked `gquantiles()` and `gintervals.quantiles()` are exact up to `gmax.data.size` values, as in one process; they sampled as soon as one process had more than its share.
 * **Behavior fix:** `gtrack.attr.import()` checks the whole table first: one that changes a read-only attribute, or names a track that cannot be written, changes no track.
 * **Behavior fix:** `gtrack.import()` of a BED file no longer stops at a row with more columns than the ones before it, which left the rest of the file out of the track.
+* `gintervals.ls(db = )` lists the sets of the database when no dataset is loaded; in a new session it returned none.
 * `gdb.install_intervals(overwrite = TRUE)` removes the `rmsk_<class>` sets of repeat classes that the new source does not have.
 
 ### Performance

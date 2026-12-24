@@ -129,6 +129,9 @@ test_that("overwrite = TRUE removes the rmsk_<class> sets of classes the new fil
         expect_error(install("SINE", overwrite = FALSE), "already exists")
         expect_equal(installed(), before)
 
+        # in a session that has just opened the database
+        gdb.init(groot, rescan = TRUE)
+        expect_setequal(gintervals.ls(db = groot), gintervals.ls())
         install(c("SINE", "Satellite"))
         expect_equal(installed(), sort(c(name(c("rmsk", "rmsk_sine", "rmsk_satellite")), own)))
 

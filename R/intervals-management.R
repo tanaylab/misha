@@ -38,12 +38,9 @@ gintervals.ls <- function(pattern = "", db = NULL, ignore.case = FALSE, perl = F
     # Filter by database if specified
     if (!is.null(db)) {
         db <- normalizePath(db, mustWork = FALSE)
+        # without datasets the map is made only once it is needed
+        .gdb.ensure_dataset_maps()
         intervals_db <- get("GINTERVALS_DATASET", envir = .misha)
-        if (is.null(intervals_db) || length(intervals) == 0) {
-            if (!identical(db, get("GROOT", envir = .misha))) {
-                return(character(0))
-            }
-        }
         db_by_intervals <- intervals_db[intervals]
         intervals <- intervals[!is.na(db_by_intervals) & db_by_intervals == db]
         if (length(intervals) == 0) {
