@@ -71,6 +71,17 @@
 <div class="section level4">
 <h4 id="fixes-development-version">Fixes<a class="anchor" aria-label="anchor" href="#fixes-development-version"></a></h4>
 <ul><li>
+<strong>Behavior fix:</strong> <code>gintervals.liftover(canonic = TRUE)</code> with <code>value_col</code> no longer merges adjacent pieces of different values, which kept the first value and lost the others.</li>
+<li>
+<code><a href="../reference/gintervals.liftover.html">gintervals.liftover()</a></code> with <code>value_col</code> returns <code>NA</code> instead of -2147483648 as the <code>chain_id</code> of a piece with several chains.</li>
+<li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gtrack.liftover.html">gtrack.liftover()</a></code> stops when a file of the source track is damaged or cannot be read, instead of leaving its chromosome out.</li>
+<li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gtrack.liftover.html">gtrack.liftover()</a></code> aggregates both values where chains with the same id on two source chromosomes (joined chain files) land on one target; one was dropped.</li>
+<li>
+<code><a href="../reference/gtrack.liftover.html">gtrack.liftover()</a></code> by a chain that names none of the source track’s chromosomes warns and writes an empty track of the source’s type. The one of an indexed dense track had no bin size and ended the R session when it was read, a 2D one was a sparse track, and a source of one file per chromosome was an error.</li>
+<li>Reading a dense track without a bin size is an error instead of ending the R session.</li>
+<li>
 <strong>Behavior fix:</strong> a value equal to a break is always counted in the bin that ends at it, <code>(x1, x2]</code>. With evenly spaced breaks that have fractional steps or a fractional first break (<code>seq(0.1, 1, by = 0.1)</code>), <code><a href="../reference/gdist.html">gdist()</a></code>, <code><a href="../reference/gpartition.html">gpartition()</a></code>, <code><a href="../reference/glookup.html">glookup()</a></code>, <code><a href="../reference/gtrack.lookup.html">gtrack.lookup()</a></code>, <code><a href="../reference/gbins.summary.html">gbins.summary()</a></code>, <code><a href="../reference/gbins.quantiles.html">gbins.quantiles()</a></code>, <code><a href="../reference/gcis_decay.html">gcis_decay()</a></code> and <code>global.percentile</code> virtual tracks could count it in the next bin. With far outer breaks at equal distances (-1e9, 0.1, 1e9) a value next to a break, such as 0.1 as a track stores it, could be counted on the wrong side of it. Other values, whole-number breaks and unevenly spaced breaks were right.</li>
 <li>
 <code><a href="../reference/gintervals.import_gff.html">gintervals.import_gff()</a></code> reads GFF3 files with strand <code>?</code> (loaded as 0) and with sequences after a <code>##FASTA</code> line; both were errors.</li>

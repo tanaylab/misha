@@ -60,6 +60,28 @@
 
 #### Fixes
 
+- **Behavior fix:** `gintervals.liftover(canonic = TRUE)` with
+  `value_col` no longer merges adjacent pieces of different values,
+  which kept the first value and lost the others.
+- [`gintervals.liftover()`](https://tanaylab.github.io/misha/reference/gintervals.liftover.md)
+  with `value_col` returns `NA` instead of -2147483648 as the `chain_id`
+  of a piece with several chains.
+- **Behavior fix:**
+  [`gtrack.liftover()`](https://tanaylab.github.io/misha/reference/gtrack.liftover.md)
+  stops when a file of the source track is damaged or cannot be read,
+  instead of leaving its chromosome out.
+- **Behavior fix:**
+  [`gtrack.liftover()`](https://tanaylab.github.io/misha/reference/gtrack.liftover.md)
+  aggregates both values where chains with the same id on two source
+  chromosomes (joined chain files) land on one target; one was dropped.
+- [`gtrack.liftover()`](https://tanaylab.github.io/misha/reference/gtrack.liftover.md)
+  by a chain that names none of the source track’s chromosomes warns and
+  writes an empty track of the source’s type. The one of an indexed
+  dense track had no bin size and ended the R session when it was read,
+  a 2D one was a sparse track, and a source of one file per chromosome
+  was an error.
+- Reading a dense track without a bin size is an error instead of ending
+  the R session.
 - **Behavior fix:** a value equal to a break is always counted in the
   bin that ends at it, `(x1, x2]`. With evenly spaced breaks that have
   fractional steps or a fractional first break

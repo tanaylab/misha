@@ -79,7 +79,9 @@ gintervals.liftover(
   logical; if TRUE, merges adjacent target intervals that originated
   from the same source interval (same intervalID) and same chain (same
   chain_id). This is useful when a source interval maps to multiple
-  adjacent target blocks due to chain gaps.
+  adjacent target blocks due to chain gaps. With 'value_col', pieces
+  whose intervalID or chain_id is NA and pieces of different values are
+  not merged.
 
 - value_col:
 
@@ -124,7 +126,9 @@ chain_id column is essential for distinguishing results when a source
 interval maps to multiple target regions via different chains
 (duplications). When include_metadata=TRUE, also includes 'score'
 column. When value_col is specified, includes the value column with its
-original name.
+original name; intervalID or chain_id is NA where several source
+intervals or chains contribute to the value, and a column that is NA in
+every row (both columns, with tgt_overlap_policy = "agg") is left out.
 
 ## Details
 
