@@ -571,6 +571,10 @@
             }
 
             if (nrow(res) > 0) {
+                # chrom is a canonical name: rows named by an alias are of it too
+                if (!is.null(chrom) || !is.null(chrom1) || !is.null(chrom2)) {
+                    res <- .gintervals.canonical_chroms(res)
+                }
                 if (!is.null(chrom)) {
                     res <- res[as.character(res$chrom) == as.character(chrom), ]
                     if (nrow(res)) {
