@@ -21,6 +21,17 @@
 
 ### Fixes
 
+* **Behavior fix:** `gsegment()` no longer extends a segment over the gaps of the scope: each interval of `intervals` has segments of its own.
+* **Behavior fix:** `gintervals.summary()` and `gintervals.quantiles()` of a sparse track saved as a big intervals set no longer give the values of a whole chromosome to its first interval.
+* `gdist()`, `gbins.summary()` and `gbins.quantiles()` stop when the breaks define more than 2^31 - 1 bins, instead of crashing.
+* `gintervals.quantiles()` over a 1D and 2D scope with a 2D iterator returns the 2D intervals also in one process.
+* **Behavior fix:** `gintervals.liftover(canonic = TRUE)` with `value_col` no longer merges adjacent pieces of different values, which kept the first value and lost the others.
+* `gintervals.liftover()` with `value_col` returns `NA` instead of -2147483648 as the `chain_id` of a piece with several chains.
+* **Behavior fix:** `gtrack.liftover()` stops when a file of the source track is damaged or cannot be read, instead of leaving its chromosome out.
+* **Behavior fix:** `gtrack.liftover()` aggregates both values where chains with the same id on two source chromosomes (joined chain files) land on one target; one was dropped.
+* `gtrack.liftover()` by a chain that names none of the source track's chromosomes warns and writes an empty track of the source's type. The one of an indexed dense track had no bin size and ended the R session when it was read, a 2D one was a sparse track, and a source of one file per chromosome was an error.
+* Reading a dense track without a bin size is an error instead of ending the R session.
+* **Behavior fix:** a value equal to a break is always counted in the bin that ends at it, `(x1, x2]`. With evenly spaced breaks that have fractional steps or a fractional first break (`seq(0.1, 1, by = 0.1)`), `gdist()`, `gpartition()`, `glookup()`, `gtrack.lookup()`, `gbins.summary()`, `gbins.quantiles()`, `gcis_decay()` and `global.percentile` virtual tracks could count it in the next bin. With far outer breaks at equal distances (-1e9, 0.1, 1e9) a value next to a break, such as 0.1 as a track stores it, could be counted on the wrong side of it. Other values, whole-number breaks and unevenly spaced breaks were right.
 * `gintervals.import_gff()` reads GFF3 files with strand `?` (loaded as 0) and with sequences after a `##FASTA` line; both were errors.
 * **Behavior fix:** intervals with chromosome aliases (`1` for `chr1`) are no longer left out, without an error, where a function goes over a big intervals set or writes one (`gintervals.intersect()`, `gintervals.diff()`, `gintervals.neighbors()`, `intervals.set.out`).
 * `gintervals.load()` of an updated indexed big set of a loaded dataset returns the updated rows; it returned the old ones.
@@ -63,6 +74,8 @@
 * **Behavior fix:** `pwm.edit_distance`, `pwm.edit_distance.pos` and `pwm.max.edit_distance` with `max_edits` of 5 or more count the windows that need 5 or more substitutions; most of them came back as `NA`. Calls with `max_indels` were right.
 * **Behavior fix:** `pwm.edit_distance`, `pwm.edit_distance.pos` and `pwm.max.edit_distance` without `max_edits` are right for motifs of about 85 columns and more; their counts were too small.
 * A very large `max_edits` in these virtual tracks (such as `.Machine$integer.max`) means no limit; it ended the R session.
+* **Behavior fix:** `pwm.edit_distance.lse` and `pwm.edit_distance.lse.pos` with `direction = "below"` are right when the threshold is far below the score (about 30 log units or more, or a sharp PSSM with `prior = 0`); they returned `NA` or too few edits.
+* **Behavior fix:** a `score.thresh` equal to the motif's best possible score (its lowest, with `direction = "below"`) asks for the best base in every column, in the `pwm.edit_distance` virtual tracks, `pwm.n_mutations` and `gseq.pwm_edits()`. Rounding decided before: many windows were `NA`, and others with than without `max_edits`.
 * Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.
 * **Behavior fix:** the 2D intervals cut to a `band` no longer include one base past its `d2` diagonal. Shifted 2D virtual tracks change slightly.
 * `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.
@@ -136,6 +149,7 @@
 * Calls that do little work (set operations on a few intervals, `gvtrack.create()`, `gtrack.info()`) have less fixed overhead.
 * Scattered intervals of dense tracks and of the sequence (`gextract()`, `gextract.windows()`, `gseq.extract()`, `gseq.onehot()`) read several times faster when their files are not in the page cache, as on a network file system.
 * A region of a 2D track is read without reading the rest of its chromosome pair, so extracting it takes less time and memory.
+* 2D virtual tracks over a grid or many intervals, `gextract.matrix()`, and a 2D track read at the contacts of another are 1.3 to 5 times faster.
 * `gextract()` and the other scans of a 2D track over scattered 2D intervals read only the contacts the intervals reach, and are many times faster.
 * Scans of a rectangles or points 2D track over its own contacts (`gextract()`, `gquantiles()`, `gsummary()`, `gcis_decay()`) are several times faster.
 * A 2D track read at the contacts of another 2D track, or through shifted 2D virtual tracks, takes up to a fifth less time.

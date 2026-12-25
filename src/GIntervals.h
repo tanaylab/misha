@@ -156,8 +156,11 @@ inline bool GIntervals::next()
 
 inline bool GIntervals::next_in_chrom()
 {
-	if (!isend_chrom()) 
-		++m_iinterval;
+	if (isend_chrom())
+		return false;
+
+	++m_iinterval;
+	++m_iter_chrom_index;
 	return !isend_chrom();
 }
 

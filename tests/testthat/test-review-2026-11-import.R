@@ -519,6 +519,7 @@ test_that("2D imports count only the chromosomes that got data as imported", {
 })
 
 test_that("gtrack.array.import of a file whose every record starts past the chromosome end is an error", {
+    skip_if_no_test_db()
     # as for BED: nothing would be left to import; the records are dropped, so the track would be empty
     local_db_state()
     cs <- gintervals.all()

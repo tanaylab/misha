@@ -74,6 +74,7 @@ protected:
 private:
     DnaPSSM m_pssm;
     float m_threshold;
+    double m_target = 0.0;  // the threshold of the search at hand (edit_search_threshold() for a single window)
     int m_max_edits;
     Mode m_mode;
     Direction m_direction;
@@ -162,6 +163,10 @@ private:
     // the weight of a window holding a zero is 0, yet finite: substituting the zero away gives the window
     // its score back. Scores of LOG_ZERO / 2 or less stand for -Inf.
     static constexpr double LOG_ZERO = -1e6;
+
+    // Z less a change that leaves this part of it or less is mostly the rounding error of the
+    // subtraction: the weights are summed anew instead.
+    static constexpr double MIN_Z_LEFT = 1e-3;
     bool m_has_zeros = false;
 
     // F once base y is substituted at q, or its highest window score if no window has a weight then (a
@@ -233,12 +238,14 @@ private:
 
     /**
      * Apply an edit: update seq_bases, A_p, Z, S_p
+     * @param[in,out] Z_peak The highest Z since it was last summed over the windows: its rounding error
+     *                is relative to that. Where little of it is left, everything is computed from S_p anew.
      */
     void apply_edit(int q, int y_idx,
                     std::vector<int>& seq_bases,
                     std::vector<double>& S_p,
                     std::vector<double>& A_p,
-                    double& Z, double& m,
+                    double& Z, double& Z_peak, double& m,
                     int N, int L);
 
     /**
