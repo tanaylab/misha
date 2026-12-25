@@ -34,8 +34,8 @@ Only non-empty pairs are stored in the index, avoiding O(N^2) space overhead.
 The conversion process:
 \enumerate{
   \item Scans directory for existing per-pair files
-  \item Creates temporary intervals2d.dat.tmp and intervals2d.idx.tmp files
-  \item Concatenates all per-pair files into intervals2d.dat.tmp
+  \item Writes intervals2d.dat and intervals2d.idx under temporary names
+  \item Concatenates all per-pair files into intervals2d.dat
   \item Builds index with pair offsets and checksums
   \item Atomically renames temporary files to final names
   \item Optionally removes old per-pair files

@@ -10,8 +10,8 @@
 #' the kernel page cache.
 #'
 #' Falls back to "tiles" when track-parallel doesn't apply (single track,
-#' file/bigset output, 2D band iteration, or workload too small to amortize
-#' fork overhead).
+#' file/bigset output, no iterator, 2D band iteration, or workload too small to
+#' amortize fork overhead).
 #'
 #' @param tracks character vector of track expressions
 #' @param intervals data.frame of intervals (or NULL for big intervals sets)
@@ -28,6 +28,12 @@
     # File / bigset output is only written by the tile path, whatever the
     # option says: track-parallel workers would drop it and return a data.frame.
     if (!is.null(file) || !is.null(intervals.set.out)) {
+        return("tiles")
+    }
+
+    # Without an iterator each track-parallel worker would take one from its own
+    # expressions, not from all of them, and the columns would not match.
+    if (is.null(iterator)) {
         return("tiles")
     }
 

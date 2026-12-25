@@ -297,9 +297,6 @@ static unsigned read_header(BufferedFile &file, const char *fname, const char *f
 	if (fields.empty())
 		verror("Invalid format of %s file %s", ftype, fname);
 
-	if (file.error())
-		verror("Error while reading %s file %s: %s", ftype, fname, strerror(errno));
-
 	for (int i = 0; i < num_cols; ++i) {
 		for (vector<string>::const_iterator ifield = fields.begin(); ifield != fields.end(); ++ifield) {
 			if (*ifield == colnames[i]) {

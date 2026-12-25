@@ -475,7 +475,7 @@ SEXP gbintransform(SEXP _intervals, SEXP _track_exprs, SEXP _breaks, SEXP _inclu
 		}
 
 		if (out_intervals1d.empty() && out_intervals2d.empty())
-			rreturn(R_NilValue);
+			return R_NilValue;
 
 		// assemble the answer
 		SEXP answer;

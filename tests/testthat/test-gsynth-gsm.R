@@ -640,3 +640,29 @@ test_that("printing a model with a non-uniform prior_mode but no prior does not 
     m$prior_mode <- "custom"
     expect_no_error(capture.output(print(m)))
 })
+
+test_that("gsynth.save keeps the breaks exactly", {
+    gdb.init_examples()
+    dir <- withr::local_tempdir()
+    # breaks taken from track values: not numbers that 15 digits write exactly
+    breaks <- unique(as.numeric(suppressMessages(gquantiles("dense_track", seq(0, 1, 0.1), iterator = 100))))
+    model <- suppressWarnings(suppressMessages(
+        gsynth.train(list(expr = "dense_track", breaks = breaks), k = 1L, iterator = 100)
+    ))
+    for (compress in c(FALSE, TRUE)) {
+        file <- file.path(dir, if (compress) "m.zip" else "m.gsm")
+        suppressMessages(gsynth.save(model, file, compress = compress))
+        loaded <- suppressMessages(gsynth.load(file))
+        expect_identical(loaded$dim_specs[[1]]$breaks, model$dim_specs[[1]]$breaks)
+        values <- gextract("dense_track", gintervals.all(), iterator = 100)$dense_track
+        expect_identical(
+            findInterval(values, loaded$dim_specs[[1]]$breaks, rightmost.closed = TRUE),
+            findInterval(values, breaks, rightmost.closed = TRUE)
+        )
+        set.seed(60427)
+        one <- suppressMessages(gsynth.sample(model, intervals = gintervals(1, 0, 5000), output_format = "vector"))
+        set.seed(60427)
+        two <- suppressMessages(gsynth.sample(loaded, intervals = gintervals(1, 0, 5000), output_format = "vector"))
+        expect_identical(one, two)
+    }
+})
