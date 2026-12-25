@@ -2293,15 +2293,12 @@ describe("One-indel specialized solver", {
 
         # Without indels: no 4bp window of "ACAGT" is within one substitution of ACGT.
         # Windows are "ACAG" and "CAGT", both have two mismatches.
-        # At the tight threshold these are unreachable, so we get 0 rows.
+        # Both substitutions make the perfect match, whose score is the threshold.
         result_no_indel <- gseq.pwm_edits(seq, acgt_pssm,
             score.thresh = threshold,
             max_indels = 0L, prior = 0, bidirect = FALSE
         )
-        # No window can reach the perfect-match threshold via subs alone
-        expect_equal(nrow(result_no_indel), 0,
-            info = "No sub-only window should reach the tight threshold"
-        )
+        expect_equal(result_no_indel$n_edits, c(2, 2))
 
         # With max_indels=1: the solver can delete the extra A to recover "ACGT"
         result_with_indel <- gseq.pwm_edits(seq, acgt_pssm,
@@ -2651,19 +2648,17 @@ describe("Two-indel specialized solver", {
     it("two deletions needed: inserted 2 extra bases are removed by two-indel solver", {
         # "ACTGTGAC" is "ACGTAC" with an extra T after position 2 and an extra
         # G after position 4. The 6bp sub-windows "ACTGTG", "CTGTGA", "TGTGAC"
-        # all need multiple substitutions and cannot reach the perfect threshold.
+        # all need 4 substitutions to reach the perfect threshold.
         # With max_indels=2 the DP can delete both extra bases -> ACGTAC (perfect).
         seq <- "ACTGTGAC"
         threshold <- perfect_score_6
 
-        # Without indels: no 6bp window reaches the tight threshold
+        # Without indels: 4 substitutions
         result_no_indel <- gseq.pwm_edits(seq, acgtac_pssm,
             score.thresh = threshold,
             max_indels = 0L, prior = 0, bidirect = FALSE
         )
-        expect_equal(nrow(result_no_indel), 0,
-            info = "No sub-only 6bp window of ACTGTGAC should reach the tight threshold"
-        )
+        expect_equal(unique(result_no_indel$n_edits), 4)
 
         # With max_indels=1: best is 3 edits (1 ins + 2 subs), not 2
         result_d1 <- gseq.pwm_edits(seq, acgtac_pssm,
@@ -2740,20 +2735,18 @@ describe("Two-indel specialized solver", {
         # "ATCGAC" (6 chars) against the 6bp ACGTAC motif.
         # The sequence has an extra T after A and is missing T at motif position 4.
         # Without indels: window "ATCGAC" has 3 mismatches (pos 2: T vs C,
-        # pos 3: C vs G, pos 4: G vs T) -> unreachable at tight threshold.
+        # pos 3: C vs G, pos 4: G vs T), each to be substituted.
         # With max_indels=2: the DP can delete the extra T at seq pos 2 and
         # insert T at motif pos 4 -> aligned as A-CG-TAC = ACGTAC (2 edits).
         seq <- "ATCGAC"
         threshold <- perfect_score_6
 
-        # Without indels: 3 mismatches, tight threshold unreachable
+        # Without indels: 3 mismatches
         result_no_indel <- gseq.pwm_edits(seq, acgtac_pssm,
             score.thresh = threshold,
             max_indels = 0L, prior = 0, bidirect = FALSE
         )
-        expect_equal(nrow(result_no_indel), 0,
-            info = "No sub-only alignment should reach the tight threshold"
-        )
+        expect_equal(unique(result_no_indel$n_edits), 3)
 
         # With max_indels=2: the solver can use one deletion + one insertion
         result_d2 <- gseq.pwm_edits(seq, acgtac_pssm,
@@ -3013,15 +3006,13 @@ describe("Reachability bound safety", {
             info = paste("Expected <= 2 edits, got", best_edits)
         )
 
-        # Without indels, no 8bp window can reach the perfect threshold
+        # Without indels the best 8bp window (CGTTACGT) needs 3 substitutions
         result_no_indel <- gseq.pwm_edits(seq, long_pssm,
             score.thresh = threshold,
             max_edits = NULL, max_indels = 0L,
             prior = 0, bidirect = FALSE
         )
-        expect_equal(nrow(result_no_indel), 0,
-            info = "Without indels, no window should reach the tight threshold"
-        )
+        expect_equal(unique(result_no_indel$n_edits), 3)
     })
 
     it("poor raw score with max_edits budget still finds indel alignment", {

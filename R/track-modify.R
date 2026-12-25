@@ -125,7 +125,7 @@ gtrack.lookup <- function(track = NULL, description = NULL, lookup_table = NULL,
             if (.gdb.is_indexed()) {
                 track_info <- gtrack.info(trackstr)
                 if (track_info$type %in% c("dense", "sparse", "array")) {
-                    gtrack.convert_to_indexed(trackstr)
+                    .gtrack.convert_to_indexed(trackstr)
                 }
             }
             success <- TRUE
@@ -159,6 +159,9 @@ gtrack.lookup <- function(track = NULL, description = NULL, lookup_table = NULL,
 #' or an error leaves the track exactly as it was. The staging copy needs as
 #' much free space as the part of the track being rewritten, which on a
 #' database in indexed format is the track's whole data file.
+#'
+#' A call waits for another process that modifies the same track, and then
+#' works on the track as that one left it.
 #'
 #' @param track track name
 #' @param expr track expression
@@ -206,6 +209,15 @@ gtrack.modify <- function(track = NULL, expr = NULL, intervals = NULL) {
     if (!is.null(.gdb.gwd_db()) && file.exists(file.path(final_dir, "track.idx")) && is.na(.gdb.path_db(final_dir))) {
         stop(sprintf("Track %s is in no loaded database; modify it in a session of the database it is in.", trackstr), call. = FALSE)
     }
+    # one call at a time: each changes a copy of the track's data files and puts it in their place
+    envir <- .misha_env() # (of the caller, whose variables the expression may use)
+    .gdb.with_track_data_lock(final_dir, .gtrack.modify(trackstr, exprstr, intervals, final_dir, envir))
+
+    retv <- 0 # suppress return value
+}
+
+# gtrack.modify(), its arguments checked, under the lock of the track's data
+.gtrack.modify <- function(trackstr, exprstr, intervals, final_dir, envir) {
     parent <- dirname(final_dir)
     if (!dir.exists(parent)) {
         stop(sprintf("Parent directory %s does not exist", parent), call. = FALSE)
@@ -217,7 +229,7 @@ gtrack.modify <- function(track = NULL, expr = NULL, intervals = NULL) {
     }
 
     tryCatch(
-        .gcall("gtrack_modify", trackstr, exprstr, intervals, iterator = trackstr, stage_dir, .misha_env()),
+        .gcall("gtrack_modify", trackstr, exprstr, intervals, iterator = trackstr, stage_dir, envir),
         finally = {
             unlink(stage_dir, recursive = TRUE, force = TRUE)
             # The staged copy was opened through the track-index cache under its
@@ -240,8 +252,6 @@ gtrack.modify <- function(track = NULL, expr = NULL, intervals = NULL) {
 
         .gtrack.attr.set(trackstr, "created.by", created.by.str, TRUE)
     })
-
-    retv <- 0 # suppress return value
 }
 
 #' Creates a new track from smoothed values of track expression
@@ -352,7 +362,7 @@ gtrack.smooth <- function(track = NULL, description = NULL, expr = NULL, winsize
             if (.gdb.is_indexed()) {
                 track_info <- gtrack.info(trackstr)
                 if (track_info$type %in% c("dense", "sparse", "array")) {
-                    gtrack.convert_to_indexed(trackstr)
+                    .gtrack.convert_to_indexed(trackstr)
                 }
             }
             success <- TRUE

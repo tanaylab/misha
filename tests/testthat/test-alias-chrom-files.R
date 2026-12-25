@@ -471,7 +471,7 @@ test_that("a forced conversion of an indexed 2D track keeps its index when the p
     unlink(file.path(dir, "chr1-chr2"))
     suppressMessages(gtrack.2d.convert_to_indexed("rects", remove.old = TRUE, force = TRUE))
     expect_equal(gextract("rects", gintervals.2d.all()), expected)
-    expect_equal(sort(list.files(dir, all.files = TRUE, no.. = TRUE)), c(".attributes", ".attributes.lock", "track.dat", "track.idx"))
+    expect_equal(sort(list.files(dir, all.files = TRUE, no.. = TRUE)), c(".attributes", ".attributes.lock", .gdb.track_data_lock_name, "track.dat", "track.idx"))
 })
 
 test_that("files named by the \"chr\" toggle convert in a database of over 1000 contigs without \"chr\"", {

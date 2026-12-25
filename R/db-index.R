@@ -1183,6 +1183,11 @@ gtrack.convert_to_indexed <- function(track = NULL) {
     .gcheckroot()
 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
+    .gtrack.convert_to_indexed(trackstr)
+}
+
+# gtrack.convert_to_indexed() of a track by its name
+.gtrack.convert_to_indexed <- function(trackstr) {
     if (!.gtrack_listed(trackstr)) {
         stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
@@ -1209,13 +1214,13 @@ gtrack.convert_to_indexed <- function(track = NULL) {
     }
 
     # Get track info to determine type
-    info <- gtrack.info(track)
+    info <- gtrack.info(trackstr)
     track_type <- info$type
 
     # Dispatch based on track type
     if (track_type %in% c("rectangles", "points")) {
         # 2D tracks: delegate to gtrack.2d.convert_to_indexed
-        gtrack.2d.convert_to_indexed(trackstr, remove.old = TRUE)
+        .gtrack.2d.convert_to_indexed(trackstr, remove.old = TRUE)
         return(invisible(0))
     }
 
@@ -1234,7 +1239,7 @@ gtrack.convert_to_indexed <- function(track = NULL) {
             }
         )
     }
-    .gdb.with_conversion_lock(file.path(trackdir, ".attributes"), if (!file.exists(idx_path)) convert())
+    .gdb.with_track_data_lock(trackdir, if (!file.exists(idx_path)) convert())
 
     # Track layout flipped per-chrom -> indexed; any prior cache entry
     # (nullptr from the per-chrom era) is now wrong.
@@ -1388,7 +1393,7 @@ gintervals.convert_to_indexed <- function(set.name = NULL, remove.old = FALSE, f
             }
         )
     }
-    .gdb.with_conversion_lock(file.path(intervset_path, ".iattr"), if (force || !file.exists(idx_path)) {
+    .gdb.with_conversion_lock(intervset_path, if (force || !file.exists(idx_path)) {
         if (file.exists(idx_path)) {
             .gintervals.check_reconvert(set.name, intervset_path, is_2d = FALSE)
         } else {
@@ -1438,6 +1443,11 @@ gtrack.2d.convert_to_indexed <- function(track = NULL, remove.old = FALSE, force
     .gcheckroot()
 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
+    .gtrack.2d.convert_to_indexed(trackstr, remove.old, force)
+}
+
+# gtrack.2d.convert_to_indexed() of a track by its name
+.gtrack.2d.convert_to_indexed <- function(trackstr, remove.old = FALSE, force = FALSE) {
     if (!.gtrack_listed(trackstr)) {
         stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
@@ -1464,7 +1474,7 @@ gtrack.2d.convert_to_indexed <- function(track = NULL, remove.old = FALSE, force
     }
 
     # Get track info to determine type
-    info <- gtrack.info(track)
+    info <- gtrack.info(trackstr)
     track_type <- info$type
 
     # Only 2D tracks can be converted with this function
@@ -1483,7 +1493,7 @@ gtrack.2d.convert_to_indexed <- function(track = NULL, remove.old = FALSE, force
             }
         )
     }
-    .gdb.with_conversion_lock(file.path(trackdir, ".attributes"), if (force || !file.exists(idx_path)) convert())
+    .gdb.with_track_data_lock(trackdir, if (force || !file.exists(idx_path)) convert())
 
     # 2D layout flipped per-pair -> indexed; drop any cached TrackIndex2D
     # for this dir. (The C++ already calls TrackIndex2D::clear_cache() as
@@ -1584,7 +1594,7 @@ gintervals.2d.convert_to_indexed <- function(set.name = NULL, remove.old = FALSE
             }
         )
     }
-    .gdb.with_conversion_lock(file.path(intervset_path, ".iattr"), if (force || !file.exists(idx_path)) {
+    .gdb.with_conversion_lock(intervset_path, if (force || !file.exists(idx_path)) {
         if (file.exists(idx_path)) {
             .gintervals.check_reconvert(set.name, intervset_path, is_2d = TRUE)
         } else {

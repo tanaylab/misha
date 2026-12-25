@@ -319,12 +319,13 @@ SEXP gbintransform(SEXP _intervals, SEXP _track_exprs, SEXP _breaks, SEXP _inclu
 				rreturn(R_NilValue);
 			}
 
-			uint64_t estimated_records = iu.estimate_num_bins(_iterator_policy, intervals1d, intervals2d);
+			const uint64_t record_size = (is_1d_iterator ? sizeof(GInterval) : sizeof(GInterval2D)) + // interval
+				sizeof(unsigned) +                                           // interval id
+				sizeof(double);                                              // values
+			uint64_t estimated_records = iu.mappable_records(iu.estimate_num_bins(_iterator_policy, intervals1d, intervals2d), record_size);
 
 			if (iu.distribute_task(0,
-								   (is_1d_iterator ? sizeof(GInterval) : sizeof(GInterval2D)) + // interval
-							       sizeof(unsigned) +                                           // interval id
-							       sizeof(double),                                              // values
+								   record_size,
 								   rdb::MT_MODE_MMAP,
 								   estimated_records))
 			{  // child process

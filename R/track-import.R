@@ -291,7 +291,7 @@ gtrack.import <- function(track = NULL, description = NULL, file = NULL, binsize
 
                     # If database is indexed, automatically convert the track to indexed format
                     if (.gdb.is_indexed()) {
-                        gtrack.convert_to_indexed(trackstr)
+                        .gtrack.convert_to_indexed(trackstr)
                     }
                     success <- TRUE
                 },
@@ -536,7 +536,7 @@ gtrack.import_mappedseq <- function(track = NULL, description = NULL, file = NUL
 
             # If database is indexed, automatically convert the track to indexed format
             if (.gdb.is_indexed()) {
-                gtrack.convert_to_indexed(trackstr)
+                .gtrack.convert_to_indexed(trackstr)
             }
             success <- TRUE
         },
@@ -948,7 +948,7 @@ gtrack.import_parquet <- function(description, path, binsize, track.prefix = NUL
                 )
                 .gtrack_restore_parquet_attrs(tracks[i], field_md[[columns[i]]], description)
                 if (.gdb.is_indexed()) {
-                    gtrack.convert_to_indexed(tracks[i])
+                    .gtrack.convert_to_indexed(tracks[i])
                 }
             }
             success <- TRUE

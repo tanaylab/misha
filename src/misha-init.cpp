@@ -82,6 +82,7 @@ extern "C" {
     extern SEXP gdb_invalidate_dir_cache(SEXP, SEXP);
     extern SEXP gdb_clear_all_dir_caches(SEXP);
     extern SEXP gdb_fsync(SEXP, SEXP, SEXP);
+    extern SEXP gdb_copy_files(SEXP, SEXP, SEXP);
     extern SEXP gtrackcor(SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP gcor_implicit_iterator(SEXP, SEXP, SEXP);
     extern SEXP gcor_is_2d(SEXP, SEXP, SEXP);
@@ -270,6 +271,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"gdb_invalidate_dir_cache", (DL_FUNC)&gdb_invalidate_dir_cache, 2},
     {"gdb_clear_all_dir_caches", (DL_FUNC)&gdb_clear_all_dir_caches, 1},
     {"gdb_fsync", (DL_FUNC)&gdb_fsync, 3},
+    {"gdb_copy_files", (DL_FUNC)&gdb_copy_files, 3},
     {"gtrackcor", (DL_FUNC)&gtrackcor, 5},
     {"gcor_implicit_iterator", (DL_FUNC)&gcor_implicit_iterator, 3},
     {"gcor_is_2d", (DL_FUNC)&gcor_is_2d, 3},

@@ -552,7 +552,9 @@ SEXP gintervs_liftover(SEXP _src_intervs, SEXP _chain, SEXP _src_overlap_policy,
 				return tgt_intervs1d[a].start < tgt_intervs1d[b].start;
 			});
 
-			// Merge adjacent intervals within same intervalID and chain_id
+			// Merge adjacent intervals within same intervalID and chain_id. A missing one (several
+			// contributors) is not known to be the same as the next, and pieces of different values
+			// stay apart.
 			GIntervals merged_intervs;
 			vector<int> merged_indices;
 			vector<int64_t> merged_chain_ids;
@@ -568,10 +570,13 @@ SEXP gintervs_liftover(SEXP _src_intervs, SEXP _chain, SEXP _src_overlap_policy,
 				double val = use_aggregation ? values[idx] : 0.0;
 
 				if (merged_intervs.empty() ||
+				    intervalID == NA_INTEGER ||
+				    chainID == static_cast<int64_t>(NA_INTEGER) ||
 				    merged_indices.back() != intervalID ||
 				    merged_chain_ids.back() != chainID ||
 				    merged_intervs.back().chromid != interval.chromid ||
-				    merged_intervs.back().end != interval.start) {
+				    merged_intervs.back().end != interval.start ||
+				    (use_aggregation && merged_values.back() != val && !(std::isnan(merged_values.back()) && std::isnan(val)))) {
 					// Start new interval
 					merged_intervs.push_back(interval);
 					merged_indices.push_back(intervalID);
@@ -581,7 +586,6 @@ SEXP gintervs_liftover(SEXP _src_intervs, SEXP _chain, SEXP _src_overlap_policy,
 						merged_values.push_back(val);
 				} else {
 					// Merge with previous (extend end)
-					// Values stay the same (same source interval)
 					merged_intervs.back().end = interval.end;
 				}
 			}
@@ -660,7 +664,7 @@ SEXP gintervs_liftover(SEXP _src_intervs, SEXP _chain, SEXP _src_overlap_policy,
 			if (has_valid_chain_ids) {
 				rprotect(rchain_ids = RSaneAllocVector(REALSXP, chain_ids.size()));
 				for (size_t i = 0; i < chain_ids.size(); ++i)
-					REAL(rchain_ids)[i] = (double)chain_ids[i];
+					REAL(rchain_ids)[i] = chain_ids[i] == static_cast<int64_t>(NA_INTEGER) ? NA_REAL : (double)chain_ids[i];
 				SET_STRING_ELT(col_names, col_idx, Rf_mkChar("chain_id"));
 				SET_VECTOR_ELT(answer, col_idx, rchain_ids);
 				col_idx++;

@@ -117,7 +117,7 @@ gtrack.2d.create <- function(track = NULL, description = NULL, intervals = NULL,
 
             # If database is indexed, automatically convert the 2D track to indexed format
             if (.gdb.is_indexed()) {
-                gtrack.2d.convert_to_indexed(trackstr, remove.old = TRUE)
+                .gtrack.2d.convert_to_indexed(trackstr, remove.old = TRUE)
             }
             success <- TRUE
         },
@@ -228,7 +228,7 @@ gtrack.2d.import <- function(track = NULL, description = NULL, file = NULL) {
 
             # If database is indexed, automatically convert the 2D track to indexed format
             if (.gdb.is_indexed()) {
-                gtrack.2d.convert_to_indexed(trackstr, remove.old = TRUE)
+                .gtrack.2d.convert_to_indexed(trackstr, remove.old = TRUE)
             }
             success <- TRUE
         },
@@ -460,7 +460,7 @@ gtrack.2d.import_contacts <- function(track = NULL, description = NULL, contacts
 
             # If database is indexed, automatically convert the 2D track to indexed format
             if (.gdb.is_indexed()) {
-                gtrack.2d.convert_to_indexed(trackstr, remove.old = TRUE)
+                .gtrack.2d.convert_to_indexed(trackstr, remove.old = TRUE)
             }
             success <- TRUE
         },
@@ -628,7 +628,7 @@ gtrack.2d.gen_insu_track <- function(track_nm, scale, res, min_diag_d = 1000, ne
 
             # If database is indexed, automatically convert the track to indexed format
             if (.gdb.is_indexed()) {
-                gtrack.convert_to_indexed(new_track)
+                .gtrack.convert_to_indexed(new_track)
             }
             success <- TRUE
         },

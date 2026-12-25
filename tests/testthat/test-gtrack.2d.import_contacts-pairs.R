@@ -707,6 +707,13 @@ test_that("a truncated or corrupt bgzipped or gzipped .pairs file is an error", 
             flipped[i] <- xor(flipped[i], as.raw(0x55))
             writeBin(flipped, path)
             expect_pairs_error(path, "corrupt")
+
+            # the CRC32 of the last block, whose data inflates
+            flipped <- whole
+            i <- n - length(bgzf_eof) - 7
+            flipped[i] <- xor(flipped[i], as.raw(0xff))
+            writeBin(flipped, path)
+            expect_pairs_error(path, "CRC32")
         })
     }
 

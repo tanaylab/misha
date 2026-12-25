@@ -6,10 +6,46 @@
 #include <array>
 #include <set>
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <limits>
 #include "GenomeSeqScorer.h"
 #include "DnaPSSM.h"
+
+/**
+ * The threshold the edit searches compare scores with. It is the one given, unless that is the motif's best
+ * possible score (BELOW: its lowest): a sum over the columns that rounds differently wherever it is
+ * computed, so that a window with the best base in every column could miss it. Then it is that score less
+ * the rounding error of such a sum in single precision (about 1e-5 for 12 columns, 1e-4 for 150), and a
+ * window reaches it once every column that counts for more than that holds its best base.
+ */
+inline double edit_search_threshold(const DnaPSSM& pssm, float threshold, bool below)
+{
+    double best = 0.0, magnitude = 0.0;
+    float best_float = 0.0f;  // the same sum as the pwm functions compute it
+    for (int i = 0; i < (int)pssm.length(); i++) {
+        float lo = std::numeric_limits<float>::infinity(), hi = -lo;
+        for (int b = 0; b < 4; b++) {
+            const float s = pssm[i].get_log_prob_from_code(b);
+            if (std::isfinite(s)) {
+                lo = std::min(lo, s);
+                hi = std::max(hi, s);
+            } else if (below) {
+                return threshold;  // the lowest score is that of a probability of 0: no threshold equals it
+            }
+        }
+        const float s = below ? lo : hi;
+        best += s;
+        best_float += s;
+        magnitude += std::fabs((double)s) + ((double)hi - lo) + 2.0;
+    }
+    const double tol = magnitude * FLT_EPSILON;
+    const double off = std::fabs((double)threshold - best);
+    if (!(off <= tol || off <= std::fabs((double)best_float - best))) {
+        return threshold;
+    }
+    return below ? best + tol : best - tol;
+}
 
 /**
  * PWMEditDistanceScorer: Computes edit-distance-related metrics for PWM windows.
@@ -111,7 +147,7 @@ private:
     };
 
     DnaPSSM m_pssm;
-    float m_threshold;
+    double m_threshold;  // edit_search_threshold() of the one given
     int m_max_edits;  // -1 = exact computation, >=1 = fast heuristic
     // Per-window cap for the indel solvers (-1 = none): evaluate_windows sets it to one less than the best
     // value the interval has so far, since a window that cannot beat it does not change the result
@@ -135,9 +171,10 @@ private:
     std::vector<float> m_col_min_scores;     // s_min[i] - min score per column (for BELOW direction)
     std::vector<float> m_gain_values;        // V[1..M] - sorted descending (gains for ABOVE, losses for BELOW)
     std::vector<std::array<int, 5>> m_bin_index;  // [motif_pos][base_index 0-3, 4=N] - index into m_gain_values (up to 4 per column)
-    float m_S_max;                           // sum of column maxima
-    float m_S_min;                           // sum of column minima (for BELOW direction)
-    std::vector<float> m_max_suffix_score;   // m_max_suffix_score[i] = sum of col maxima from i to L-1
+    double m_S_max;                          // sum of column maxima
+    double m_S_min;                          // sum of column minima (for BELOW direction)
+    // The sums below are kept in double precision, where sums of single precision scores are exact
+    std::vector<double> m_max_suffix_score;  // m_max_suffix_score[i] = sum of col maxima from i to L-1
     // Reusable buffers of compute_window_edits_both (pairs of one substitution count each,
     // the window's two readings, and the bounds the search cuts with)
     std::vector<std::vector<std::pair<double, double>>> m_both_cur;
@@ -152,7 +189,7 @@ private:
     std::vector<double> m_both_best_fwd;
     std::vector<double> m_both_best_rev;
     std::vector<int> m_both_order;
-    std::vector<float> m_max_gain_budget;    // m_max_gain_budget[k] = max total gain/loss from k substitutions (per-PSSM)
+    std::vector<double> m_max_gain_budget;   // m_max_gain_budget[k] = max total gain/loss from k substitutions (per-PSSM)
 
     // Flat precomputed PSSM lookup tables for cache-friendly access
     static constexpr int MAX_MOTIF_LEN_OPT = 64;
@@ -165,7 +202,7 @@ private:
 
     // IC-ordered column processing for early-abandon in compute_heuristic (subs-only)
     int m_ic_col_order[MAX_MOTIF_LEN_OPT];         // columns sorted by IC descending
-    float m_ic_suffix_target[MAX_MOTIF_LEN_OPT + 1]; // suffix target scores in IC order
+    double m_ic_suffix_target[MAX_MOTIF_LEN_OPT + 1]; // suffix target scores in IC order
     bool m_use_ic_order;                              // true when subs-only and L <= MAX_MOTIF_LEN_OPT
 
     // Reusable vectors for compute_heuristic (avoid per-call heap allocation)
