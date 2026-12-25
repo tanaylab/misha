@@ -25,7 +25,8 @@
 * `gintervals.liftover()` with `value_col` returns `NA` instead of -2147483648 as the `chain_id` of a piece with several chains.
 * **Behavior fix:** `gtrack.liftover()` stops when a file of the source track is damaged or cannot be read, instead of leaving its chromosome out.
 * **Behavior fix:** `gtrack.liftover()` aggregates both values where chains with the same id on two source chromosomes (joined chain files) land on one target; one was dropped.
-* `gtrack.liftover()` of an indexed dense track by a chain that names none of its chromosomes warns and writes a readable track of empty bins.
+* `gtrack.liftover()` by a chain that names none of the source track's chromosomes warns and writes an empty track of the source's type. The one of an indexed dense track had no bin size and ended the R session when it was read, a 2D one was a sparse track, and a source of one file per chromosome was an error.
+* Reading a dense track without a bin size is an error instead of ending the R session.
 * Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.
 * **Behavior fix:** the 2D intervals cut to a `band` no longer include one base past its `d2` diagonal. Shifted 2D virtual tracks change slightly.
 * `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.

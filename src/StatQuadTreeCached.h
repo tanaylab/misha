@@ -531,6 +531,8 @@ template <class T, class Size>
 bool StatQuadTreeCached<T, Size>::Iterator::begin()
 {
 	clear_stack();
+	if (m_parent->empty())  // a file without objects has no chunks
+		return false;
 	m_call_stack.push_back(new QuadRetriever(m_parent, m_parent->m_root_chunk, m_parent->m_root_chunk.fpos));
 	m_cur_obj_idx = -1;
 	m_checked_leaf = NULL;

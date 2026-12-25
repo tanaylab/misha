@@ -709,8 +709,29 @@ SEXP gtrack_liftover(SEXP _track,
 		struct stat idx_st;
 		bool src_indexed = stat((string(src_track_dir) + "/track.idx").c_str(), &idx_st) == 0;
 		vector<int> src_chainid2genomeid = map_src_chainid2genomeid(src_id2chrom, src_indexed, _src_chroms, src_track_dir);
-		// As in gintervals.liftover. (With per-chromosome files the source track has no file to read, an error.)
-		if (src_indexed && all_of(src_chainid2genomeid.begin(), src_chainid2genomeid.end(), [](int id) { return id < 0; })) {
+		const GenomeTrack::ChromFiles src_files(src_chromkey, src_track_dir);
+		// the chain names none of the source's chromosomes
+		bool no_src_chroms = src_indexed ?
+			all_of(src_chainid2genomeid.begin(), src_chainid2genomeid.end(), [](int id) { return id < 0; }) :
+			all_of(src_files.files().begin(), src_files.files().end(), [](const GenomeTrack::ChromFiles::File &f) { return f.chromid < 0 && f.chromid1 < 0; });
+		// then a file of a source with a file per chromosome, which gives the type and the bin size
+		string src_any_file;
+		GenomeTrack::Type src_track_type = GenomeTrack::NUM_TYPES;
+
+		if (no_src_chroms && !src_indexed) {
+			for (const GenomeTrack::ChromFiles::File &file : src_files.files()) {
+				try {
+					string path = src_files.dir() + "/" + file.name;
+					src_track_type = GenomeTrack::s_read_type(path.c_str());
+					src_any_file = path;
+					break;
+				} catch (TGLException &) {  // not a track file (notes, ...)
+				}
+			}
+		}
+		if (src_any_file.empty())
+			src_track_type = GenomeTrack::get_type(src_files);
+		if (no_src_chroms) {
 			char msg[1000];
 			snprintf(msg, sizeof(msg), "None of the source track's chromosomes is a source chromosome of the chain (%s%s); the result is empty",
 					 src_id2chrom.empty() ? "the chain is empty" : "for example ",
@@ -720,8 +741,6 @@ SEXP gtrack_liftover(SEXP _track,
 
 		string dirname = create_track_dir(_envir, track);
 
-		const GenomeTrack::ChromFiles src_files(src_chromkey, src_track_dir);
-		GenomeTrack::Type src_track_type = GenomeTrack::get_type(src_files);
 		// two files of a chromosome are an error here, not a chromosome missing in the source below
 		if (GenomeTrack::is_1d(src_track_type))
 			src_files.chromids();
@@ -844,11 +863,11 @@ SEXP gtrack_liftover(SEXP _track,
 			} else
 				TGLError("Source track type %s is currently not supported in liftover", GenomeTrack::TYPE_NAMES[src_track_type]);
 
-			// The chain names no chromosome of an indexed dense source: its bin size, of any chromosome
-			// (init_read gives it for one that the track lacks), so that a track of empty bins is written
-			if (src_track_type == GenomeTrack::FIXED_BIN && !binsize && src_indexed) {
+			// The chain names no chromosome of a dense source: its bin size, of any chromosome (init_read
+			// gives it for one that an indexed track lacks), so that a track of empty bins is written
+			if (src_track_type == GenomeTrack::FIXED_BIN && !binsize) {
 				GenomeTrackFixedBin src_track;
-				src_track.init_read((string(src_track_dir) + "/track.dat").c_str(), -1);
+				src_track.init_read(src_any_file.empty() ? (string(src_track_dir) + "/track.dat").c_str() : src_any_file.c_str(), -1);
 				binsize = src_track.get_bin_size();
 			}
 
@@ -1235,6 +1254,26 @@ SEXP gtrack_liftover(SEXP _track,
 				}
 
 				progress.report(1);
+			}
+
+			// Nothing is lifted: a file without objects, by which the track is a 2D track of its type
+			if (buffered_intervs.empty()) {
+				snprintf(filename, sizeof(filename), "%s/%s", dirname.c_str(), GenomeTrack::get_2d_filename(iu.get_chromkey(), 0, 0).c_str());
+				int64_t chrom_size = iu.get_chromkey().get_chrom_size(0);
+
+				if (src_track_type == GenomeTrack::RECTS) {
+					RectsQuadTree qtree;
+					qtree.reset(0, 0, chrom_size, chrom_size);
+					GenomeTrackRectsRects gtrack(iu.get_track_chunk_size(), iu.get_track_num_chunks());
+					gtrack.init_write(filename, 0, 0);
+					gtrack.write(qtree);
+				} else {
+					PointsQuadTree qtree;
+					qtree.reset(0, 0, chrom_size, chrom_size);
+					GenomeTrackRectsPoints gtrack(iu.get_track_chunk_size(), iu.get_track_num_chunks());
+					gtrack.init_write(filename, 0, 0);
+					gtrack.write(qtree);
+				}
 			}
 
 			progress.report_last();

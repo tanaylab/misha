@@ -1528,6 +1528,8 @@ void GenomeTrackFixedBin::init_read_once(const char *filename, const char *mode,
 						TGLError<GenomeTrackFixedBin>("Invalid fixed-bin header in %s", dat_path.c_str());
 					break;
 				}
+				if (m_bin_size <= 0)
+					TGLError<GenomeTrackFixedBin>("Dense track %s has no bin size: it was created without any chromosome", track_dir.c_str());
 			}
 			m_num_samples = 0;
 			m_chromid = chromid;
