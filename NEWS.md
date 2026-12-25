@@ -21,6 +21,18 @@
 
 ### Fixes
 
+* `gintervals.import_gff()` reads GFF3 files with strand `?` (loaded as 0) and with sequences after a `##FASTA` line; both were errors.
+* **Behavior fix:** intervals with chromosome aliases (`1` for `chr1`) are no longer left out, without an error, where a function goes over a big intervals set or writes one (`gintervals.intersect()`, `gintervals.diff()`, `gintervals.neighbors()`, `intervals.set.out`).
+* `gintervals.load()` of an updated indexed big set of a loaded dataset returns the updated rows; it returned the old ones.
+* Processes that update different chromosomes of one big intervals set at once with `gintervals.update()` all keep their rows; those of one could be left out by `gintervals.load()`.
+* A `gintervals.update()` that fails to make a big intervals set small, or a small one big, keeps the set: in a directory the user cannot write to, its data were deleted. There the set now stays big.
+* A 2D track file that was cut short or damaged is an error. It was read as a part of its contacts, or crashed R.
+* A read error in the middle of an input file of `gtrack.2d.import()`, `gtrack.2d.import_contacts()` and other text importers is an error; the rest of the file was left out of the track.
+* 2D scopes no longer crash R in a genome of more than 65,535 contigs.
+* **Behavior fix:** computed 2D tracks of expected contacts from fragment ends count the pairs inside a `band`, not those outside it.
+* `gtrack.2d.gen_insu_track()`: a contact of infinite value no longer removes the insulation of every later bin of its chromosome.
+* **Behavior fix:** `gintervals.import_bed()` keeps names that look like numbers as they are (`0012` became `12`).
+* `gintervals.normalize()` takes the name of an intervals set with a vector of sizes.
 * **Behavior fix:** `ggenome.implant()` stops on a FASTA record whose header has no name (`> chr1`) or on bases before the first record; their bases were added to the record after them, which moved every coordinate of that chromosome.
 * **Behavior fix:** `gsynth.save()` writes the breaks of the model so that they read back exactly; breaks taken from track values (quantiles) moved, and bins of the loaded model held another stratum.
 * **Behavior fix:** `gsynth.score()` takes a bin as sparse only when it has no context at all; with `pseudocount = 0` one context the bin never saw made the whole bin sparse.
