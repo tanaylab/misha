@@ -15,11 +15,11 @@ test_that("ADV H7: track-parallel gextract == serial output (columns, order, val
         sub <- exprs[seq_len(nt)]
         serial <- withr::with_options(
             list(gmultitasking = FALSE),
-            gextract(sub, scope)
+            gextract(sub, scope, iterator = 50)
         )
         par <- withr::with_options(
             list(gmultitasking = TRUE, gmultitasking.strategy = "tracks", gmax.processes = 3),
-            gextract(sub, scope)
+            gextract(sub, scope, iterator = 50)
         )
         rownames(serial) <- NULL
         rownames(par) <- NULL
