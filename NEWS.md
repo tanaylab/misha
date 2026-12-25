@@ -27,6 +27,13 @@
 * **Behavior fix:** `gtrack.liftover()` aggregates both values where chains with the same id on two source chromosomes (joined chain files) land on one target; one was dropped.
 * `gtrack.liftover()` by a chain that names none of the source track's chromosomes warns and writes an empty track of the source's type. The one of an indexed dense track had no bin size and ended the R session when it was read, a 2D one was a sparse track, and a source of one file per chromosome was an error.
 * Reading a dense track without a bin size is an error instead of ending the R session.
+* **Behavior fix:** `max.pos.abs`, `max.pos.relative`, `min.pos.abs` and `min.pos.relative` virtual tracks with a filter that splits the interval return the right position on indexed tracks; they returned a wrong one or `NaN`.
+* **Behavior fix:** `nearest` virtual tracks of a sparse or array track return the average of an interval that holds the first value of the chromosome also next to another virtual track of the same track; they returned that first value.
+* **Behavior fix:** `quantile` virtual tracks with a filter weigh all the unmasked values equally also when they are more than `gmax.data.size` (10,000 for a data frame source); the result was far off.
+* **Behavior fix:** `quantile` virtual tracks of a data frame source are exact up to `gmax.data.size` values in an interval, as for tracks, not up to 10,000.
+* **Behavior fix:** a factor column of a data frame source of a virtual track is not taken as its values.
+* `distance.edge` virtual tracks accept a data frame source with a numeric column, as `distance` does.
+* Virtual tracks of a data frame source or of sequence that specify `dim` fail under a 1D iterator, as those of a track do; `dim` was ignored.
 * **Wrong windows fixed:** `gextract.windows()` of a list of interval sets of which some have a `strand` column and some do not (such as stranded peaks with an unstranded background) read the minus-strand rows as plus strand, in both `x` and `y`. It also did when one set gave the strand as numbers and another as labels (`"-"`). Now each row is read on its own strand. Extract again what such calls gave: models trained on it saw the minus-strand windows unreversed.
 * **Behavior fix:** `pwm.edit_distance`, `pwm.edit_distance.pos` and `pwm.max.edit_distance` with `max_edits` of 5 or more count the windows that need 5 or more substitutions; most of them came back as `NA`. Calls with `max_indels` were right.
 * **Behavior fix:** `pwm.edit_distance`, `pwm.edit_distance.pos` and `pwm.max.edit_distance` without `max_edits` are right for motifs of about 85 columns and more; their counts were too small.

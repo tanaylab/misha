@@ -44,6 +44,17 @@ void GenomeTrackFixedBin::sync_master_state_from_dependent()
 	}
 }
 
+GenomeTrack1D &GenomeTrackFixedBin::values_reader()
+{
+	if (!m_master_obj)
+		return *this;
+	if (!m_master_synced) {
+		sync_master_state_from_dependent();
+		m_master_synced = true;
+	}
+	return *m_master_obj;
+}
+
 void GenomeTrackFixedBin::copy_state_from_master()
 {
 	if (!m_master_obj)
@@ -815,11 +826,7 @@ void GenomeTrackFixedBin::read_interval_single_function(const GInterval &interva
 void GenomeTrackFixedBin::read_interval(const GInterval &interval)
 {
 	if (m_master_obj) {
-		if (!m_master_synced) {
-			sync_master_state_from_dependent();
-			m_master_synced = true;
-		}
-		m_master_obj->read_interval(interval);
+		values_reader().read_interval(interval);
 		copy_state_from_master();
 		return;
 	}
@@ -848,7 +855,7 @@ void GenomeTrackFixedBin::read_interval(const GInterval &interval)
 		return;
 	}
 
-	if (m_use_quantile)
+	if (m_use_quantile && !m_merging_parts)
 		m_sp.reset();
 	if (!has_function(LSE))
 		m_running_lse_initialized = false;

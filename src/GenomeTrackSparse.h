@@ -81,6 +81,7 @@ protected:
 	bool uses_avg_nearest_fast_path();
 	void sync_master_state_from_dependent();
 	void copy_state_from_master();
+	virtual GenomeTrack1D &values_reader();
 
 	// Helper to parse header at current file position
 	void read_header_at_current_pos_(BufferedFile &bf);

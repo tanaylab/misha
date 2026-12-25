@@ -164,9 +164,9 @@ TrackExpressionVars::TrackExpressionVars(rdb::IntervUtils &iu) :
 	m_track_n_imdfs.reserve(10000);
 	m_groot = get_groot(m_iu.get_env());
 	m_shared_seqfetch.set_seqdir(m_groot + "/seq");
-	m_track_processor = std::make_unique<TrackVarProcessor>(iu);
+	m_track_processor = std::make_unique<TrackVarProcessor>();
 	m_interv_processor = std::make_unique<IntervVarProcessor>(iu);
-	m_value_processor = std::make_unique<ValueVarProcessor>(iu);
+	m_value_processor = std::make_unique<ValueVarProcessor>();
 	m_sequence_processor = std::make_unique<SequenceVarProcessor>(iu, m_shared_seqfetch);
 	// The edits by iterator row that gextract() left are this call's from here on, whether or not
 	// these expressions read them: a query started by R code of the scan does not find them.
@@ -1221,7 +1221,8 @@ void TrackExpressionVars::add_vtrack_var(const string &vtrack, SEXP rvtrack)
 				// Look for numeric columns (not chrom/start/end/strand) as value columns
 				else if (strcmp(name, "strand") != 0 && strcmp(name, "intervalID") != 0) {
 					SEXP col = VECTOR_ELT(rsrc, i);
-					if (TYPEOF(col) == REALSXP || TYPEOF(col) == INTSXP) {
+					// (a factor is stored as the integer codes of its levels)
+					if ((TYPEOF(col) == REALSXP || TYPEOF(col) == INTSXP) && !Rf_isFactor(col)) {
 						if (value_idx == -1) {  // Take first numeric column as value
 							value_idx = i;
 						}
@@ -1239,9 +1240,10 @@ void TrackExpressionVars::add_vtrack_var(const string &vtrack, SEXP rvtrack)
 				transform(func.begin(), func.end(), func.begin(), ::tolower);
 			}
 
-			// Check if this is an interval-based function (distance, distance.center, coverage, neighbor.count)
+			// Check if this is an interval-based function (distance, distance.center, distance.edge, coverage, neighbor.count)
 			bool is_interval_func = (!strcmp(func.c_str(), "distance") ||
 			                         !strcmp(func.c_str(), "distance.center") ||
+			                         !strcmp(func.c_str(), "distance.edge") ||
 			                         !strcmp(func.c_str(), "coverage") ||
 			                         !strcmp(func.c_str(), "neighbor.count"));
 
@@ -1788,7 +1790,7 @@ TrackExpressionVars::Value_var &TrackExpressionVars::add_vtrack_var_src_value(SE
 			var.track->register_function(GenomeTrack1D::STDDEV);
 			break;
 		case Value_var::QUANTILE:
-			var.track->register_quantile(10000, 1000, 1000);
+			var.track->register_quantile(m_iu.max_window_sample(), m_iu.get_quantile_edge_data_size(), m_iu.get_quantile_edge_data_size());
 			break;
 		case Value_var::NEAREST:
 			var.track->register_function(GenomeTrack1D::NEAREST);
@@ -1882,12 +1884,18 @@ void TrackExpressionVars::register_track_functions()
 			if (!track1d)
 				verror("vtrack functions 'max.pos.abs' and 'max.pos.relative' can only be used on 1D tracks");
 			track1d->register_function(GenomeTrack1D::MAX_POS);
+			// with a filter the parts are compared by their maxima
+			if (ivar->filter)
+				track1d->register_function(GenomeTrack1D::MAX);
 			break;
 		case Track_var::MIN_POS_ABS:
 		case Track_var::MIN_POS_REL:
 			if (!track1d)
 				verror("vtrack functions 'min.pos.abs' and 'min.pos.relative' can only be used on 1D tracks");
 			track1d->register_function(GenomeTrack1D::MIN_POS);
+			// with a filter the parts are compared by their minima
+			if (ivar->filter)
+				track1d->register_function(GenomeTrack1D::MIN);
 			break;
 		case Track_var::REG_NEAREST:
 			track1d->register_function(GenomeTrack1D::NEAREST);
@@ -2034,6 +2042,8 @@ void TrackExpressionVars::init(const TrackExpressionIteratorBase &expr_itr)
 	{
 	    // Sequence-based variables have no track: under a 2D iterator they need a dimension projection
         if (TrackExpressionVars::is_sequence_based_function(itrack_var->val_func)) {
+            if (expr_itr.is_1d() && itrack_var->seq_imdf1d && itrack_var->seq_imdf1d->dim != Iterator_modifier1D::DIM_NONE)
+                verror("Virtual track %s: 1D iterator is used for a virtual track that specifies dimension projection and hence expects 2D iterators", itrack_var->var_name.c_str());
             if (expr_itr.is_2d() && (!itrack_var->seq_imdf1d || itrack_var->seq_imdf1d->dim == Iterator_modifier1D::DIM_NONE))
                 verror("Virtual track %s: 2D iterator is used without explicit dimension projection", itrack_var->var_name.c_str());
             continue;
@@ -2068,6 +2078,8 @@ void TrackExpressionVars::init(const TrackExpressionIteratorBase &expr_itr)
 
 	for (Value_vars::const_iterator ivalue_var = m_value_vars.begin(); ivalue_var != m_value_vars.end(); ++ivalue_var)
 	{
+		if (expr_itr.is_1d() && ivalue_var->imdf1d && ivalue_var->imdf1d->dim != Iterator_modifier1D::DIM_NONE)
+			verror("Virtual track %s: 1D iterator is used for a virtual track that specifies dimension projection and hence expects 2D iterators", ivalue_var->var_name.c_str());
 		if (expr_itr.is_2d() && (!ivalue_var->imdf1d || ivalue_var->imdf1d->dim == Iterator_modifier1D::DIM_NONE))
 			verror("Virtual track %s: 2D iterator is used without explicit dimension projection", ivalue_var->var_name.c_str());
 	}
