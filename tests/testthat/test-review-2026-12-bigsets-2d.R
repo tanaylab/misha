@@ -183,9 +183,10 @@ test_that("a 2D track file cut short is an error", {
     expect_equal(nrow(gextract("t", all)), nrow(k))
     for (part in c(.99, .9, .5, .2, .01)) {
         writeBin(whole[seq_len(floor(length(whole) * part))], path)
-        expect_error(gextract("t", all), "Truncated or corrupt 2D track file")
-        expect_error(gextract("ws", all, iterator = all), "Truncated or corrupt 2D track file")
-        expect_error(gtrack.2d.gen_insu_track("t", 20000, 1000, new_track = "ins"), "Truncated or corrupt 2D track file")
+        expect_error(gextract("t", all), "[Tt]runcated or corrupt")
+        expect_error(gextract("ws", all, iterator = all), "[Tt]runcated or corrupt")
+        # mclapply() warns of the failed process
+        expect_error(suppressWarnings(gtrack.2d.gen_insu_track("t", 20000, 1000, new_track = "ins")), "[Tt]runcated or corrupt")
         expect_false(gtrack.exists("ins"))
     }
 })
@@ -206,7 +207,7 @@ test_that("a damaged 2D track file is an error", {
             bad <- whole
             bad[off + 1:8] <- bytes
             writeBin(bad, path)
-            expect_error(gextract("t", all), "Truncated or corrupt 2D track file")
+            expect_error(gextract("t", all), "[Tt]runcated or corrupt")
         }
     }
 })

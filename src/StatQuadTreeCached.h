@@ -1198,7 +1198,7 @@ const typename StatQuadTreeCached<T, Size>::Chunk &StatQuadTreeCached<T, Size>::
 	// A chunk holds at least its size, the offset of its top node and that node, all of it before the end of the
 	// file: reject a corrupt size before allocating
 	if (size < (int64_t)(2 * sizeof(int64_t) + sizeof(NodeBase)) || size > m_bfile->file_size() - (m_bfile->tell() - (int64_t)sizeof(size)))
-		corrupt_file();
+		TGLError< StatQuadTreeCached<T, Size> >("Invalid chunk size in file %s: it is truncated or corrupt", m_bfile->file_name().c_str());
 
 	std::unique_ptr<char[]> mem(new char[size]);
 	*(int64_t *)mem.get() = size;
