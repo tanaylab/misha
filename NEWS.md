@@ -69,6 +69,7 @@
 
 ### Performance
 
+* Calls on dense tracks (`gextract()`, `gsummary()`, `gscreen()` and others) and `gtrack.info()` start 2-5 times faster in a genome with hundreds of contigs, such as hg38 with its 455.
 * `gtrack.exists()`, `gvtrack.create()` and the other functions that take a track name look it up several times faster in a database of many tracks.
 * Writes of track attributes, track variables and the other metadata files are 10-15% faster on a network file system.
 * Calls that do little work (set operations on a few intervals, `gvtrack.create()`, `gtrack.info()`) have less fixed overhead.
