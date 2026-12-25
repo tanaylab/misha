@@ -69,6 +69,7 @@
 
 ### Performance
 
+* `gdb.reload()`, and `gsetroot()` when it has to scan the database, list the directories of tracks on several threads: 2 to 3 times faster on a database of 68,000 tracks on a network file system.
 * `gintervals.rm()` of a small interval set, and saving over one, no longer start a process to remove its file.
 * Functions that take a named interval set (`gintervals.load()`, the set operations, `gextract()` and others) no longer look up the names of the owner and the group of its file, which took about 0.5 ms per call where users are listed on a network server.
 * `gseq.kmer.dist()` is several times faster (the whole human genome at `k = 6` in 5 s instead of 37 s); results are unchanged.
