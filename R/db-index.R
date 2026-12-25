@@ -1167,6 +1167,12 @@ gtrack.convert_to_indexed <- function(track = NULL) {
     .gcheckroot()
 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
+    .gtrack.convert_to_indexed(trackstr, lock = TRUE)
+}
+
+# gtrack.convert_to_indexed() of a track by its name. The calls that convert a track they have just
+# created do it without the lock of its data.
+.gtrack.convert_to_indexed <- function(trackstr, lock = FALSE) {
     if (!.gtrack_listed(trackstr)) {
         stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
@@ -1194,13 +1200,13 @@ gtrack.convert_to_indexed <- function(track = NULL) {
     }
 
     # Get track info to determine type
-    info <- gtrack.info(track)
+    info <- gtrack.info(trackstr)
     track_type <- info$type
 
     # Dispatch based on track type
     if (track_type %in% c("rectangles", "points")) {
         # 2D tracks: delegate to gtrack.2d.convert_to_indexed
-        gtrack.2d.convert_to_indexed(trackstr, remove.old = TRUE)
+        .gtrack.2d.convert_to_indexed(trackstr, remove.old = TRUE, lock = lock)
         return(invisible(0))
     }
 
@@ -1209,7 +1215,7 @@ gtrack.convert_to_indexed <- function(track = NULL) {
     }
 
     # Call C++ function to perform the conversion (always remove old files)
-    .gdb.with_track_data_lock(trackdir, if (!file.exists(idx_path)) { # (another process may have converted it meanwhile)
+    convert <- function() {
         tryCatch(
             {
                 .gcall("gtrack_convert_to_indexed_format", trackstr, TRUE, .misha_env())
@@ -1225,7 +1231,13 @@ gtrack.convert_to_indexed <- function(track = NULL) {
                 stop(sprintf("Failed to convert track %s: %s", trackstr, e$message), call. = FALSE)
             }
         )
-    })
+    }
+    if (lock) {
+        # (another process may have converted it meanwhile)
+        .gdb.with_track_data_lock(trackdir, if (!file.exists(idx_path)) convert())
+    } else {
+        convert()
+    }
 
     # Track layout flipped per-chrom -> indexed; any prior cache entry
     # (nullptr from the per-chrom era) is now wrong.
@@ -1422,6 +1434,12 @@ gtrack.2d.convert_to_indexed <- function(track = NULL, remove.old = FALSE, force
     .gcheckroot()
 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
+    .gtrack.2d.convert_to_indexed(trackstr, remove.old, force, lock = TRUE)
+}
+
+# gtrack.2d.convert_to_indexed() of a track by its name. The calls that convert a track they have just
+# created do it without the lock of its data.
+.gtrack.2d.convert_to_indexed <- function(trackstr, remove.old = FALSE, force = FALSE, lock = FALSE) {
     if (!.gtrack_listed(trackstr)) {
         stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
@@ -1449,7 +1467,7 @@ gtrack.2d.convert_to_indexed <- function(track = NULL, remove.old = FALSE, force
     }
 
     # Get track info to determine type
-    info <- gtrack.info(track)
+    info <- gtrack.info(trackstr)
     track_type <- info$type
 
     # Only 2D tracks can be converted with this function
@@ -1458,7 +1476,7 @@ gtrack.2d.convert_to_indexed <- function(track = NULL, remove.old = FALSE, force
     }
 
     # Call C++ function to perform the conversion
-    .gdb.with_track_data_lock(trackdir, if (!file.exists(idx_path) || force) { # (another process may have converted it meanwhile)
+    convert <- function() {
         tryCatch(
             {
                 .gcall("gtrack2d_convert_to_indexed", trackstr, remove.old, .misha_env())
@@ -1474,7 +1492,13 @@ gtrack.2d.convert_to_indexed <- function(track = NULL, remove.old = FALSE, force
                 stop(sprintf("Failed to convert 2D track %s: %s", trackstr, e$message), call. = FALSE)
             }
         )
-    })
+    }
+    if (lock) {
+        # (another process may have converted it meanwhile)
+        .gdb.with_track_data_lock(trackdir, if (!file.exists(idx_path) || force) convert())
+    } else {
+        convert()
+    }
 
     # 2D layout flipped per-pair -> indexed; drop any cached TrackIndex2D
     # for this dir. (The C++ already calls TrackIndex2D::clear_cache() as

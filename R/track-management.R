@@ -944,7 +944,7 @@ gtrack.copy <- function(src = NULL, dest = NULL, db = NULL, overwrite = FALSE) {
             }
             if (convert_2d) {
                 .with_db_context(dest_db, function() {
-                    gtrack.2d.convert_to_indexed(destname, remove.old = TRUE)
+                    .gtrack.2d.convert_to_indexed(destname, remove.old = TRUE)
                 })
             }
         },
@@ -1114,9 +1114,11 @@ gtrack.copy <- function(src = NULL, dest = NULL, db = NULL, overwrite = FALSE) {
                 if (!dir.create(file.path(dest_dir, dir), showWarnings = FALSE)) {
                     stop(sprintf("Failed to create %s", file.path(dest_dir, dir)), call. = FALSE)
                 }
-                Sys.chmod(file.path(dest_dir, dir), file.mode(file.path(src_dir, dir)))
             }
             .gcall("gdb_copy_files", file.path(src_dir, files), file.path(dest_dir, files), .misha_env())
+            for (dir in rev(dirs)) { # once filled: the source's may be read-only
+                Sys.chmod(file.path(dest_dir, dir), file.mode(file.path(src_dir, dir)))
+            }
         }),
         error = function(e) {
             unlink(dest_dir, recursive = TRUE)

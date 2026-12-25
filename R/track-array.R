@@ -387,7 +387,7 @@ gtrack.array.import <- function(track = NULL, description = NULL, ...) {
 
             # If database is indexed, automatically convert the track to indexed format
             if (.gdb.is_indexed()) {
-                gtrack.convert_to_indexed(trackstr)
+                .gtrack.convert_to_indexed(trackstr)
             }
             success <- TRUE
         },
@@ -521,7 +521,7 @@ gtrack.array.create <- function(track = NULL, description = NULL, intervals = NU
 
             # If database is indexed, automatically convert the track to indexed format
             if (.gdb.is_indexed()) {
-                gtrack.convert_to_indexed(trackstr)
+                .gtrack.convert_to_indexed(trackstr)
             }
             success <- TRUE
         },

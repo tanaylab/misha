@@ -125,7 +125,7 @@ gtrack.lookup <- function(track = NULL, description = NULL, lookup_table = NULL,
             if (.gdb.is_indexed()) {
                 track_info <- gtrack.info(trackstr)
                 if (track_info$type %in% c("dense", "sparse", "array")) {
-                    gtrack.convert_to_indexed(trackstr)
+                    .gtrack.convert_to_indexed(trackstr)
                 }
             }
             success <- TRUE
@@ -362,7 +362,7 @@ gtrack.smooth <- function(track = NULL, description = NULL, expr = NULL, winsize
             if (.gdb.is_indexed()) {
                 track_info <- gtrack.info(trackstr)
                 if (track_info$type %in% c("dense", "sparse", "array")) {
-                    gtrack.convert_to_indexed(trackstr)
+                    .gtrack.convert_to_indexed(trackstr)
                 }
             }
             success <- TRUE

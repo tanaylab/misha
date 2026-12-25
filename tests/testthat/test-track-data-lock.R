@@ -90,3 +90,15 @@ test_that("gtrack.copy without overwrite keeps a track that another session crea
     suppressMessages(gdb.reload(rescan = TRUE))
     expect_equal(gsummary("dest")[["Mean"]], 7)
 })
+
+test_that("gtrack.copy copies a track whose directories are read-only", {
+    skip_on_os("windows")
+    db <- local_track_db("indexed")
+    gtrack.var.set("t", "v", 1:3)
+    vars <- file.path(db, "tracks/t.track/vars")
+    Sys.chmod(vars, "0555")
+    withr::defer(Sys.chmod(c(vars, file.path(db, "tracks/t2.track/vars")), "0755"))
+    gtrack.copy("t", "t2")
+    expect_equal(gtrack.var.get("t2", "v"), 1:3)
+    expect_equal(format(file.mode(file.path(db, "tracks/t2.track/vars"))), "550") # (the umask is 007)
+})
