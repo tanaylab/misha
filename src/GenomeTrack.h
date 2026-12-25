@@ -87,6 +87,14 @@ public:
 		bool exists(int chromid) const;
 		bool exists(int chromid1, int chromid2) const;
 
+		// The size in bytes of the file of a chromosome, or minus the errno of stat(). The file system is asked
+		// once: a call checks the files of its tracks more than once, and a genome can have hundreds of contigs.
+		int64_t size(int chromid) const;
+
+		// Asks the file system for the sizes of the files of `chromids` that were not asked for yet, all at a
+		// time (file_sizes()); size() then answers from them.
+		void read_sizes(const vector<int> &chromids) const;
+
 		// the chromosomes and pairs that have a file, sorted
 		vector<int> chromids() const;
 		vector<pair<int, int>> chrom_pairs() const;
@@ -107,6 +115,7 @@ public:
 		// hashed: a reader looks up every chromosome pair of its scope, 207,025 for 455 contigs
 		unordered_map<int, Choice>        m_chrom2file;
 		unordered_map<uint64_t, Choice>   m_pair2file;  // by pair_key()
+		mutable unordered_map<int, int64_t> m_sizes;    // what size() answered, by chromid
 		string                            m_conflict1d;
 		string                            m_conflict2d;
 
@@ -114,6 +123,11 @@ public:
 		template <class Key> void choose(unordered_map<Key, Choice> &choices, const Key &key, size_t ifile, int rank);
 		template <class Key> const Choice *find(const unordered_map<Key, Choice> &choices, const string &conflict, const Key &key) const;
 	};
+
+	// stat() of each of `paths`: sizes[i] is the size in bytes of paths[i], or minus the errno. Many files are
+	// asked for by several threads: on a network file system each stat() of a file that was not looked at in
+	// the last seconds waits for the server (1 ms and more), and the server answers many at a time.
+	static void file_sizes(const vector<string> &paths, vector<int64_t> &sizes);
 
 	static Type get_type(const char *track_dir, const GenomeChromKey &chromkey, bool return_obsolete_types = false);
 	static Type get_type(const ChromFiles &files, bool return_obsolete_types = false);
