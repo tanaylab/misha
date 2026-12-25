@@ -2041,3 +2041,99 @@ test_that("pwm.edit_distance.lse matches an exhaustive search on short regions",
         expect_equal(got, expected, info = sprintf("case %d: %s %s thr %.3f", k, seq, direction, thr))
     }
 })
+
+# The fewest substitutions (0, 1 or 2) that bring the LSE of the windows starting at 1..n_starts
+# past `thr`, 3 if none does, by scoring every single substitution and every pair; NA if a score
+# is too close to `thr` to call
+lse_min_edits_up_to_2 <- function(seq, pssm, n_starts, thr, direction, bidirect, prior = 0.01) {
+    lp <- log((pssm + prior) / rowSums(pssm + prior))
+    L <- nrow(lp)
+    b <- match(strsplit(seq, "")[[1]], c("A", "C", "G", "T"))
+    lse_of <- function(codes) {
+        sc <- NULL
+        for (p in seq_len(n_starts)) {
+            f <- 0
+            r <- 0
+            for (i in seq_len(L)) {
+                f <- f + lp[i, codes[, p + i - 1]]
+                r <- r + lp[L - i + 1, 5L - codes[, p + i - 1]]
+            }
+            sc <- cbind(sc, f, if (bidirect) r)
+        }
+        m <- apply(sc, 1, max)
+        m + log(rowSums(exp(sc - m)))
+    }
+    singles <- expand.grid(pos = seq_along(b), base = 1:4)
+    singles <- singles[singles$base != b[singles$pos], ]
+    pairs <- expand.grid(i = seq_len(nrow(singles)), j = seq_len(nrow(singles)))
+    pairs <- pairs[singles$pos[pairs$i] < singles$pos[pairs$j], ]
+    edits <- list(
+        matrix(integer(0), 1, 0),
+        matrix(seq_len(nrow(singles)), ncol = 1),
+        as.matrix(pairs)
+    )
+    for (k in 0:2) {
+        e <- edits[[k + 1]]
+        codes <- matrix(b, nrow(e), length(b), byrow = TRUE)
+        for (col in seq_len(ncol(e))) {
+            codes[cbind(seq_len(nrow(e)), singles$pos[e[, col]])] <- singles$base[e[, col]]
+        }
+        f <- lse_of(codes)
+        if (any(abs(f - thr) < 1e-4)) {
+            return(NA_real_)
+        }
+        if (if (direction == "above") any(f >= thr) else any(f <= thr)) {
+            return(k)
+        }
+    }
+    3
+}
+
+test_that("pwm.edit_distance.lse: one and two substitutions match every pair on regions longer than the motif", {
+    # Regions several motifs long: most pairs of substitutions share no window
+    set.seed(60427)
+    bases <- c("A", "C", "G", "T")
+    L <- 4
+    width <- 22
+    n <- 16
+    seq <- paste(sample(bases, n * 30, TRUE), collapse = "")
+    lse_tiny_genome(seq)
+    starts <- (seq_len(n) - 1) * 30
+    iv <- data.frame(chrom = "chr1", start = starts, end = starts + width)
+    counts <- c(0, 0, 0)
+    for (case in 1:6) {
+        pssm <- matrix(rgamma(4 * L, 0.5), L)
+        pssm <- pssm / rowSums(pssm)
+        colnames(pssm) <- bases
+        bidirect <- case %% 2 == 0
+        direction <- if (case %% 3) "above" else "below"
+        strand <- if (bidirect) list() else list(strand = 1)
+        do.call(gvtrack.create, c(list("lse_f", NULL, "pwm", pssm = pssm, bidirect = bidirect, prior = 0.01), strand))
+        f0 <- gextract("lse_f", iv, iterator = iv)$lse_f
+        for (shift in c(1, 2.5)) {
+            thr <- if (direction == "above") median(f0) + shift else median(f0) - shift
+            par <- c(list(pssm = pssm, bidirect = bidirect, prior = 0.01, direction = direction, score.thresh = thr), strand)
+            do.call(gvtrack.create, c(list("lse_e", NULL, "pwm.edit_distance.lse"), par))
+            do.call(gvtrack.create, c(list("lse_e2", NULL, "pwm.edit_distance.lse", max_edits = 2), par))
+            got <- gextract(c("lse_e", "lse_e2"), iv, iterator = iv)
+            for (row in seq_len(n)) {
+                region <- substr(seq, starts[row] + 1, starts[row] + width + L - 1)
+                expected <- lse_min_edits_up_to_2(region, pssm, width, thr, direction, bidirect)
+                if (is.na(expected)) {
+                    next
+                }
+                info <- sprintf("case %d shift %g row %d", case, shift, row)
+                if (expected == 3) {
+                    expect_true(is.na(got$lse_e2[row]), info = info)
+                    expect_true(is.na(got$lse_e[row]) || got$lse_e[row] >= 3, info = info)
+                } else {
+                    expect_equal(got$lse_e[row], expected, info = info)
+                    expect_equal(got$lse_e2[row], expected, info = info)
+                }
+                counts[max(expected, 1)] <- counts[max(expected, 1)] + 1
+            }
+        }
+    }
+    # the cases hold answers of one, two and more substitutions
+    expect_true(all(counts > 0))
+})

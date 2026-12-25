@@ -616,7 +616,7 @@ gdb.convert_to_indexed <- function(groot = NULL, remove_old_files = FALSE, force
                     i, if (is.na(expected[i])) "none" else expected[i], if (is.na(imported[i])) "nothing" else imported[i]
                 ), call. = FALSE)
             }
-            seq_bytes <- as.numeric(file.info(genome_seq_path)$size)
+            seq_bytes <- as.numeric(file.info(genome_seq_path, extra_cols = FALSE)$size)
             if (!identical(seq_bytes, sum(as.numeric(chrom_sizes$size)))) {
                 stop(sprintf(
                     "genome.seq has %.0f bytes, not the %.0f of chrom_sizes.txt",
@@ -1167,7 +1167,7 @@ gtrack.convert_to_indexed <- function(track = NULL) {
     .gcheckroot()
 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
-    if (is.na(match(trackstr, get("GTRACKS", envir = .misha)))) {
+    if (!.gtrack_listed(trackstr)) {
         stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
 
@@ -1422,7 +1422,7 @@ gtrack.2d.convert_to_indexed <- function(track = NULL, remove.old = FALSE, force
     .gcheckroot()
 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
-    if (is.na(match(trackstr, get("GTRACKS", envir = .misha)))) {
+    if (!.gtrack_listed(trackstr)) {
         stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
 

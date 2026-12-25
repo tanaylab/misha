@@ -303,7 +303,7 @@
     iterator.str <- do.call(.gexpr2str, list(substitute(iterator)), envir = parent.frame())
 
     if (typeof(iterator.str) == "character") {
-        if (!is.na(match(iterator.str, get("GTRACKS", envir = .misha))) || !is.na(match(iterator.str, get("GINTERVS", envir = .misha)))) {
+        if (.gtrack_listed(iterator.str) || !is.na(match(iterator.str, get("GINTERVS", envir = .misha)))) {
             return(iterator.str)
         }
     }
