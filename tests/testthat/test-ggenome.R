@@ -497,3 +497,139 @@ test_that("ggenome.implant fails fast on pre-existing trackdb without writing ou
     )
     expect_false(file.exists(out_fasta))
 })
+
+test_that("ggenome.implant refuses an output that is a file it reads", {
+    local_db_state()
+
+    dir <- withr::local_tempdir()
+    ref <- file.path(dir, "ref.fa")
+    donor_db <- file.path(dir, "donor")
+    cat(">chrA\nACGTACGTAC\n", file = ref)
+    writeLines("chrA\t10\t6\t10\t11", paste0(ref, ".fai"))
+    suppressMessages(gdb.create(donor_db, fasta = ref, verbose = FALSE))
+    intervals <- data.frame(chrom = "chrA", start = 2, end = 6)
+    before <- readLines(ref)
+
+    link <- file.path(dir, "link.fa")
+    file.symlink(ref, link)
+    hard <- file.path(dir, "hard.fa")
+    file.link(ref, hard)
+    for (out in c(ref, link, hard, file.path(dir, ".", "ref.fa"), paste0(ref, ".fai"))) {
+        expect_error(
+            ggenome.implant(intervals, "TTTT", out, genome_fasta = ref, create_trackdb = FALSE, overwrite = TRUE),
+            "which the call reads"
+        )
+        expect_identical(readLines(ref), before)
+    }
+    # the donor as a FASTA
+    expect_error(
+        ggenome.transplant(intervals, source_genome = ref, target_genome = ref, output = ref, create_trackdb = FALSE, overwrite = TRUE),
+        "which the call reads"
+    )
+    # a file of the current database
+    gdb.init(donor_db)
+    expect_error(
+        ggenome.implant(intervals, "TTTT", file.path(donor_db, "seq", "genome.seq"),
+            genome_fasta = ref, create_trackdb = FALSE, overwrite = TRUE
+        ),
+        "a file of the current database"
+    )
+    expect_identical(readLines(ref), before)
+})
+
+# the files of a directory, without what a trackdb replaced before (removed in the background)
+left_behind <- function(dir) {
+    files <- list.files(dir, all.files = TRUE, no.. = TRUE)
+    files[!startsWith(files, ".trash.")]
+}
+
+test_that("a failed ggenome.implant leaves the output and the trackdb as they were", {
+    local_db_state()
+
+    dir <- withr::local_tempdir()
+    ref <- file.path(dir, "ref.fa")
+    cat(">chrA\nACGTACGTAC\n", file = ref)
+    out <- file.path(dir, "out.fa")
+    intervals <- data.frame(chrom = "chrA", start = 2, end = 6)
+
+    ggenome.implant(intervals, "TTTT", out, genome_fasta = ref, create_trackdb = TRUE, trackdb_path = file.path(dir, "tdb"))
+    good <- readLines(out)
+    good_fai <- readLines(paste0(out, ".fai"))
+    sizes <- readLines(file.path(dir, "tdb", "chrom_sizes.txt"))
+    Sys.chmod(out, "0640", use_umask = FALSE)
+
+    for (bad in list(data.frame(chrom = "chrZ", start = 0, end = 4), data.frame(chrom = "chrA", start = 8, end = 12))) {
+        expect_error(
+            ggenome.implant(bad, "TTTT", out, genome_fasta = ref, create_trackdb = TRUE, trackdb_path = file.path(dir, "tdb"), overwrite = TRUE),
+            "not found in reference|out of bounds"
+        )
+        expect_identical(readLines(out), good)
+        expect_identical(readLines(paste0(out, ".fai")), good_fai)
+        expect_identical(readLines(file.path(dir, "tdb", "chrom_sizes.txt")), sizes)
+        # nothing of the failed call is left behind
+        expect_setequal(left_behind(dir), c("ref.fa", "out.fa", "out.fa.fai", "tdb"))
+    }
+
+    # a second edit replaces both, and the output keeps its permission bits
+    ggenome.implant(data.frame(chrom = "chrA", start = 0, end = 4), "GGGG", out,
+        genome_fasta = ref, create_trackdb = TRUE, trackdb_path = file.path(dir, "tdb"), overwrite = TRUE
+    )
+    expect_identical(read_fasta(out)[["chrA"]], "GGGGACGTAC")
+    expect_identical(file.mode(out), as.octmode("640"))
+    expect_setequal(left_behind(dir), c("ref.fa", "out.fa", "out.fa.fai", "tdb"))
+    gdb.init(file.path(dir, "tdb"))
+    expect_identical(gseq.extract(data.frame(chrom = "chrA", start = 0, end = 4)), "GGGG")
+})
+
+test_that("ggenome.implant stops on a failed write", {
+    local_db_state()
+    skip_on_os("windows")
+    skip_if_not(file.exists("/dev/full"), "no /dev/full")
+
+    dir <- withr::local_tempdir()
+    ref <- file.path(dir, "ref.fa")
+    cat(">chrA\nACGTACGTAC\n", file = ref)
+    intervals <- data.frame(chrom = "chrA", start = 2, end = 6)
+
+    out <- file.path(dir, "out.fa")
+    file.symlink("/dev/full", out)
+    expect_error(
+        ggenome.implant(intervals, "TTTT", out, genome_fasta = ref, create_trackdb = FALSE, overwrite = TRUE),
+        "^Failed to write /dev/full: No space left on device$"
+    )
+
+    out2 <- file.path(dir, "out2.fa")
+    file.symlink("/dev/full", paste0(out2, ".fai"))
+    expect_error(
+        ggenome.implant(intervals, "TTTT", out2, genome_fasta = ref, create_trackdb = FALSE, overwrite = TRUE),
+        "^Failed to write /dev/full: No space left on device$"
+    )
+    expect_false(file.exists(out2))
+})
+
+test_that("ggenome.implant refuses a FASTA record without a name", {
+    local_db_state()
+
+    dir <- withr::local_tempdir()
+    out <- file.path(dir, "out.fa")
+    intervals <- data.frame(chrom = "chr2", start = 0, end = 2)
+    for (text in list(
+        ">  \nAAAACCCC\n>chr2\nGGGGTTTT\n", # a header without a name
+        "AAAACCCC\n>chr2\nGGGGTTTT\n" # bases before the first record
+    )) {
+        ref <- file.path(dir, "ref.fa")
+        cat(text, file = ref)
+        unlink(out)
+        expect_error(
+            ggenome.implant(intervals, "TT", out, genome_fasta = ref, create_trackdb = FALSE, overwrite = TRUE),
+            "has no name|bases before its first record"
+        )
+        expect_false(file.exists(out))
+    }
+    # a header with blanks before the name, and a description after it, keeps the name
+    cat("> chr1 the first\nAAAACCCC\n", file = file.path(dir, "ref.fa"))
+    ggenome.implant(data.frame(chrom = "chr1", start = 0, end = 2), "TT", out,
+        genome_fasta = file.path(dir, "ref.fa"), create_trackdb = FALSE, overwrite = TRUE
+    )
+    expect_identical(read_fasta(out), list(chr1 = "TTAACCCC"))
+})

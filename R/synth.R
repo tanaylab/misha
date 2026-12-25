@@ -30,6 +30,11 @@
     flat_indices
 }
 
+# What gsynth.save passes write_yaml as the precision of the numbers of metadata.yaml: enough for
+# every double to read back as the number that was written (yaml writes fewer digits than the
+# precision asks for), so that breaks taken from track values (quantiles) keep the bins they had
+.GSYNTH_YAML_PRECISION <- 20L
+
 # Default chunk size threshold for parallel processing (1 billion bases)
 .GSYNTH_MAX_CHUNK_SIZE <- 1e9
 
@@ -1902,7 +1907,7 @@ gsynth.save <- function(model, file, compress = FALSE) {
         dir.create(tmp_dir, recursive = TRUE)
         on.exit(unlink(tmp_dir, recursive = TRUE), add = TRUE)
 
-        yaml::write_yaml(metadata, file.path(tmp_dir, "metadata.yaml"), precision = 15)
+        yaml::write_yaml(metadata, file.path(tmp_dir, "metadata.yaml"), precision = .GSYNTH_YAML_PRECISION)
         .write_bin_matrices(model$model_data$counts, file.path(tmp_dir, "counts.bin"))
         .write_bin_matrices(model$model_data$cdf, file.path(tmp_dir, "cdf.bin"))
 
@@ -1929,7 +1934,7 @@ gsynth.save <- function(model, file, compress = FALSE) {
         file <- staged
         dir.create(file, recursive = TRUE, showWarnings = FALSE)
 
-        yaml::write_yaml(metadata, file.path(file, "metadata.yaml"), precision = 15)
+        yaml::write_yaml(metadata, file.path(file, "metadata.yaml"), precision = .GSYNTH_YAML_PRECISION)
         .write_bin_matrices(model$model_data$counts, file.path(file, "counts.bin"))
         .write_bin_matrices(model$model_data$cdf, file.path(file, "cdf.bin"))
         check_metadata(file)
@@ -2558,6 +2563,20 @@ gsynth.sample <- function(model,
             cdf_list[[bin_idx]] <- uniform_cdf
         }
     }
+    # A context a bin does not have (an NA row, with pseudocount = 0) is reached from the bases
+    # drawn without one: the base after it is drawn from the model's base composition too, else
+    # it would always be T
+    marginal <- .gsynth_marginal_cdf(model)
+    if (is.null(marginal)) {
+        marginal <- c(0.25, 0.5, 0.75, 1)
+    }
+    cdf_list <- lapply(cdf_list, function(cdf) {
+        unseen <- rowSums(is.na(cdf)) > 0
+        if (any(unseen)) {
+            cdf[unseen, ] <- matrix(marginal, nrow = sum(unseen), ncol = 4, byrow = TRUE)
+        }
+        cdf
+    })
     warn_sparse_used <- function(flat_indices) {
         unique_flat <- unique(flat_indices[flat_indices >= 0]) + 1L # 1-based
         sparse_used <- intersect(unique_flat, sparse_bins)
@@ -2832,6 +2851,32 @@ gsynth.score <- function(model,
     sparse_policy <- match.arg(sparse_policy)
     n_policy <- match.arg(n_policy)
 
+    if (gtrack.exists(track)) {
+        if (!overwrite) {
+            stop(sprintf(
+                "Track '%s' already exists; pass overwrite=TRUE to replace.",
+                track
+            ), call. = FALSE)
+        }
+        # the replacement is scored under another name first, so that a call that fails keeps the
+        # track, and the old track is set aside until the new one is in its place
+        tmp <- paste0(track, "_gsynth_", Sys.getpid())
+        old <- paste0(track, "_gsynth_old_", Sys.getpid())
+        on.exit(if (gtrack.exists(tmp)) gtrack.rm(tmp, force = TRUE), add = TRUE)
+        gsynth.score(model, tmp,
+            description = description, intervals = intervals, mask = mask,
+            resolution = resolution, sparse_policy = sparse_policy, n_policy = n_policy
+        )
+        gtrack.mv(track, old)
+        tryCatch(gtrack.mv(tmp, track), error = function(e) {
+            gtrack.mv(old, track)
+            stop(e)
+        })
+        gtrack.rm(old, force = TRUE)
+        .gtrack.attr.set(track, "created.by", sprintf("gsynth.score(model, '%s', resolution=%d)", track, resolution), TRUE)
+        return(invisible(NULL))
+    }
+
     if (is.null(intervals)) {
         intervals <- gintervals.all()
     }
@@ -2904,16 +2949,6 @@ gsynth.score <- function(model,
     # ---- Track-creation flow: parent creates the dir once (idempotent
     # across forked workers in parallel mode), kernel writes per-chrom
     # files into it, parent registers the track on success.
-    if (gtrack.exists(track)) {
-        if (!overwrite) {
-            stop(sprintf(
-                "Track '%s' already exists; pass overwrite=TRUE to replace.",
-                track
-            ), call. = FALSE)
-        }
-        gtrack.rm(track, force = TRUE)
-    }
-
     track_path <- .track_dir(track)
     if (!dir.exists(track_path)) {
         .gwith_umask(dir.create(track_path, recursive = TRUE, mode = "0777"))
