@@ -59,7 +59,7 @@ gtrack.attr.export <- function(tracks = NULL, attrs = NULL) {
 
     if (.ggetOption(".ginteractive", FALSE)) {
         trackstr <- do.call(.gexpr2str, list(substitute(tracks)), envir = parent.frame())
-        if (!is.na(match(trackstr, get("GTRACKS", envir = .misha)))) {
+        if (.gtrack_listed(trackstr)) {
             tracks <- trackstr
         }
     }
@@ -74,7 +74,7 @@ gtrack.attr.export <- function(tracks = NULL, attrs = NULL) {
     if (is.null(tracks)) {
         tracks <- get("GTRACKS", envir = .misha)
     } else {
-        idx <- match(FALSE, tracks %in% get("GTRACKS", envir = .misha))
+        idx <- match(FALSE, .gtrack_listed(tracks))
         if (!is.na(idx)) {
             stop(.with_unlisted_hint(sprintf("Track %s does not exist", tracks[idx]), tracks[idx]), call. = FALSE)
         }
@@ -138,7 +138,7 @@ gtrack.attr.import <- function(table = NULL, remove.others = FALSE) {
         stop("Invalid format of attributes table", call. = FALSE)
     }
 
-    idx <- match(FALSE, tracks %in% get("GTRACKS", envir = .misha))
+    idx <- match(FALSE, .gtrack_listed(tracks))
     if (!is.na(idx)) {
         stop(.with_unlisted_hint(sprintf("Track %s does not exist", tracks[idx]), tracks[idx]), call. = FALSE)
     }

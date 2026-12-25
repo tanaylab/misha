@@ -47,6 +47,9 @@ public:
 	virtual bool next_interval();
 	virtual bool is_end_interval() { return !m_iqtree || m_iqtree->is_end(); }
 
+	virtual bool cur_object(float &val, Rectangle &leaf);
+	virtual bool read_object(const Rectangle &interval, const DiagonalBand &band, float val);
+
 protected:
 	QTree                     m_qtree;
 	typename QTree::Iterator *m_iqtree;
@@ -89,6 +92,34 @@ void GenomeTrackRects<T>::read_interval(const Rectangle &interval, const Diagona
 		m_last_occupied_area = 0;
 		m_last_weighted_sum = m_last_avg = m_last_min = m_last_max = numeric_limits<double>::quiet_NaN();
 	}
+}
+
+template <class T>
+bool GenomeTrackRects<T>::cur_object(float &val, Rectangle &leaf)
+{
+	if (s_whole_pair || !m_iqtree->is_alone())
+		return false;
+	val = (*m_iqtree)->v;
+	leaf = m_iqtree->containing_quad();
+	return true;
+}
+
+template <class T>
+bool GenomeTrackRects<T>::read_object(const Rectangle &interval, const DiagonalBand &band, float val)
+{
+	if (has_object_functions() || m_use_quantile)
+		return false;
+
+	typename QTree::Stat result;
+	int64_t nan_area;
+
+	QTree::get_object_stat(val, interval, band.is_non_empty_area() ? &band : NULL, result, nan_area);
+	m_last_occupied_area = result.occupied_area;
+	m_last_weighted_sum = result.weighted_sum;
+	m_last_avg = result.weighted_sum / (result.occupied_area - nan_area);
+	m_last_min = result.min_val;
+	m_last_max = result.max_val;
+	return true;
 }
 
 template <class T>

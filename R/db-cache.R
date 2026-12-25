@@ -389,7 +389,7 @@ gdb.reload <- function(rescan = TRUE) {
         assign("GTRACK_DATASET", track_db, envir = .misha)
         restore <- function() {
             track_db <- get("GTRACK_DATASET", envir = .misha)
-            if (!is.null(track_db) && !(track %in% names(track_db)) && track %in% get("GTRACKS", envir = .misha)) {
+            if (!is.null(track_db) && !(track %in% names(track_db)) && .gtrack_listed(track)) {
                 track_db[[track]] <- existing_db
                 assign("GTRACK_DATASET", track_db, envir = .misha)
             }

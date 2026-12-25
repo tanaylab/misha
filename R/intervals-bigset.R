@@ -2,7 +2,7 @@
 
 .gintervals.is_bigset <- function(intervals.set, err_if_non_exist = TRUE) {
     if (is.character(intervals.set) && length(intervals.set) == 1) {
-        if (intervals.set %in% get("GTRACKS", envir = .misha)) {
+        if (.gtrack_listed(intervals.set)) {
             intervfname <- .track_dir(intervals.set)
         } else {
             intervfname <- .intervals_dir(intervals.set)
@@ -170,7 +170,7 @@
 
 .gintervals.big.meta <- function(intervals.set) {
     metafname <- ""
-    if (intervals.set %in% get("GTRACKS", envir = .misha)) {
+    if (.gtrack_listed(intervals.set)) {
         metafname <- file.path(.track_dir(intervals.set), ".meta")
         if (!file.exists(metafname)) {
             .gcall("gtrack_create_meta", intervals.set, .misha_env())
@@ -187,7 +187,7 @@
 # The files of the given chromosomes (pairs) of a big intervals set, as the readers find them
 # (.gchrom_files), NA where there is none (e.g. in an indexed set). NA for a track used as a set.
 .gintervals.big.chrom_files <- function(intervals.set, chrom = NULL, chrom1 = NULL, chrom2 = NULL) {
-    if (intervals.set %in% get("GTRACKS", envir = .misha)) {
+    if (.gtrack_listed(intervals.set)) {
         return(rep(NA_character_, length(c(chrom, chrom1))))
     }
     dir <- .intervals_dir(intervals.set)

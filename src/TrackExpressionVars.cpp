@@ -23,6 +23,7 @@
 #include "GenomeTrackRects.h"
 #include "GenomeTrackSparse.h"
 #include "TrackExpressionVars.h"
+#include "TrackExpression2DIterator.h"
 #include "TrackExpressionParams.h"
 #include "GenomeSeqFetch.h"
 #include "ReadAhead.h"
@@ -2008,6 +2009,18 @@ void TrackExpressionVars::init(const TrackExpressionIteratorBase &expr_itr)
 	if (expr_itr.is_2d() && !m_function_vars.empty())
 		verror("Virtual track %s: a function source needs a 1D scope and iterator", m_function_vars.front().var_name.c_str());
 
+	m_object_track = NULL;
+	if (expr_itr.is_2d()) {
+		const string *value_track = ((const TrackExpression2DIterator &)expr_itr).value_track();
+		if (value_track) {
+			for (Track_n_imdf &track_n_imdf : m_track_n_imdfs) {
+				if ((track_n_imdf.type == GenomeTrack::RECTS || track_n_imdf.type == GenomeTrack::POINTS) && !track_n_imdf.imdf2d &&
+					track2path(m_iu.get_env(), track_n_imdf.name) == *value_track)
+					m_object_track = &track_n_imdf;
+			}
+		}
+	}
+
 	m_has_sequence_vars = m_has_track_vars = false;
 	for (const Track_var &var : m_track_vars) {
 		if (is_sequence_based_function(var.val_func))
@@ -2098,6 +2111,9 @@ void TrackExpressionVars::init(const TrackExpressionIteratorBase &expr_itr)
 					GenomeTrackFixedBin gtrack_fbin;
 					vector<int> chromids = files.chromids();
 
+					if (track_type == GenomeTrack::FIXED_BIN)
+						files.read_sizes(chromids);
+
 					for (vector<int>::const_iterator ichromid = chromids.begin(); ichromid != chromids.end(); ++ichromid)
 					{
 						int chromid = *ichromid;
@@ -2109,7 +2125,7 @@ void TrackExpressionVars::init(const TrackExpressionIteratorBase &expr_itr)
 							// otherwise does. With many tracks × many
 							// chromosomes the per-call open + mmap + madvise +
 							// close was dominating gextract setup time.
-							gtrack_fbin.init_read_metadata(files.path(chromid).c_str(), chromid);
+							gtrack_fbin.init_read_metadata(files.path(chromid).c_str(), chromid, &files);
 							if (ichromid == chromids.begin())
 							{
 								binsize = gtrack_fbin.get_bin_size();
@@ -2591,7 +2607,7 @@ void TrackExpressionVars::set_vars(const GInterval &interval, unsigned idx)
     set_vars(idx);
 }
 
-void TrackExpressionVars::set_vars(const GInterval2D &interval, const DiagonalBand &band, unsigned idx)
+void TrackExpressionVars::set_vars(const GInterval2D &interval, const DiagonalBand &band, unsigned idx, const float *object_val)
 {
 	if (!m_interval2d.is_same_chrom(interval))
 		start_chrom(interval);
@@ -2607,7 +2623,9 @@ void TrackExpressionVars::set_vars(const GInterval2D &interval, const DiagonalBa
         iimdf->transform(interval, m_iu.get_chromkey());
     }
 
+	m_object_val = object_val;
 	set_vars(idx);
+	m_object_val = NULL;
 }
 
 void TrackExpressionVars::set_vars(unsigned idx)
@@ -2622,7 +2640,8 @@ void TrackExpressionVars::set_vars(unsigned idx)
 					if (itrack_n_imdf->imdf2d) {
 						if (!itrack_n_imdf->imdf2d->out_of_range)
 							((GenomeTrack2D *)itrack_n_imdf->track.get())->read_interval(itrack_n_imdf->imdf2d->interval, m_band);
-					} else
+					} else if (!m_object_val || &*itrack_n_imdf != m_object_track ||
+							   !((GenomeTrack2D *)itrack_n_imdf->track.get())->read_object(m_interval2d, m_band, *m_object_val))
 						((GenomeTrack2D *)itrack_n_imdf->track.get())->read_interval(m_interval2d, m_band);
 				} else {
 					if (itrack_n_imdf->imdf1d) {
