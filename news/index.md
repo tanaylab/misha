@@ -295,6 +295,9 @@
   reads, unzips and writes a file a block at a time: its memory no
   longer grows with the file, and compressed text is not unzipped to
   disk first.
+- [`gvtrack.filter()`](https://tanaylab.github.io/misha/reference/gvtrack.filter.md)
+  with the name of an intervals set reads the set once per session, not
+  at every call, while its file is unchanged.
 - `pwm.edit_distance.lse` and `pwm.edit_distance.lse.pos` virtual tracks
   are several times faster; the values are unchanged.
 - `kmer.count`, `kmer.frac`, `masked.count` and `masked.frac` virtual
