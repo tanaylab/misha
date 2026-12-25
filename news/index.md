@@ -283,6 +283,11 @@
   reads, unzips and writes a file a block at a time: its memory no
   longer grows with the file, and compressed text is not unzipped to
   disk first.
+- A single `avg`, `nearest`, `min` or `max` virtual track of a dense
+  track with `sshift`/`eshift` wider than the iterator’s step is
+  computed from the previous window instead of reading each window
+  whole: 7 to 11 times faster for a 10 kb window over 20 bp bins; the
+  values are unchanged.
 - Multitasked scans
   ([`gsummary()`](https://tanaylab.github.io/misha/reference/gsummary.md),
   [`gdist()`](https://tanaylab.github.io/misha/reference/gdist.md),
