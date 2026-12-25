@@ -158,7 +158,8 @@ inline uint64_t BufferedFile::read(void *ptr, uint64_t size)
 {
     // is the new read already cached?
     if (m_virt_pos >= m_sbuf_pos && m_virt_pos + (long)size <= m_ebuf_pos) {
-        memcpy(ptr, m_buf + m_virt_pos - m_sbuf_pos, size);
+        if (size)
+            memcpy(ptr, m_buf + m_virt_pos - m_sbuf_pos, size);
         m_virt_pos += size;
         return size;
     }

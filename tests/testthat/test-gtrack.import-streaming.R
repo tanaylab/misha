@@ -15,8 +15,8 @@ local_import_db <- function(sizes = import_sizes, env = parent.frame()) {
 
 # The number of records that are sorted in memory; more go to a temporary file
 local_sort_records <- function(n, env = parent.frame()) {
-    old <- .Call("C_test_import_sort_records", n)
-    withr::defer(.Call("C_test_import_sort_records", old), envir = env)
+    old <- .Call(C_test_import_sort_records, n)
+    withr::defer(.Call(C_test_import_sort_records, old), envir = env)
 }
 
 # The data files of a track, which is removed
@@ -68,9 +68,9 @@ test_that("the order of the records and the compression do not change the track"
         expect_identical(imported_files(other, binsize, defval = 0.5), want)
         expect_identical(imported_files(zipped, binsize, defval = 0.5), want)
         expect_identical(imported_files(tab, binsize, defval = 0.5), want)
-        old <- .Call("C_test_import_sort_records", 77)
+        old <- .Call(C_test_import_sort_records, 77)
         expect_identical(imported_files(tab, binsize, defval = 0.5), want)
-        .Call("C_test_import_sort_records", old)
+        .Call(C_test_import_sort_records, old)
     }
 })
 

@@ -124,7 +124,7 @@ test_that("a scope left behind by a longjmp is put back by the next misha call",
     skip_if_no_test_db()
     umask <- Sys.umask(NA)
     # C_test_leak_scope raises an R error inside its scope on purpose
-    expect_error(.Call("C_test_leak_scope"), "R error inside an RdbInitializer scope")
+    expect_error(.Call(C_test_leak_scope), "R error inside an RdbInitializer scope")
     expect_identical(.glifetime_counters()[["ref_count"]], 1L)
 
     withr::with_options(list(gmultitasking = TRUE), expect_true(.ggetOption("gmultitasking")))

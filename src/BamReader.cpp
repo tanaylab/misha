@@ -267,7 +267,8 @@ bool BamReader::inflate_batch()
 	}
 
 	// keep the bytes of an incomplete block for the next batch
-	memmove(m_cbuf.data(), m_cbuf.data() + at, m_cbuf_len - at);
+	if (m_cbuf_len > at)
+		memmove(m_cbuf.data(), m_cbuf.data() + at, m_cbuf_len - at);
 	m_cbuf_len -= at;
 	m_cbuf_file_offset += at;
 	m_data_len = out;

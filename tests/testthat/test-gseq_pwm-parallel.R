@@ -336,7 +336,7 @@ test_that("a failing child process reports the real error", {
 
     expect_error(
         .Call(
-            "C_gseq_pwm_multitask", seqs, pssm, "max", TRUE, 0L, 0, NULL, NULL, FALSE,
+            C_gseq_pwm_multitask, seqs, pssm, "max", TRUE, 0L, 0, NULL, NULL, FALSE,
             list(NULL, 1L, NULL, NULL), FALSE, FALSE, character(0), 0.01,
             character(0), "average", misha:::.misha_env()
         ),
@@ -382,7 +382,7 @@ test_that("gseq.pwm multitask single-shard fallback does not leak its RdbInitial
     pssm <- create_test_pssm()
     expect_error(
         .Call(
-            "C_gseq_pwm_multitask",
+            C_gseq_pwm_multitask,
             c("ACGTACGTAC", "TTTTACGTAA"), pssm, "max", TRUE, 0L, 0,
             NULL, NULL, FALSE, list(NULL, 1L, NULL, NULL), FALSE,
             TRUE, c("-", "."), 0.01, c("N"), "BOGUS_POLICY", .misha_env()

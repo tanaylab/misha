@@ -14,7 +14,7 @@ withr::defer(gvtrack.clear(), teardown_env())
 # c(calls, bytes) asked for since the last call; buffer_bytes >= 0 sets the most a buffer asks for
 # (0: the default)
 readahead_stats <- function(buffer_bytes = -1) {
-    .Call("C_test_readahead_stats", TRUE, buffer_bytes, PACKAGE = "misha")
+    .Call(C_test_readahead_stats, TRUE, buffer_bytes)
 }
 
 local_readahead_budget <- function(bytes, env = parent.frame()) {

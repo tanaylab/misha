@@ -52,7 +52,7 @@ void Progress_reporter::report(uint64_t delta_steps_done)
 		double delta = curclock - m_last_report_clock;
 
 		if (delta)
-			m_report_step = (int)(m_report_step * (m_report_interval / delta) + .5);
+			m_report_step = (uint64_t)(m_report_step * (m_report_interval / delta) + .5);
 		else
 			m_report_step *= 10;
 

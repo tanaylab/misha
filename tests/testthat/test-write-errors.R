@@ -9,8 +9,8 @@
 ensure_valid_groot()
 
 with_file_size_limit <- function(bytes, code) {
-    .Call("C_test_file_size_limit", as.numeric(bytes))
-    on.exit(.Call("C_test_file_size_limit", -1))
+    .Call(C_test_file_size_limit, as.numeric(bytes))
+    on.exit(.Call(C_test_file_size_limit, -1))
     code
 }
 
@@ -86,14 +86,14 @@ test_that("gtrack.modify does not commit a chromosome whose staged file failed t
         calls <- 0
         g <- function(x) {
             calls <<- calls + 1
-            if (calls == 5) .Call("C_test_file_size_limit", 1000)
+            if (calls == 5) .Call(C_test_file_size_limit, 1000)
             x + 1
         }
         assign("g", g, envir = .GlobalEnv)
         withr::defer(rm("g", envir = .GlobalEnv))
-        withr::defer(.Call("C_test_file_size_limit", -1))
+        withr::defer(.Call(C_test_file_size_limit, -1))
         expect_error(gtrack.modify("t", "g(t)", gintervals.all()), "Failed to write .*/chr1: ")
-        .Call("C_test_file_size_limit", -1)
+        .Call(C_test_file_size_limit, -1)
         expect_equal(unique(gextract("t", gintervals.all(), iterator = 1)$t), 0)
     })
 })
