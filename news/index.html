@@ -70,7 +70,12 @@
 </ul></div>
 <div class="section level4">
 <h4 id="fixes-development-version">Fixes<a class="anchor" aria-label="anchor" href="#fixes-development-version"></a></h4>
-<ul><li>
+<ul><li>A child process of a multitasked call that is ended by SIGTERM from outside is an error, as one ended by SIGKILL was; <code><a href="../reference/gsummary.html">gsummary()</a></code>, <code><a href="../reference/gscreen.html">gscreen()</a></code> and <code><a href="../reference/gdist.html">gdist()</a></code> returned wrong results.</li>
+<li>A misha call that finds no rows, made by a function in a track expression or by the function of <code><a href="../reference/gintervals.mapply.html">gintervals.mapply()</a></code>, no longer ends the child process that makes it, which lost that process’s results.</li>
+<li>The <code>sum</code> virtual track of a Dense track is right after a value over 10^12 times larger than the others has left a sliding window; it stayed wrong to the end of the chromosome.</li>
+<li>
+<code><a href="../reference/gextract.html">gextract()</a></code> with <code>options(gmultitasking.strategy = "tracks")</code> and no iterator takes the iterator from all the expressions; values could land on the wrong rows.</li>
+<li>
 <strong>Behavior fix:</strong> <code>max.pos.abs</code>, <code>max.pos.relative</code>, <code>min.pos.abs</code> and <code>min.pos.relative</code> virtual tracks with a filter that splits the interval return the right position on indexed tracks; they returned a wrong one or <code>NaN</code>.</li>
 <li>
 <strong>Behavior fix:</strong> <code>nearest</code> virtual tracks of a sparse or array track return the average of an interval that holds the first value of the chromosome also next to another virtual track of the same track; they returned that first value.</li>

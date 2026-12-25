@@ -60,6 +60,24 @@
 
 #### Fixes
 
+- A child process of a multitasked call that is ended by SIGTERM from
+  outside is an error, as one ended by SIGKILL was;
+  [`gsummary()`](https://tanaylab.github.io/misha/reference/gsummary.md),
+  [`gscreen()`](https://tanaylab.github.io/misha/reference/gscreen.md)
+  and [`gdist()`](https://tanaylab.github.io/misha/reference/gdist.md)
+  returned wrong results.
+- A misha call that finds no rows, made by a function in a track
+  expression or by the function of
+  [`gintervals.mapply()`](https://tanaylab.github.io/misha/reference/gintervals.mapply.md),
+  no longer ends the child process that makes it, which lost that
+  process’s results.
+- The `sum` virtual track of a Dense track is right after a value over
+  10^12 times larger than the others has left a sliding window; it
+  stayed wrong to the end of the chromosome.
+- [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md)
+  with `options(gmultitasking.strategy = "tracks")` and no iterator
+  takes the iterator from all the expressions; values could land on the
+  wrong rows.
 - **Behavior fix:** `max.pos.abs`, `max.pos.relative`, `min.pos.abs` and
   `min.pos.relative` virtual tracks with a filter that splits the
   interval return the right position on indexed tracks; they returned a
