@@ -226,6 +226,9 @@
 
 #### Performance
 
+- [`gintervals.rm()`](https://tanaylab.github.io/misha/reference/gintervals.rm.md)
+  of a small interval set, and saving over one, no longer start a
+  process to remove its file.
 - Functions that take a named interval set
   ([`gintervals.load()`](https://tanaylab.github.io/misha/reference/gintervals.load.md),
   the set operations,

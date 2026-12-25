@@ -151,7 +151,9 @@
 </ul></div>
 <div class="section level4">
 <h4 id="performance-development-version">Performance<a class="anchor" aria-label="anchor" href="#performance-development-version"></a></h4>
-<ul><li>Functions that take a named interval set (<code><a href="../reference/gintervals.load.html">gintervals.load()</a></code>, the set operations, <code><a href="../reference/gextract.html">gextract()</a></code> and others) no longer look up the names of the owner and the group of its file, which took about 0.5 ms per call where users are listed on a network server.</li>
+<ul><li>
+<code><a href="../reference/gintervals.rm.html">gintervals.rm()</a></code> of a small interval set, and saving over one, no longer start a process to remove its file.</li>
+<li>Functions that take a named interval set (<code><a href="../reference/gintervals.load.html">gintervals.load()</a></code>, the set operations, <code><a href="../reference/gextract.html">gextract()</a></code> and others) no longer look up the names of the owner and the group of its file, which took about 0.5 ms per call where users are listed on a network server.</li>
 <li>
 <code><a href="../reference/gseq.kmer.dist.html">gseq.kmer.dist()</a></code> is several times faster (the whole human genome at <code>k = 6</code> in 5 s instead of 37 s); results are unchanged.</li>
 <li>
