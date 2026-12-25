@@ -60,6 +60,22 @@
 
 #### Fixes
 
+- **Behavior fix:** a value equal to a break is always counted in the
+  bin that ends at it, `(x1, x2]`. With evenly spaced breaks that have
+  fractional steps or a fractional first break
+  (`seq(0.1, 1, by = 0.1)`),
+  [`gdist()`](https://tanaylab.github.io/misha/reference/gdist.md),
+  [`gpartition()`](https://tanaylab.github.io/misha/reference/gpartition.md),
+  [`glookup()`](https://tanaylab.github.io/misha/reference/glookup.md),
+  [`gtrack.lookup()`](https://tanaylab.github.io/misha/reference/gtrack.lookup.md),
+  [`gbins.summary()`](https://tanaylab.github.io/misha/reference/gbins.summary.md),
+  [`gbins.quantiles()`](https://tanaylab.github.io/misha/reference/gbins.quantiles.md),
+  [`gcis_decay()`](https://tanaylab.github.io/misha/reference/gcis_decay.md)
+  and `global.percentile` virtual tracks could count it in the next bin.
+  With far outer breaks at equal distances (-1e9, 0.1, 1e9) a value next
+  to a break, such as 0.1 as a track stores it, could be counted on the
+  wrong side of it. Other values, whole-number breaks and unevenly
+  spaced breaks were right.
 - [`gintervals.import_gff()`](https://tanaylab.github.io/misha/reference/gintervals.import_gff.md)
   reads GFF3 files with strand `?` (loaded as 0) and with sequences
   after a `##FASTA` line; both were errors.
