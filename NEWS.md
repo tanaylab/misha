@@ -21,6 +21,7 @@
 
 ### Fixes
 
+* **Behavior fix:** a value equal to a break is always counted in the bin that ends at it, `(x1, x2]`. With evenly spaced breaks that have fractional steps or a fractional first break (`seq(0.1, 1, by = 0.1)`), `gdist()`, `gpartition()`, `glookup()`, `gtrack.lookup()`, `gbins.summary()`, `gbins.quantiles()`, `gcis_decay()` and `global.percentile` virtual tracks could count it in the next bin. With far outer breaks at equal distances (-1e9, 0.1, 1e9) a value next to a break, such as 0.1 as a track stores it, could be counted on the wrong side of it. Other values, whole-number breaks and unevenly spaced breaks were right.
 * `gintervals.import_gff()` reads GFF3 files with strand `?` (loaded as 0) and with sequences after a `##FASTA` line; both were errors.
 * **Behavior fix:** intervals with chromosome aliases (`1` for `chr1`) are no longer left out, without an error, where a function goes over a big intervals set or writes one (`gintervals.intersect()`, `gintervals.diff()`, `gintervals.neighbors()`, `intervals.set.out`).
 * `gintervals.load()` of an updated indexed big set of a loaded dataset returns the updated rows; it returned the old ones.
