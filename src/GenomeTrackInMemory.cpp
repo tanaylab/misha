@@ -81,7 +81,7 @@ void GenomeTrackInMemory::read_interval(const GInterval &interval)
 	if (has_function(WEIGHTED_SUM))
 		m_last_weighted_sum = numeric_limits<double>::quiet_NaN();
 
-	if (m_use_quantile)
+	if (m_use_quantile && !m_merging_parts)
 		m_sp.reset();
 
 	select_chrom(interval.chromid);
@@ -131,10 +131,8 @@ void GenomeTrackInMemory::read_interval(const GInterval &interval)
 		    check_first_overlap(istart_interval, interval)) {
 			m_icur_interval = istart_interval;
 			calc_vals_coverage_weighted(interval);
-		}
-
-		// Handle nearest value
-		if (iend_interval - istart_interval == 1)
+		} else if (iend_interval - istart_interval == 1)
+			// no overlap: with one, nearest is the average, which calc_vals_coverage_weighted has set
 			m_last_nearest = iend_interval == m_chrom_end ||
 			                 interval.dist2interv(*istart_interval) <= interval.dist2interv(*iend_interval) ?
 				m_vals[istart_interval - m_intervals.begin()] : m_vals[iend_interval - m_intervals.begin()];

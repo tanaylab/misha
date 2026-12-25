@@ -133,14 +133,14 @@
                     bed <- data.table::fread(
                         cmd = cmd,
                         header = FALSE, sep = "\t", quote = "",
-                        fill = TRUE, stringsAsFactors = FALSE,
+                        fill = TRUE, stringsAsFactors = FALSE, colClasses = "character",
                         data.table = FALSE, showProgress = FALSE
                     )
                 } else {
                     bed <- data.table::fread(
                         src,
                         header = FALSE, sep = "\t", quote = "",
-                        fill = TRUE, stringsAsFactors = FALSE,
+                        fill = TRUE, stringsAsFactors = FALSE, colClasses = "character",
                         data.table = FALSE, showProgress = FALSE
                     )
                     if (!is.null(bed) && nrow(bed) > 0) {

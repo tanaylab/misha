@@ -400,8 +400,10 @@
         if (current == get("GWD", envir = .misha) || (basename(current) == "tracks" && file.exists(file.path(dirname(current), "chrom_sizes.txt")))) {
             break
         }
-        if (dir.exists(current) && length(list.files(current, all.files = TRUE, no.. = TRUE)) == 0) {
-            unlink(current, recursive = TRUE)
+        # (file.remove() fails on a directory that is not empty: another process may have just created
+        # a track in it)
+        if (dir.exists(current) && length(list.files(current, all.files = TRUE, no.. = TRUE)) == 0 &&
+            suppressWarnings(file.remove(current))) {
             current <- dirname(current)
         } else {
             break

@@ -37,7 +37,11 @@
 #'   \code{output} or a directory above it.
 #' @param line_width Integer. Number of bases per FASTA line. Default: 80.
 #' @param overwrite Logical. If \code{TRUE}, overwrite existing output file
-#'   and replace an existing \code{trackdb_path}. Default: \code{FALSE}.
+#'   and replace an existing \code{trackdb_path}. Default: \code{FALSE}. Both
+#'   are replaced only once the new ones are complete, so a call that fails
+#'   leaves them as they were. An \code{output} that is \code{genome_fasta},
+#'   \code{donor} or a file of the current database (or whose \code{.fai}
+#'   is), also through a link, is an error.
 #'
 #' @return Invisibly returns the output FASTA path.
 #'
@@ -110,6 +114,24 @@ ggenome.implant <- function(intervals, donor, output, genome_fasta = NULL,
         stop(sprintf("Output file already exists: %s. Use overwrite = TRUE to replace it.", output), call. = FALSE)
     }
 
+    # The output, and the .fai written next to it, must not be a file the call reads or a file of
+    # the current database: writing it would destroy the reference it is about to read. Files are
+    # compared by device and inode, so a link or another spelling of the path is caught too.
+    inputs <- c(genome_fasta, if (is.character(donor) && length(donor) == 1L) donor)
+    inputs <- c(inputs, paste0(inputs, ".fai"))
+    inputs <- inputs[file.exists(inputs)]
+    if (length(inputs)) {
+        out_ids <- .Call("C_gfile_ids", c(output, paste0(output, ".fai")), PACKAGE = "misha")
+        hit <- match(out_ids, .Call("C_gfile_ids", inputs, PACKAGE = "misha"))
+        hit <- hit[!is.na(hit)]
+        if (length(hit)) {
+            stop(sprintf("Cannot write the output to %s: it would overwrite %s, which the call reads", output, inputs[hit[1]]), call. = FALSE)
+        }
+    }
+    if (exists("GROOT", envir = .misha, inherits = FALSE) && nzchar(get("GROOT", envir = .misha))) {
+        .gsynth_check_not_db_file(output, "fasta")
+    }
+
     # Resolve and validate the trackdb destination up front so a pre-existing
     # trackdb fails before we do the expensive FASTA export/write below (which
     # would otherwise leave an orphaned output file behind).
@@ -121,15 +143,25 @@ ggenome.implant <- function(intervals, donor, output, genome_fasta = NULL,
         # everything else in it, also with overwrite = TRUE
         if (dir.exists(trackdb_path)) {
             tdb <- normalizePath(trackdb_path)
-            d <- normalizePath(out_dir)
-            repeat {
-                if (identical(d, tdb)) {
-                    stop(sprintf("trackdb_path %s holds the output file %s: give another directory", trackdb_path, output), call. = FALSE)
+            holds <- function(path) {
+                d <- normalizePath(path, mustWork = FALSE)
+                repeat {
+                    if (identical(d, tdb)) {
+                        return(TRUE)
+                    }
+                    if (identical(dirname(d), d)) {
+                        return(FALSE)
+                    }
+                    d <- dirname(d)
                 }
-                if (identical(dirname(d), d)) {
-                    break
+            }
+            if (holds(out_dir)) {
+                stop(sprintf("trackdb_path %s holds the output file %s: give another directory", trackdb_path, output), call. = FALSE)
+            }
+            for (path in inputs) {
+                if (holds(path)) {
+                    stop(sprintf("trackdb_path %s holds %s, which the call reads: give another directory", trackdb_path, path), call. = FALSE)
                 }
-                d <- dirname(d)
             }
         }
         if (dir.exists(trackdb_path) && !overwrite) {
@@ -203,33 +235,73 @@ ggenome.implant <- function(intervals, donor, output, genome_fasta = NULL,
 
     interval_chroms <- as.character(intervals$chrom)
 
-    # --- C++ fast path: read FASTA, apply perturbations, write output + .fai
-    fai_df <- .gcall(
+    # --- C++ fast path: read FASTA, apply perturbations, write output + .fai.
+    # Each of the two files is written where a symbolic link leads, under a hidden name in that
+    # directory, and renamed into place once both are complete: a call that fails leaves what was
+    # at `output` as it was. A file that is there and is not a regular file (a FIFO, a device) is
+    # written itself.
+    staged <- lapply(c(output, paste0(output, ".fai")), function(path) {
+        target <- .gfile_link_target(path)
+        in_place <- isFALSE(.Call("C_gfile_is_regular", target, PACKAGE = "misha"))
+        list(
+            target = target, in_place = in_place,
+            tmp = if (in_place) target else file.path(dirname(target), .gdb.staging_name(basename(target)))
+        )
+    })
+    written <- FALSE
+    on.exit(if (!written) unlink(vapply(staged[!vapply(staged, `[[`, logical(1), "in_place")], `[[`, character(1), "tmp")), add = TRUE)
+
+    fai_df <- .gwith_umask(.gcall(
         "C_ggenome_implant",
-        genome_fasta, output,
+        genome_fasta, staged[[1]]$tmp, staged[[2]]$tmp,
         as.character(intervals$chrom),
         as.integer(intervals$start),
         as.integer(intervals$end),
         .gseq_toupper(donor_seqs),
         as.integer(line_width)
-    )
+    ))
 
     # Validate that all interval chromosomes were found in reference
     missing_chroms <- setdiff(unique(interval_chroms), fai_df$name)
     if (length(missing_chroms) > 0L) {
-        unlink(output)
         stop(sprintf(
             "Chromosome(s) not found in reference: %s",
             paste(missing_chroms, collapse = ", ")
         ), call. = FALSE)
     }
 
+    for (file in staged) {
+        if (!file$in_place) {
+            .gkeep_file_mode(file$target, file$tmp)
+            if (!file.rename(file$tmp, file$target)) {
+                stop(sprintf("Failed to write %s", file$target), call. = FALSE)
+            }
+        }
+    }
+    written <- TRUE
+
     # --- create trackdb (trackdb_path was resolved/validated up front) ---
     if (create_trackdb) {
         if (dir.exists(trackdb_path)) {
-            unlink(trackdb_path, recursive = TRUE)
+            # built next to the database there, which it replaces once it is complete
+            tdb <- normalizePath(trackdb_path)
+            new <- file.path(dirname(tdb), .gdb.staging_name(basename(tdb)))
+            built <- FALSE
+            on.exit(if (!built) .gdb.trash(new), add = TRUE)
+            suppressMessages(gdb.create(groot = new, fasta = output, verbose = FALSE))
+            old <- file.path(dirname(tdb), .gdb.staging_name(basename(tdb)))
+            if (!file.rename(tdb, old)) {
+                stop(sprintf("Failed to replace the trackdb %s", trackdb_path), call. = FALSE)
+            }
+            if (!file.rename(new, tdb)) {
+                file.rename(old, tdb)
+                stop(sprintf("Failed to replace the trackdb %s", trackdb_path), call. = FALSE)
+            }
+            built <- TRUE
+            .gdb.trash(old)
+        } else {
+            suppressMessages(gdb.create(groot = trackdb_path, fasta = output, verbose = FALSE))
         }
-        suppressMessages(gdb.create(groot = trackdb_path, fasta = output, verbose = FALSE))
     }
 
     invisible(output)

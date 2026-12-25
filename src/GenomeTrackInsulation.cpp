@@ -117,12 +117,20 @@ public:
 		out.resize(m_nbins);
 		CompSum run[2];
 		int64_t count[2] = {0, 0};
+		int64_t inf[2][2] = {{0, 0}, {0, 0}};
 		for (int64_t b = 0; b < m_nbins; ++b) {
 			double sum[2];
 			for (int w = 0; w < 2; ++w) {
 				run[w].add(m_diff[w][b]);
 				count[w] += m_count[w][b];
 				sum[w] = count[w] ? run[w].value() : 0.;
+				if (!m_inf[w][0].empty()) {
+					for (int neg = 0; neg < 2; ++neg) {
+						inf[w][neg] += m_inf[w][neg][b];
+						if (inf[w][neg])
+							sum[w] += neg ? -std::numeric_limits<double>::infinity() : std::numeric_limits<double>::infinity();
+					}
+				}
 			}
 			out[b] = sum[BIG] == 0 || sum[INS] == 0 ? std::numeric_limits<float>::quiet_NaN()
 													: (float)std::log2(sum[INS] / (sum[BIG] + k_reg));
@@ -143,6 +151,7 @@ private:
 	int64_t m_cut;      // the bases left out of a bin's square at the diagonal, less than res
 	std::vector<CompSum> m_diff[2];
 	std::vector<int64_t> m_count[2];
+	std::vector<int64_t> m_inf[2][2];  // the numbers of +Inf and of -Inf contributions, empty if there are none
 
 	void add(int w, int64_t lo, int64_t hi, double v)
 	{
@@ -150,6 +159,14 @@ private:
 		hi = std::min(hi, m_nbins - 1);
 		if (lo > hi)
 			return;
+		if (std::isinf(v)) {
+			// as a difference it would leave NaN in every bin after its last
+			for (std::vector<int64_t> &inf : m_inf[w])
+				inf.resize(m_nbins + 1, 0);
+			++m_inf[w][v < 0][lo];
+			--m_inf[w][v < 0][hi + 1];
+			return;
+		}
 		m_diff[w][lo].add(v);
 		m_diff[w][hi + 1].add(-v);
 		++m_count[w][lo];

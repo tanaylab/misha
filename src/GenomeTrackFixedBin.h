@@ -189,6 +189,7 @@ protected:
 	void read_interval_weighted_sum(const GInterval &interval);
 	void sync_master_state_from_dependent();
 	void copy_state_from_master();
+	GenomeTrack1D &values_reader() override;
 	void classify_fast_path_mode();
 	void assign_single_bin_value(float value, double overlap_start);
 	void assign_single_bin_missing();
@@ -198,6 +199,7 @@ protected:
 	void start_sum_range() { m_sum_lo_exp = INT_MAX; m_sum_hi_exp = INT_MIN; }
 	static bool add_to_exp_range(float v, int &lo_exp, int &hi_exp);
 	static bool sums_exact(int lo_exp, int hi_exp, int64_t num_vals);
+	static bool sum_is_lost(double sum, int hi_exp, int64_t num_vals);
 
 	// Kahan compensated summation helpers for m_sliding_sum
 	inline void kahan_add_to_sliding_sum(double value) {
