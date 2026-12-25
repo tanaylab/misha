@@ -935,3 +935,19 @@ test_that("the check of an output against the database files lists the sequence 
     file.symlink(file.path(ext, "chr2.seq"), file.path(db, "seq", "chr2.seq"))
     expect_error(check(file.path(ext, "chr2.seq")), msg)
 })
+
+test_that("gsynth.replace_kmer stops on a failed write", {
+    skip_on_os("windows")
+    skip_if_not(file.exists("/dev/full"), "no /dev/full")
+    gdb.init_examples()
+    sc <- gintervals(1, 0, 50000)
+    dir <- withr::local_tempdir()
+    for (format in c("fasta", "misha")) {
+        out <- file.path(dir, paste0("out_", format))
+        file.symlink("/dev/full", out)
+        expect_error(
+            quiet(gsynth.replace_kmer("CG", "GC", intervals = sc, output_path = out, output_format = format)),
+            sprintf("^Failed to write %s: ", out)
+        )
+    }
+})
