@@ -454,7 +454,7 @@ void RdbInitializer::prepare4multitasking(uint64_t res_const_size, uint64_t res_
 	}
 }
 
-pid_t RdbInitializer::launch_process()
+pid_t RdbInitializer::launch_process(bool stagger)
 {
 	if (s_shm_sem == SEM_FAILED || s_alloc_suspend_sem == SEM_FAILED || s_shm == (Shm *)MAP_FAILED)
 		verror("Not prepared for multitasking");
@@ -532,10 +532,11 @@ pid_t RdbInitializer::launch_process()
 		// at the same instant. Kid k waits (k / (N-1)) of MAX_LAUNCH_STAGGER, so the ramp
 		// keeps its shape but the total never exceeds MAX_LAUNCH_STAGGER regardless of
 		// the fleet size. Below MAX_LAUNCH_STAGGER / LAUNCH_DELAY kids this is exactly the
-		// old LAUNCH_DELAY-per-preceding-kid behaviour.
-		int64_t stagger_msec = LAUNCH_DELAY * (int64_t)s_kid_index;
+		// old LAUNCH_DELAY-per-preceding-kid behaviour. A caller whose kids read no files
+		// (stagger = false) has nothing to spread, and its kids start at once.
+		int64_t stagger_msec = stagger ? LAUNCH_DELAY * (int64_t)s_kid_index : 0;
 
-		if (s_num_planned_kids > 1) {
+		if (stagger && s_num_planned_kids > 1) {
 			int64_t full_stagger = LAUNCH_DELAY * (int64_t)(s_num_planned_kids - 1);
 
 			if (full_stagger > MAX_LAUNCH_STAGGER)

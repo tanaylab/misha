@@ -199,11 +199,12 @@ private:
 //------------------------------ IMPLEMENTATION ----------------------------------------
 
 // A step to the next interval of the evaluated batch is inline, the rest is next_batch(): a scan
-// of a 1 bp track takes a step per base pair.
+// of a 1 bp track takes a step per base pair. The memory limiter of the child processes
+// (monitor_memusage) is asked once a batch, in next_batch(), and not at every step: it reads the
+// shared counters, which took a child 15 to 27% of the CPU time of a scan of a dense track.
 inline bool TrackExprScanner::next()
 {
 	if (!m_isend && m_eval_buf_idx + 1 < m_eval_buf_size) {
-		monitor_memusage();
 		++m_eval_buf_idx;
 		return true;
 	}

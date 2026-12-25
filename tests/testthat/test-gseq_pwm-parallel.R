@@ -397,3 +397,22 @@ test_that("gseq.pwm multitask single-shard fallback does not leak its RdbInitial
     # misha call in the session lost its once-per-call diagnostics.
     expect_equal(count_warnings(), 1)
 })
+
+test_that("gseq.pwm gives the same results whatever number of processes the work is worth", {
+    pssm <- create_test_pssm()
+    set.seed(60427)
+    seqs <- replicate(2000, paste(sample(c("A", "C", "G", "T"), 100, replace = TRUE), collapse = ""))
+    modes <- c("lse", "max", "pos")
+    score <- function() lapply(modes, function(mode) gseq.pwm(seqs, pssm, mode = mode))
+
+    withr::local_options(list(gmultitasking = FALSE))
+    serial <- score()
+
+    # sqrt(work / gmin.seqs.work4process) processes: all 8 of gmax.processes, 5, 3, then 2 and
+    # less than one, which are scored by one process ("lse" counts its work four times)
+    work <- 2000 * 100 * nrow(pssm) * 2
+    for (per_process in c(1, work / 25, work / 9, work / 4, 100 * work)) {
+        withr::local_options(list(gmultitasking = TRUE, gmax.processes = 8, gmin.seqs.work4process = per_process))
+        expect_identical(score(), serial)
+    }
+})

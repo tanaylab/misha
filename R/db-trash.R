@@ -34,7 +34,9 @@
     # before recreate-at-same-path resurrects a stale entry.
     .gdb.invalidate_dir_cache(path)
 
-    if (async) {
+    # A single file (a small interval set) is removed here: starting a process to remove it takes
+    # tens of milliseconds, and removing it a fraction of one.
+    if (async && dir.exists(trash)) {
         cmd <- sprintf("nohup rm -rf -- %s >/dev/null 2>&1 &", shQuote(trash))
         rc <- system(cmd, wait = FALSE, ignore.stdout = TRUE, ignore.stderr = TRUE)
         if (rc != 0) {
@@ -123,7 +125,7 @@
         return(invisible(0L))
     }
     cutoff <- Sys.time() - as.difftime(max_age_hours, units = "hours")
-    info <- file.info(entries)
+    info <- file.info(entries, extra_cols = FALSE)
     # NA mtimes (typically permission-denied stat) are intentionally treated as
     # "not stale" so we don't loop on entries we can't even inspect.
     stale <- !is.na(info$mtime) & info$mtime < cutoff
