@@ -226,6 +226,12 @@
 
 #### Performance
 
+- [`gtrack.attr.export()`](https://tanaylab.github.io/misha/reference/gtrack.attr.export.md)
+  and
+  [`gtrack.ls()`](https://tanaylab.github.io/misha/reference/gtrack.ls.md)
+  with attribute filters read the attributes of many tracks on several
+  threads: over 10 times faster for tracks on a network file system that
+  were not read before.
 - [`gdb.reload()`](https://tanaylab.github.io/misha/reference/gdb.reload.md),
   and
   [`gsetroot()`](https://tanaylab.github.io/misha/reference/gdb.init.md)
