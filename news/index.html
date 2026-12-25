@@ -70,7 +70,12 @@
 </ul></div>
 <div class="section level4">
 <h4 id="fixes-development-version">Fixes<a class="anchor" aria-label="anchor" href="#fixes-development-version"></a></h4>
-<ul><li>Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.</li>
+<ul><li>
+<strong>Behavior fix:</strong> <code>pwm.edit_distance</code>, <code>pwm.edit_distance.pos</code> and <code>pwm.max.edit_distance</code> with <code>max_edits</code> of 5 or more count the windows that need 5 or more substitutions; most of them came back as <code>NA</code>. Calls with <code>max_indels</code> were right.</li>
+<li>
+<strong>Behavior fix:</strong> <code>pwm.edit_distance</code>, <code>pwm.edit_distance.pos</code> and <code>pwm.max.edit_distance</code> without <code>max_edits</code> are right for motifs of about 85 columns and more; their counts were too small.</li>
+<li>A very large <code>max_edits</code> in these virtual tracks (such as <code>.Machine$integer.max</code>) means no limit; it ended the R session.</li>
+<li>Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.</li>
 <li>
 <strong>Behavior fix:</strong> the 2D intervals cut to a <code>band</code> no longer include one base past its <code>d2</code> diagonal. Shifted 2D virtual tracks change slightly.</li>
 <li>
