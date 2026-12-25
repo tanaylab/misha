@@ -289,6 +289,8 @@
   reads, unzips and writes a file a block at a time: its memory no
   longer grows with the file, and compressed text is not unzipped to
   disk first.
+- `pwm.edit_distance.lse` and `pwm.edit_distance.lse.pos` virtual tracks
+  are several times faster; the values are unchanged.
 - `kmer.count`, `kmer.frac`, `masked.count` and `masked.frac` virtual
   tracks are 1.3 to 6 times faster; the values are unchanged.
 - A single `avg`, `nearest`, `min` or `max` virtual track of a dense
