@@ -64,6 +64,8 @@
 * **Behavior fix:** `pwm.edit_distance`, `pwm.edit_distance.pos` and `pwm.max.edit_distance` with `max_edits` of 5 or more count the windows that need 5 or more substitutions; most of them came back as `NA`. Calls with `max_indels` were right.
 * **Behavior fix:** `pwm.edit_distance`, `pwm.edit_distance.pos` and `pwm.max.edit_distance` without `max_edits` are right for motifs of about 85 columns and more; their counts were too small.
 * A very large `max_edits` in these virtual tracks (such as `.Machine$integer.max`) means no limit; it ended the R session.
+* **Behavior fix:** `pwm.edit_distance.lse` and `pwm.edit_distance.lse.pos` with `direction = "below"` are right when the threshold is far below the score (about 30 log units or more, or a sharp PSSM with `prior = 0`); they returned `NA` or too few edits.
+* **Behavior fix:** a `score.thresh` equal to the motif's best possible score (its lowest, with `direction = "below"`) asks for the best base in every column, in the `pwm.edit_distance` virtual tracks, `pwm.n_mutations` and `gseq.pwm_edits()`. Rounding decided before: many windows were `NA`, and others with than without `max_edits`.
 * Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.
 * **Behavior fix:** the 2D intervals cut to a `band` no longer include one base past its `d2` diagonal. Shifted 2D virtual tracks change slightly.
 * `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.
