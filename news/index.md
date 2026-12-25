@@ -283,6 +283,9 @@
   as on a network file system.
 - A region of a 2D track is read without reading the rest of its
   chromosome pair, so extracting it takes less time and memory.
+- [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md)
+  and the other scans of a 2D track over scattered 2D intervals read
+  only the contacts the intervals reach, and are many times faster.
 - Scans of a rectangles or points 2D track over its own contacts
   ([`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md),
   [`gquantiles()`](https://tanaylab.github.io/misha/reference/gquantiles.md),

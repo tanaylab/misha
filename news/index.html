@@ -169,6 +169,8 @@
 <li>Calls that do little work (set operations on a few intervals, <code><a href="../reference/gvtrack.create.html">gvtrack.create()</a></code>, <code><a href="../reference/gtrack.info.html">gtrack.info()</a></code>) have less fixed overhead.</li>
 <li>Scattered intervals of dense tracks and of the sequence (<code><a href="../reference/gextract.html">gextract()</a></code>, <code><a href="../reference/gextract.windows.html">gextract.windows()</a></code>, <code><a href="../reference/gseq.extract.html">gseq.extract()</a></code>, <code><a href="../reference/gseq.onehot.html">gseq.onehot()</a></code>) read several times faster when their files are not in the page cache, as on a network file system.</li>
 <li>A region of a 2D track is read without reading the rest of its chromosome pair, so extracting it takes less time and memory.</li>
+<li>
+<code><a href="../reference/gextract.html">gextract()</a></code> and the other scans of a 2D track over scattered 2D intervals read only the contacts the intervals reach, and are many times faster.</li>
 <li>Scans of a rectangles or points 2D track over its own contacts (<code><a href="../reference/gextract.html">gextract()</a></code>, <code><a href="../reference/gquantiles.html">gquantiles()</a></code>, <code><a href="../reference/gsummary.html">gsummary()</a></code>, <code><a href="../reference/gcis_decay.html">gcis_decay()</a></code>) are several times faster.</li>
 <li>A 2D track read at the contacts of another 2D track, or through shifted 2D virtual tracks, takes up to a fifth less time.</li>
 <li>
