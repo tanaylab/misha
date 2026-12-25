@@ -399,3 +399,76 @@ test_that(".install_genes_set creates intermediate dirs for dotted prefix", {
     expect_true(file.exists(file.path(.misha$GROOT, "tracks/intervs/global/tss.interv")))
     expect_true(file.exists(file.path(.misha$GROOT, "tracks/intervs/global/exon.interv")))
 })
+
+test_that(".save_intervals with overwrite = TRUE keeps the old set when saving the new one fails", {
+    groot <- make_test_groot()
+    on.exit(unlink(groot, recursive = TRUE))
+    gdb.init(groot, rescan = TRUE)
+    old <- data.frame(chrom = "chr1", start = c(0, 100), end = c(50, 150))
+    .save_intervals("foo", old, verbose = FALSE)
+    gintervals.attr.set("foo", "note", "of the old set")
+    local({
+        local_mocked_bindings(.gintervals.save_file = function(...) stop("disk full"), .package = "misha")
+        expect_error(.save_intervals("foo", old[1, ], overwrite = TRUE, verbose = FALSE), "disk full")
+    })
+    expect_equal(gintervals.load("foo")$start, c(0, 100))
+    expect_equal(gintervals.ls(), "foo")
+
+    # a big set (a directory) by a small one, and back
+    for (big in list(c(1, 1e6), c(1e6, 1e6), c(1, 1e6))) {
+        withr::with_options(
+            list(gbig.intervals.size = big[1], gmax.data.size = big[1]),
+            .save_intervals("foo", transform(old, start = start + 1), overwrite = TRUE, verbose = FALSE)
+        )
+        expect_equal(gintervals.load("foo")$start, c(1, 101))
+        expect_equal(gintervals.ls(), "foo")
+        expect_equal(gintervals.attr.get("foo", "note"), "")
+    }
+    gdb.reload()
+    expect_equal(gintervals.ls(), "foo")
+    expect_equal(list.files(file.path(groot, "tracks")), "foo.interv")
+})
+
+test_that("gdb.install_intervals(overwrite = TRUE) keeps the old sets when a file is cut short or is not what it should be", {
+    skip_if(!nzchar(Sys.which("gzip")))
+    groot <- make_test_groot()
+    on.exit(unlink(groot, recursive = TRUE))
+    dir <- withr::local_tempdir()
+    cgi <- sprintf("585\tchr1\t%d\t%d\tCpG:_%d\t1\t1\t1\t%.4f\t1\t1", 0:499 * 2, 0:499 * 2 + 1, 1:500, runif(500))
+    rmsk <- sprintf("585\t1\t1\t1\t1\tchr1\t%d\t%d\t1\t+\tL1\tLINE\tL1\t1\t1\t1\t1", 0:499 * 2, 0:499 * 2 + 1)
+    good <- list(cgi = cgi, rmsk = rmsk)
+    write <- function(lines, name) {
+        path <- file.path(dir, name)
+        con <- gzfile(path, "w")
+        writeLines(lines, con)
+        close(con)
+        path
+    }
+    install <- function(set, path) {
+        source <- list(source = "manual", fasta = "n/a")
+        source[[set]] <- paste0("file://", path)
+        suppressWarnings(gdb.install_intervals(groot, source, sets = set, overwrite = TRUE, verbose = FALSE))
+    }
+    for (set in names(good)) {
+        full <- write(good[[set]], paste0(set, ".gz"))
+        install(set, full)
+        n <- nrow(gintervals.load(set))
+        expect_gt(n, 0)
+        bytes <- readBin(full, "raw", file.size(full))
+        cut <- file.path(dir, "cut.gz")
+        writeBin(bytes[seq_len(length(bytes) - 12)], cut)
+        expect_error(install(set, cut), "not a complete gzip file")
+        html <- write(c("<html>", "<body>", "<h1>", "Service unavailable", "</body></html>"), "html.gz")
+        expect_error(install(set, html))
+        gdb.init(groot, rescan = TRUE)
+        expect_equal(nrow(gintervals.load(set)), n)
+    }
+})
+
+test_that(".parse_rm_out() stops on a file that is not RepeatMasker output", {
+    path <- withr::local_tempfile(lines = c("<html>", "<body>", "<h1>", "Service unavailable", "</body></html>"))
+    expect_error(suppressWarnings(.parse_rm_out(path)), "no RepeatMasker line")
+    # a file with its header only has no repeats
+    writeLines(c("header", "header", "", ""), path)
+    expect_equal(nrow(suppressWarnings(.parse_rm_out(path))), 0)
+})

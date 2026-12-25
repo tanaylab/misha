@@ -9,6 +9,39 @@
     }
 }
 
+# gintervals.save() of a set that may exist: with overwrite = TRUE the new set is saved under another
+# name next to the old one, which it then replaces, so that the old set stays if anything fails.
+.save_or_replace_set <- function(name, df, overwrite) {
+    path <- sprintf("%s.interv", file.path(get("GWD", envir = .misha), gsub(".", "/", name, fixed = TRUE)))
+    if (!overwrite || !file.exists(path)) {
+        return(gintervals.save(name, df))
+    }
+    # (named as gintervals.save() names the set it builds a big set in)
+    new <- sprintf("%s_tmp%d_%s", name, Sys.getpid(), gsub("[^A-Za-z0-9]", "", basename(tempfile(""))))
+    new_path <- file.path(dirname(path), paste0(sub(".*\\.", "", new), ".interv"))
+    aside <- file.path(dirname(path), paste0(".", basename(tempfile("replaced"))))
+    on.exit(
+        {
+            if (file.exists(aside) && !file.exists(path)) file.rename(aside, path)
+            if (file.exists(new_path)) gintervals.rm(new, force = TRUE)
+        },
+        add = TRUE
+    )
+    gintervals.save(new, df)
+    .gdb.with_publish_lock(path, {
+        # one file replaces another at once; a directory (a big set) has to be moved aside
+        if (dir.exists(path) || dir.exists(new_path)) {
+            .redb_rename(path, aside)
+        }
+        .redb_rename(new_path, path)
+    })
+    .gdb.rm_intervals.set(new)
+    .gdb.invalidate_dir_cache(path)
+    unlink(sub("\\.interv$", ".iattr", path)) # the attributes of the old set
+    .gdb.trash(aside)
+    invisible()
+}
+
 # Save a data.frame as a misha intervals set under the active groot.
 # - Filters to ALLGENOME contigs (counts dropped rows in a single message).
 # - Errors on existing set unless overwrite = TRUE.
@@ -20,17 +53,14 @@
         if (overwrite) .remove_replaced_set(name, verbose)
         return(invisible(NULL))
     }
-    if (gintervals.exists(name)) {
-        if (!overwrite) {
-            stop(
-                sprintf(
-                    "Intervals set '%s' already exists. Use overwrite = TRUE to replace.",
-                    name
-                ),
-                call. = FALSE
-            )
-        }
-        gintervals.rm(name, force = TRUE)
+    if (!overwrite && gintervals.exists(name)) {
+        stop(
+            sprintf(
+                "Intervals set '%s' already exists. Use overwrite = TRUE to replace.",
+                name
+            ),
+            call. = FALSE
+        )
     }
     chroms <- as.character(get("ALLGENOME", envir = .misha)[[1]]$chrom)
     n_in <- nrow(df)
@@ -44,6 +74,7 @@
     }
     if (!nrow(df)) {
         if (verbose) message(sprintf("  %s: 0 rows remained after filtering, skipping", name))
+        if (overwrite) .remove_replaced_set(name, verbose)
         return(invisible(NULL))
     }
     df$chrom <- factor(df$chrom, levels = chroms)
@@ -57,7 +88,7 @@
             .gwith_umask(dir.create(abs_dir, recursive = TRUE, mode = "0755"))
         }
     }
-    gintervals.save(name, df)
+    .save_or_replace_set(name, df, overwrite)
     if (verbose) message(sprintf("  %s: saved %d intervals", name, nrow(df)))
     invisible(NULL)
 }
@@ -110,13 +141,6 @@
     on.exit(options(gbig.intervals.size = old_big), add = TRUE)
 
     valid <- !is.na(df$class) & nzchar(df$class)
-    if (overwrite) {
-        new_sets <- paste0(prefix, "rmsk_", tolower(.rmsk_class_suffix(unique(df$class[valid]))))
-        for (set in .stale_rmsk_class_sets(prefix, keep = new_sets)) {
-            .remove_replaced_set(set, verbose)
-        }
-    }
-
     .save_intervals(paste0(prefix, "rmsk"), df,
         overwrite = overwrite, verbose = verbose
     )
@@ -130,6 +154,12 @@
             .save_intervals(sprintf("%srmsk_%s", prefix, suffix), groups[[cls]],
                 overwrite = overwrite, verbose = verbose
             )
+        }
+    }
+    if (overwrite) {
+        new_sets <- paste0(prefix, "rmsk_", tolower(.rmsk_class_suffix(unique(df$class[valid]))))
+        for (set in .stale_rmsk_class_sets(prefix, keep = new_sets)) {
+            .remove_replaced_set(set, verbose)
         }
     }
     invisible(NULL)
@@ -300,15 +330,12 @@
             abs_dir <- file.path(get("GROOT", envir = .misha), "tracks", rel_dir)
             if (!dir.exists(abs_dir)) .gwith_umask(dir.create(abs_dir, recursive = TRUE, mode = "0755"))
         }
-        if (gintervals.exists(full_name)) {
-            if (!overwrite) {
-                stop(sprintf("Intervals set '%s' already exists. Use overwrite = TRUE to replace.", full_name),
-                    call. = FALSE
-                )
-            }
-            gintervals.rm(full_name, force = TRUE)
+        if (!overwrite && gintervals.exists(full_name)) {
+            stop(sprintf("Intervals set '%s' already exists. Use overwrite = TRUE to replace.", full_name),
+                call. = FALSE
+            )
         }
-        gintervals.save(full_name, df)
+        .save_or_replace_set(full_name, df, overwrite)
         if (verbose) message(sprintf("  %s: saved %d intervals", full_name, nrow(df)))
     }
 

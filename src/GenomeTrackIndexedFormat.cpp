@@ -16,6 +16,7 @@
 #include <algorithm>
 
 #include "GenomeTrack.h"
+#include "ReplaceFile.h"
 #include "TrackIndex.h"
 #include "TrackIndexWriter.h"
 #include "BufferedFile.h"
@@ -105,6 +106,11 @@ SEXP gtrack_convert_to_indexed_format(SEXP _track, SEXP _remove_old, SEXP _envir
         IntervUtils iu(_envir);
         const GenomeChromKey &chromkey = iu.get_chromkey();
 
+        // an indexed track lists no chromosome files (ChromFiles): packing none would replace its data
+        struct stat idx_stat;
+        if (stat((track_dir + "/track.idx").c_str(), &idx_stat) == 0)
+            verror("Track %s is in the indexed format already", track.c_str());
+
         // The chromosome files, listed once. Not the call's listing: the conversion writes into the directory.
         const GenomeTrack::ChromFiles files(chromkey, track_dir);
         for (const GenomeTrack::ChromFiles::File &file : files.files()) {
@@ -131,8 +137,8 @@ SEXP gtrack_convert_to_indexed_format(SEXP _track, SEXP _remove_old, SEXP _envir
         }
 
         // Prepare paths
-        dat_path_tmp = track_dir + "/track.dat.tmp";
-        idx_path_tmp = track_dir + "/track.idx.tmp";
+        dat_path_tmp = staging_name(track_dir + "/track.dat");
+        idx_path_tmp = staging_name(track_dir + "/track.idx");
         string dat_path = track_dir + "/track.dat";
         string idx_path = track_dir + "/track.idx";
 

@@ -525,3 +525,52 @@ test_that("gsynth.score of an interval does not depend on the other intervals sc
     expect_true(all(is.finite(a)))
     expect_identical(gextract("zz_nb_b", intervals = iv, iterator = 1)$zz_nb_b, a)
 })
+
+test_that("gsynth.score: a bin with one context it never saw is not sparse", {
+    gdb.init_examples()
+    dir <- withr::local_tempdir()
+    # a sequence without AA or TT: with pseudocount = 0 the row of the context AA is NA
+    set.seed(60427)
+    s <- paste(sample(c("ACG", "CCG", "CGG"), 3000, replace = TRUE), collapse = "")
+    s <- gsub("TT", "GT", gsub("AA", "AC", s))
+    fa <- file.path(dir, "g.fa")
+    cat(">chr1\n", s, "\n", sep = "", file = fa)
+    db <- file.path(dir, "db")
+    suppressMessages(gdb.create(db, fasta = fa, verbose = FALSE))
+    gdb.init(db)
+
+    model <- suppressWarnings(suppressMessages(gsynth.train(k = 2L, pseudocount = 0, iterator = 100)))
+    expect_gt(sum(is.na(model$model_data$cdf[[1]][, 1])), 0)
+    suppressMessages(gsynth.score(model, "sc", resolution = 100, sparse_policy = "uniform"))
+    v <- gextract("sc", gintervals("chr1", 100, 8000), iterator = 100)$sc
+    # a sparse bin would score every bin at 100 * log(1/4)
+    expect_false(any(abs(v - 100 * log(0.25)) < 1e-6, na.rm = TRUE))
+})
+
+test_that("gsynth.score(overwrite = TRUE) keeps the track it replaces when scoring fails", {
+    gdb.init_examples()
+    model <- suppressWarnings(suppressMessages(gsynth.train(intervals = gintervals(1, 0, 50000), k = 2L, iterator = 200)))
+    iv <- gintervals(1, 0, 50000)
+    suppressMessages(gsynth.score(model, "sc_keep", intervals = iv, resolution = 200, description = "first"))
+    withr::defer(if (gtrack.exists("sc_keep")) gtrack.rm("sc_keep", force = TRUE))
+    before <- gextract("sc_keep", iv, iterator = 200)$sc_keep
+
+    expect_error(
+        suppressMessages(gsynth.score(model, "sc_keep", intervals = iv, resolution = 0, overwrite = TRUE)),
+        "resolution"
+    )
+    expect_error(
+        suppressMessages(gsynth.score(model, "sc_keep",
+            intervals = iv, mask = data.frame(chrom = "chrZ", start = 0, end = 100),
+            resolution = 200, overwrite = TRUE
+        )),
+        "chrZ"
+    )
+    expect_true(gtrack.exists("sc_keep"))
+    expect_identical(gextract("sc_keep", iv, iterator = 200)$sc_keep, before)
+    expect_false(any(grepl("_gsynth_", gtrack.ls())))
+
+    suppressMessages(gsynth.score(model, "sc_keep", intervals = iv, resolution = 500, description = "second", overwrite = TRUE))
+    expect_equal(gtrack.info("sc_keep")$bin.size, 500)
+    expect_false(any(grepl("_gsynth_", gtrack.ls())))
+})

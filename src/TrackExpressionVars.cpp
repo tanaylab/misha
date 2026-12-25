@@ -164,9 +164,9 @@ TrackExpressionVars::TrackExpressionVars(rdb::IntervUtils &iu) :
 	m_track_n_imdfs.reserve(10000);
 	m_groot = get_groot(m_iu.get_env());
 	m_shared_seqfetch.set_seqdir(m_groot + "/seq");
-	m_track_processor = std::make_unique<TrackVarProcessor>(iu);
+	m_track_processor = std::make_unique<TrackVarProcessor>();
 	m_interv_processor = std::make_unique<IntervVarProcessor>(iu);
-	m_value_processor = std::make_unique<ValueVarProcessor>(iu);
+	m_value_processor = std::make_unique<ValueVarProcessor>();
 	m_sequence_processor = std::make_unique<SequenceVarProcessor>(iu, m_shared_seqfetch);
 	// The edits by iterator row that gextract() left are this call's from here on, whether or not
 	// these expressions read them: a query started by R code of the scan does not find them.
@@ -1221,7 +1221,8 @@ void TrackExpressionVars::add_vtrack_var(const string &vtrack, SEXP rvtrack)
 				// Look for numeric columns (not chrom/start/end/strand) as value columns
 				else if (strcmp(name, "strand") != 0 && strcmp(name, "intervalID") != 0) {
 					SEXP col = VECTOR_ELT(rsrc, i);
-					if (TYPEOF(col) == REALSXP || TYPEOF(col) == INTSXP) {
+					// (a factor is stored as the integer codes of its levels)
+					if ((TYPEOF(col) == REALSXP || TYPEOF(col) == INTSXP) && !Rf_isFactor(col)) {
 						if (value_idx == -1) {  // Take first numeric column as value
 							value_idx = i;
 						}
@@ -1239,9 +1240,10 @@ void TrackExpressionVars::add_vtrack_var(const string &vtrack, SEXP rvtrack)
 				transform(func.begin(), func.end(), func.begin(), ::tolower);
 			}
 
-			// Check if this is an interval-based function (distance, distance.center, coverage, neighbor.count)
+			// Check if this is an interval-based function (distance, distance.center, distance.edge, coverage, neighbor.count)
 			bool is_interval_func = (!strcmp(func.c_str(), "distance") ||
 			                         !strcmp(func.c_str(), "distance.center") ||
+			                         !strcmp(func.c_str(), "distance.edge") ||
 			                         !strcmp(func.c_str(), "coverage") ||
 			                         !strcmp(func.c_str(), "neighbor.count"));
 
@@ -1788,7 +1790,7 @@ TrackExpressionVars::Value_var &TrackExpressionVars::add_vtrack_var_src_value(SE
 			var.track->register_function(GenomeTrack1D::STDDEV);
 			break;
 		case Value_var::QUANTILE:
-			var.track->register_quantile(10000, 1000, 1000);
+			var.track->register_quantile(m_iu.max_window_sample(), m_iu.get_quantile_edge_data_size(), m_iu.get_quantile_edge_data_size());
 			break;
 		case Value_var::NEAREST:
 			var.track->register_function(GenomeTrack1D::NEAREST);
@@ -1882,12 +1884,18 @@ void TrackExpressionVars::register_track_functions()
 			if (!track1d)
 				verror("vtrack functions 'max.pos.abs' and 'max.pos.relative' can only be used on 1D tracks");
 			track1d->register_function(GenomeTrack1D::MAX_POS);
+			// with a filter the parts are compared by their maxima
+			if (ivar->filter)
+				track1d->register_function(GenomeTrack1D::MAX);
 			break;
 		case Track_var::MIN_POS_ABS:
 		case Track_var::MIN_POS_REL:
 			if (!track1d)
 				verror("vtrack functions 'min.pos.abs' and 'min.pos.relative' can only be used on 1D tracks");
 			track1d->register_function(GenomeTrack1D::MIN_POS);
+			// with a filter the parts are compared by their minima
+			if (ivar->filter)
+				track1d->register_function(GenomeTrack1D::MIN);
 			break;
 		case Track_var::REG_NEAREST:
 			track1d->register_function(GenomeTrack1D::NEAREST);
@@ -2034,6 +2042,8 @@ void TrackExpressionVars::init(const TrackExpressionIteratorBase &expr_itr)
 	{
 	    // Sequence-based variables have no track: under a 2D iterator they need a dimension projection
         if (TrackExpressionVars::is_sequence_based_function(itrack_var->val_func)) {
+            if (expr_itr.is_1d() && itrack_var->seq_imdf1d && itrack_var->seq_imdf1d->dim != Iterator_modifier1D::DIM_NONE)
+                verror("Virtual track %s: 1D iterator is used for a virtual track that specifies dimension projection and hence expects 2D iterators", itrack_var->var_name.c_str());
             if (expr_itr.is_2d() && (!itrack_var->seq_imdf1d || itrack_var->seq_imdf1d->dim == Iterator_modifier1D::DIM_NONE))
                 verror("Virtual track %s: 2D iterator is used without explicit dimension projection", itrack_var->var_name.c_str());
             continue;
@@ -2068,6 +2078,8 @@ void TrackExpressionVars::init(const TrackExpressionIteratorBase &expr_itr)
 
 	for (Value_vars::const_iterator ivalue_var = m_value_vars.begin(); ivalue_var != m_value_vars.end(); ++ivalue_var)
 	{
+		if (expr_itr.is_1d() && ivalue_var->imdf1d && ivalue_var->imdf1d->dim != Iterator_modifier1D::DIM_NONE)
+			verror("Virtual track %s: 1D iterator is used for a virtual track that specifies dimension projection and hence expects 2D iterators", ivalue_var->var_name.c_str());
 		if (expr_itr.is_2d() && (!ivalue_var->imdf1d || ivalue_var->imdf1d->dim == Iterator_modifier1D::DIM_NONE))
 			verror("Virtual track %s: 2D iterator is used without explicit dimension projection", ivalue_var->var_name.c_str());
 	}
@@ -2343,12 +2355,12 @@ void TrackExpressionVars::reset_shared_1d_track_masters()
 	m_shared_1d_track_masters.clear();
 }
 
-shared_ptr<GenomeTrack> TrackExpressionVars::init_1d_track_with_shared_backend(const string &filename, int chromid, GenomeTrack::Type type)
+shared_ptr<GenomeTrack> TrackExpressionVars::init_1d_track_with_shared_backend(const string &filename, int chromid, GenomeTrack::Type type, int dim)
 {
 	if (!is_shared_1d_backend_enabled() || !supports_shared_1d_backend(type))
 		return create_and_init_1d_track(filename, chromid, type);
 
-	const BackendKey backend_key{type, chromid, filename};
+	const BackendKey backend_key{type, chromid, filename, dim};
 
 	shared_ptr<GenomeTrack> master_track;
 	auto imaster = m_shared_1d_track_masters.find(backend_key);
@@ -2384,7 +2396,7 @@ void TrackExpressionVars::start_chrom(const GInterval &interval)
 
 			// For indexed tracks, reuse the persistent backend to avoid
 			// re-mmapping the entire track.dat on every chromosome transition.
-			const IndexedBackendKey idx_key{itrack_n_imdf->type, track_dir, 0};
+			const IndexedBackendKey idx_key{itrack_n_imdf->type, track_dir, Iterator_modifier1D::DIM_NONE};
 			auto idx_it = m_indexed_track_backends.find(idx_key);
 
 			if (idx_it != m_indexed_track_backends.end()) {
@@ -2395,12 +2407,12 @@ void TrackExpressionVars::start_chrom(const GInterval &interval)
 				} else if (itrack_n_imdf->type == GenomeTrack::SPARSE) {
 					static_cast<GenomeTrackSparse *>(master.get())->init_read(filename.c_str(), interval.chromid);
 				}
-				const BackendKey bk{itrack_n_imdf->type, interval.chromid, filename};
+				const BackendKey bk{itrack_n_imdf->type, interval.chromid, filename, Iterator_modifier1D::DIM_NONE};
 				m_shared_1d_track_masters.emplace(bk, master);
 				shared_ptr<GenomeTrack> dependent = create_dependent_1d_track(itrack_n_imdf->type, master);
 				itrack_n_imdf->track = dependent ? dependent : master;
 			} else {
-				shared_ptr<GenomeTrack> new_track = init_1d_track_with_shared_backend(filename, interval.chromid, itrack_n_imdf->type);
+				shared_ptr<GenomeTrack> new_track = init_1d_track_with_shared_backend(filename, interval.chromid, itrack_n_imdf->type, Iterator_modifier1D::DIM_NONE);
 				if (!new_track) {
 					verror("Internal error: track %s of type %s is not supported by 1D iterators",
 						   itrack_n_imdf->name.c_str(), GenomeTrack::TYPE_NAMES[itrack_n_imdf->type]);
@@ -2411,7 +2423,7 @@ void TrackExpressionVars::start_chrom(const GInterval &interval)
 				// Use the cached get_track_index() rather than a fresh stat()
 				// on every chromosome transition.
 				if (GenomeTrack::get_track_index(track_dir) && supports_shared_1d_backend(itrack_n_imdf->type)) {
-					const BackendKey bk{itrack_n_imdf->type, interval.chromid, filename};
+					const BackendKey bk{itrack_n_imdf->type, interval.chromid, filename, Iterator_modifier1D::DIM_NONE};
 					auto master_it = m_shared_1d_track_masters.find(bk);
 					if (master_it != m_shared_1d_track_masters.end()) {
 						m_indexed_track_backends.emplace(idx_key, master_it->second);
@@ -2479,6 +2491,8 @@ void TrackExpressionVars::start_chrom(const GInterval2D &interval)
 				else
 					verror("Internal error: no 2D to 1D conversion for track %s", itrack_n_imdf->name.c_str());
 
+				// Part of the keys below: the DIM1 and DIM2 projections get independent masters
+				const int dim = itrack_n_imdf->imdf1d->dim;
 				const bool track_supports_shared_backend = supports_shared_1d_backend(itrack_n_imdf->type);
 				const bool should_manage_shared_masters = track_supports_shared_backend &&
 					(shared_1d_backend_enabled || !prev_shared_1d_track_masters.empty() || !m_shared_1d_track_masters.empty());
@@ -2492,8 +2506,6 @@ void TrackExpressionVars::start_chrom(const GInterval2D &interval)
 
 				if (chromid != itrack_n_imdf->imdf1d->interval.chromid) {
 					// For indexed tracks, reuse the persistent backend to avoid re-mmapping.
-					// Key includes dim so DIM1/DIM2 projections get independent masters.
-					const int dim = static_cast<int>(itrack_n_imdf->imdf1d->dim);
 					const IndexedBackendKey idx_key{itrack_n_imdf->type, track_dir, dim};
 					auto idx_it = m_indexed_track_backends.find(idx_key);
 
@@ -2503,12 +2515,12 @@ void TrackExpressionVars::start_chrom(const GInterval2D &interval)
 							static_cast<GenomeTrackFixedBin *>(master.get())->init_read(filename.c_str(), chromid);
 						else if (itrack_n_imdf->type == GenomeTrack::SPARSE)
 							static_cast<GenomeTrackSparse *>(master.get())->init_read(filename.c_str(), chromid);
-						const BackendKey bk{itrack_n_imdf->type, chromid, filename};
+						const BackendKey bk{itrack_n_imdf->type, chromid, filename, dim};
 						m_shared_1d_track_masters.emplace(bk, master);
 						shared_ptr<GenomeTrack> dependent = create_dependent_1d_track(itrack_n_imdf->type, master);
 						itrack_n_imdf->track = dependent ? dependent : master;
 					} else {
-						shared_ptr<GenomeTrack> new_track = init_1d_track_with_shared_backend(filename, chromid, itrack_n_imdf->type);
+						shared_ptr<GenomeTrack> new_track = init_1d_track_with_shared_backend(filename, chromid, itrack_n_imdf->type, dim);
 						if (!new_track) {
 							verror("Internal error: track %s of type %s is not supported by 1D iterators (projected from 2D)",
 								   itrack_n_imdf->name.c_str(), GenomeTrack::TYPE_NAMES[itrack_n_imdf->type]);
@@ -2518,7 +2530,7 @@ void TrackExpressionVars::start_chrom(const GInterval2D &interval)
 						// If indexed, add to persistent cache. Use the cached
 						// get_track_index() to avoid a stat() per chromosome.
 						if (GenomeTrack::get_track_index(track_dir) && supports_shared_1d_backend(itrack_n_imdf->type)) {
-							const BackendKey bk{itrack_n_imdf->type, chromid, filename};
+							const BackendKey bk{itrack_n_imdf->type, chromid, filename, dim};
 							auto master_it = m_shared_1d_track_masters.find(bk);
 							if (master_it != m_shared_1d_track_masters.end()) {
 								m_indexed_track_backends.emplace(idx_key, master_it->second);
@@ -2533,7 +2545,7 @@ void TrackExpressionVars::start_chrom(const GInterval2D &interval)
 						}
 					}
 				} else if (should_manage_shared_masters) {
-					const BackendKey backend_key{itrack_n_imdf->type, chromid, filename};
+					const BackendKey backend_key{itrack_n_imdf->type, chromid, filename, dim};
 					auto imaster = m_shared_1d_track_masters.find(backend_key);
 
 					if (imaster != m_shared_1d_track_masters.end()) {
@@ -2544,7 +2556,7 @@ void TrackExpressionVars::start_chrom(const GInterval2D &interval)
 						if (iprev_master != prev_shared_1d_track_masters.end()) {
 							m_shared_1d_track_masters.emplace(backend_key, iprev_master->second);
 						} else {
-							shared_ptr<GenomeTrack> new_track = init_1d_track_with_shared_backend(filename, chromid, itrack_n_imdf->type);
+							shared_ptr<GenomeTrack> new_track = init_1d_track_with_shared_backend(filename, chromid, itrack_n_imdf->type, dim);
 							if (!new_track) {
 								verror("Internal error: track %s of type %s is not supported by 1D iterators (projected from 2D)",
 									   itrack_n_imdf->name.c_str(), GenomeTrack::TYPE_NAMES[itrack_n_imdf->type]);

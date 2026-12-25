@@ -24,7 +24,9 @@ gextract.windows(
 \item{intervals}{the loci: 1D intervals (a data frame or the name of an
 intervals set), or a list of such, e.g. \code{list(pos = peaks, neg =
 background)}, whose rows are concatenated and labelled by a 'set' column
-(the names of the list, or their indices)}
+(the names of the list, or their indices). When only some of them have a
+'strand' column, the rows of the others get no strand (0, or "." among
+labels). Of the other columns, only those of every set are returned.}
 
 \item{tracks}{track expressions (a character vector) for 'y', or NULL for
 sequence only. Its names, if any, name the second dimension of 'y'.}

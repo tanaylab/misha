@@ -12,8 +12,6 @@
 
 class TrackVarProcessor {
 public:
-	TrackVarProcessor(rdb::IntervUtils &iu) : m_iu(iu) {}
-
 	void process_track_vars(
 		TrackExpressionVars::Track_vars &track_vars,
 		const GInterval &interval,
@@ -25,10 +23,6 @@ public:
 	// Weighted sum over the filter's unmasked parts (shared with the value-based vtracks)
 	static double aggregate_weighted_sum_with_filter(GenomeTrack1D &track, const std::vector<GInterval> &parts);
 
-	// Quantile over the filter's unmasked parts (shared with the value-based vtracks)
-	static double aggregate_quantile_with_filter(GenomeTrack1D &track, const std::vector<GInterval> &parts, double percentile,
-	                                             rdb::IntervUtils &iu);
-
 	// A value (pos = false) or its position (pos = true) drawn uniformly from the values of the filter's unmasked
 	// parts, each value once; the track must compute SIZE (shared with the value-based vtracks)
 	static double aggregate_sample_with_filter(GenomeTrack1D &track, const std::vector<GInterval> &parts, bool pos);
@@ -39,8 +33,6 @@ public:
 	static double nearest_unmasked_value(GenomeTrack1D &track, const Genome1DFilter &filter, const std::vector<GInterval> &parts);
 
 private:
-	rdb::IntervUtils &m_iu;
-
 	void process_single_track_var_1d(
 		TrackExpressionVars::Track_var &var,
 		const GInterval &interval,
