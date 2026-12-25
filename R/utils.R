@@ -182,14 +182,14 @@
         }
         why
     }
-    dest <- if (nzchar(Sys.readlink(path))) normalizePath(path, mustWork = FALSE) else path.expand(path)
+    dest <- .gfile_link_target(path.expand(path))
     if (dir.exists(dest)) {
         check("it is a directory")
     }
     if (file.exists(dest) && file.access(dest, 2) != 0) {
         check("permission denied")
     }
-    in_place <- .Call("C_gtext_special_file", dest) || (file.exists(dest) && file.access(dirname(dest), 2) != 0)
+    in_place <- isFALSE(.Call("C_gfile_is_regular", dest, PACKAGE = "misha")) || (file.exists(dest) && file.access(dirname(dest), 2) != 0)
     tmp <- if (in_place) dest else file.path(dirname(dest), .gdb.staging_name(basename(dest)))
     writer <- NULL
     done <- FALSE
@@ -201,9 +201,7 @@
     write(function(text) check(.Call("C_gtext_write", writer, text)))
     check(.Call("C_gtext_close", writer))
     if (!in_place) {
-        if (file.exists(dest)) {
-            Sys.chmod(tmp, file.mode(dest), use_umask = FALSE)
-        }
+        .gkeep_file_mode(dest, tmp)
         if (!suppressWarnings(file.rename(tmp, dest))) {
             check("renaming the finished file into place failed")
         }

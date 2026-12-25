@@ -1924,6 +1924,7 @@ gsynth.save <- function(model, file, compress = FALSE) {
             flags = "-q"
         )
         if (status != 0) failed(sprintf("zip failed with status %d", status))
+        .gkeep_file_mode(target, staged)
         if (!suppressWarnings(file.rename(staged, target))) failed("renaming the finished file into place failed")
     } else {
         # Write directly to directory

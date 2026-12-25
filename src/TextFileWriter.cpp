@@ -4,7 +4,6 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -67,16 +66,6 @@ SEXP error_text(int err)
 }
 
 extern "C" {
-
-// Whether the path is that of a file that is not a regular one: a FIFO, a device
-SEXP C_gtext_special_file(SEXP _path)
-{
-	struct stat st;
-
-	if (!Rf_isString(_path) || Rf_length(_path) != 1 || STRING_ELT(_path, 0) == NA_STRING)
-		Rf_error("Invalid arguments of C_gtext_special_file");
-	return Rf_ScalarLogical(!stat(R_ExpandFileName(Rf_translateChar(STRING_ELT(_path, 0))), &st) && !S_ISREG(st.st_mode));
-}
 
 // Opens the file at _path for writing, emptying it. Returns the writer, or the error as a string.
 SEXP C_gtext_open(SEXP _path, SEXP _gz)
