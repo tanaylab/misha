@@ -21,6 +21,7 @@
 
 ### Fixes
 
+* **Wrong windows fixed:** `gextract.windows()` of a list of interval sets of which some have a `strand` column and some do not (such as stranded peaks with an unstranded background) read the minus-strand rows as plus strand, in both `x` and `y`. It also did when one set gave the strand as numbers and another as labels (`"-"`). Now each row is read on its own strand. Extract again what such calls gave: models trained on it saw the minus-strand windows unreversed.
 * Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.
 * **Behavior fix:** the 2D intervals cut to a `band` no longer include one base past its `d2` diagonal. Shifted 2D virtual tracks change slightly.
 * `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.
