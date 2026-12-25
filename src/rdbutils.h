@@ -50,6 +50,7 @@ static inline MISHA_MAYBE_UNUSED int clock_gettime(int clk_id, struct timespec *
 #include <vector>
 #include <pthread.h>
 #include <semaphore.h>
+#include <atomic>
 #include <signal.h>
 #include <time.h>
 #include <unistd.h>
@@ -581,7 +582,8 @@ template<typename T> void unpack_data(void *&ptr, T &data, uint64_t n) {
 }
 
 #define MAX_KIDS 1000
-#define rreturn(retv) { if (RdbInitializer::is_kid()) rexit(); return(retv); }
+// Ends a kid that finished its call; in a call that R code of the kid's scan made it returns, as in the parent
+#define rreturn(retv) { if (RdbInitializer::is_kid_call()) rexit(); return(retv); }
 
 //---------------------------------------------------------------------------------------------
 //                          THE C++/R LIFETIME CONTRACT (C1 - C6)
@@ -674,6 +676,9 @@ public:
 	~RdbInitializer();
 
 	static bool   is_kid() { return s_is_kid; }
+	// Whether this is the call that the kid was forked for, and not a call nested in it: a query that R code of
+	// the kid's scan (a track expression, the function of gintervals.mapply) made through eval_in_R()
+	static bool   is_kid_call() { return s_is_kid && s_eval_depth <= s_kid_eval_depth; }
 	// Whether the parent runs a multitasked call again in one process after this error: the result did
 	// not fit into the shared memory, and that is not because of the memory limit of the job
 	static bool reruns_in_one_process(const char *msg);
@@ -691,6 +696,10 @@ public:
 	// Called by rexit(): a child's destructors have closed its files by then, and the parent
 	// learns of an error only through the shared error message.
 	static void   report_kid_write_error();
+
+	// Called by rexit() of a child whose call is done: its result is in the shared memory, its files are closed or
+	// its error is reported. A child that ends without it (killed, crashed) is an error in the parent.
+	static void   set_kid_done();
     static void   get_open_fds(set<int> &fds);
 
 	// The two counters that carry misha's lifetime invariant: both must be back at their
@@ -727,6 +736,7 @@ private:
 		uint64_t        num_kids_suspended;
 		int           untouchable_kid_idx;
 		bool          is_alive[MAX_KIDS];
+		std::atomic<bool> kid_done[MAX_KIDS];          // whether the kid finished its call: set by rexit() only
 		int64_t       mem_usage[MAX_KIDS];
 		unsigned char kid_progress[MAX_KIDS];          // progress report for each pid
 		uint64_t        kid_res_offset[MAX_KIDS];        // offset for kid's result
@@ -917,6 +927,7 @@ private:
 [[noreturn]] inline void rexit() {
 	if (RdbInitializer::is_kid()){
 		RdbInitializer::report_kid_write_error();
+		RdbInitializer::set_kid_done();
 
 		// Normally we should have called exit() here. However "R CMD check"
 		// doesn't like calls to exit/abort/etc because they end R session

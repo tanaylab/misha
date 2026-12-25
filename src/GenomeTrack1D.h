@@ -78,8 +78,8 @@ public:
 	double last_last_pos() const { return m_last_last_pos; }
 	double last_weighted_sum() const { return m_last_weighted_sum; }
 
-	// Access to stream percentiler for combining quantiles across intervals
-	const StreamPercentiler<float>& get_percentiler() const { return m_sp; }
+	// The quantile of the values that all the parts hold, as if they were one interval (register_quantile() first)
+	float parts_quantile(const std::vector<GInterval> &parts, double percentile);
 
 	// The track item (dense bin, or sparse, array or in-memory interval) that holds coord on chromid, if any
 	virtual bool item_at(int chromid, int64_t coord, int64_t &start, int64_t &end) { return false; }
@@ -93,6 +93,7 @@ public:
 protected:
 	uint32_t     m_func_mask{0};
 	bool         m_use_quantile;
+	bool         m_merging_parts{false};  // read_interval() adds to the values of m_sp instead of replacing them
 	int          m_chromid;
 
 	float        m_last_avg;
@@ -123,6 +124,9 @@ protected:
 		m_last_last_pos = numeric_limits<double>::quiet_NaN();
 		m_last_weighted_sum = numeric_limits<double>::quiet_NaN();
 	}
+
+	// The object that holds the values read through this one: another one when tracks share a reader
+	virtual GenomeTrack1D &values_reader() { return *this; }
 
 	// item_at over intervals sorted by start that do not overlap each other
 	static bool interval_at(std::vector<GInterval>::const_iterator begin, std::vector<GInterval>::const_iterator end,
@@ -173,6 +177,23 @@ inline float GenomeTrack1D::last_quantile(double percentile)
 		return m_sp.get_percentile(percentile, is_estimated);
 	}
 	return numeric_limits<float>::quiet_NaN();
+}
+
+inline float GenomeTrack1D::parts_quantile(const std::vector<GInterval> &parts, double percentile)
+{
+	GenomeTrack1D &reader = values_reader();
+
+	reader.m_sp.reset();
+	reader.m_merging_parts = true;
+	try {
+		for (const auto &part : parts)
+			reader.read_interval(part);
+	} catch (...) {
+		reader.m_merging_parts = false;
+		throw;
+	}
+	reader.m_merging_parts = false;
+	return reader.last_quantile(percentile);
 }
 
 #endif /* GENOMETRACK1D_H_ */

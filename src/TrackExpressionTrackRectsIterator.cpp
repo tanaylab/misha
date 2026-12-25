@@ -61,7 +61,23 @@ bool TrackExpressionTrackRectsIterator::next()
 		}
 
 		if (m_track && !m_track->is_end_interval()) {
-			if (m_band.is_non_empty_area())
+			uint64_t scope_idx;
+			bool in_band;
+
+			if (m_track->cur_scope(scope_idx, in_band)) {
+				// One scope interval contains the object and no other one intersects it: what
+				// m_scope_qtree.intersect() gives then, without the search
+				Rectangle r(m_track->cur_interval());
+
+				m_intersection.clear();
+				m_intersected_objs_indices.clear();
+				if (in_band || m_band.do_contain(r) || m_band.do_intersect(r)) {
+					if (!in_band && !m_band.do_contain(r))
+						m_band.shrink2intersected(r);
+					m_intersection.push_back(r);
+					m_intersected_objs_indices.push_back(scope_idx);
+				}
+			} else if (m_band.is_non_empty_area())
 				m_scope_qtree.intersect(m_track->cur_interval(), m_band, m_intersection, m_intersected_objs_indices);
 			else
 				m_scope_qtree.intersect(m_track->cur_interval(), m_intersection, m_intersected_objs_indices);
@@ -118,9 +134,8 @@ bool TrackExpressionTrackRectsIterator::next()
 		m_scope->begin_chrom_iter(m_chromid1, m_chromid2);
 		m_scope_started = true;
 
-		// only the objects around the scope intervals of the pair are read
-		Rectangle box(numeric_limits<int64_t>::max(), numeric_limits<int64_t>::max(), 0, 0);
-
+		// only the objects that the scope intervals of the pair reach are read
+		m_scope_rects.clear();
 		m_scope_qtree.reset(0, 0, m_chromkey->get_chrom_size(m_chromid1), m_chromkey->get_chrom_size(m_chromid2));
 		for (; !m_scope->isend_chrom(); m_scope->next_in_chrom()) {
 			if (m_scope_qtree.get_num_objs() >= m_max_data_size)
@@ -131,14 +146,11 @@ bool TrackExpressionTrackRectsIterator::next()
 					   m_chromkey->id2chrom(m_scope->cur_interval().chromid2()).c_str(), scope_limit_option());
 
 			const GInterval2D &interval = m_scope->cur_interval();
-			box.x1 = min(box.x1, interval.start1());
-			box.y1 = min(box.y1, interval.start2());
-			box.x2 = max(box.x2, interval.end1());
-			box.y2 = max(box.y2, interval.end2());
+			m_scope_rects.push_back(Rectangle(interval.start1(), interval.start2(), interval.end1(), interval.end2()));
 			m_scope_qtree.insert(interval);
 		}
 
-		if (!m_track->begin_interval(box))
+		if (!m_track->begin_interval(m_scope_rects, m_band))
 			m_track = NULL;
 	}
 
