@@ -35,6 +35,13 @@
 * **Behavior fix:** `gseq.pwm(neutral_chars_policy = "na")` returns `NA` for a sequence with one of `neutral_chars` anywhere in a scanned window, as documented. After another character that is not scored (`"RAN"` with `neutral_chars = "N"`) the window was left out instead. The other policies and calls without `neutral_chars` do not change.
 * `gvtrack.create()` of a potts function accepts `e =` as an argument.
 * `gseq.kmer.dist()` counts the k-mers of intervals of 2^31 bases or more, and `gintervals.to_mat()` labels coordinates over 2^31.
+* Converting one database, track or interval set to the indexed format in two sessions at once no longer loses its sequence, values or intervals: one session waits for the other.
+* `gdb.install_intervals(overwrite = TRUE)` keeps the existing sets when the new ones cannot be saved, and stops on a gzip file cut short or a RepeatMasker file that is not one.
+* `gdir.rm("link/", recursive = TRUE)` removes the link, not the files it leads to.
+* `gtrack.mv()` no longer deletes a track that another session creates in the directory it leaves empty.
+* The unfinished track of a session that still runs is no longer removed after 24 hours.
+* `gdb.create()` keeps the chromosome aliases of the loaded database.
+* `gtrack.attr.import()` removes an attribute whose value is `NA` instead of storing `"NA"`.
 * A child process of a multitasked call that is ended by SIGTERM from outside is an error, as one ended by SIGKILL was; `gsummary()`, `gscreen()` and `gdist()` returned wrong results.
 * A misha call that finds no rows, made by a function in a track expression or by the function of `gintervals.mapply()`, no longer ends the child process that makes it, which lost that process's results.
 * The `sum` virtual track of a Dense track is right after a value over 10^12 times larger than the others has left a sliding window; it stayed wrong to the end of the chromosome.
