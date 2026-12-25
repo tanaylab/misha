@@ -71,6 +71,8 @@
 <div class="section level4">
 <h4 id="fixes-development-version">Fixes<a class="anchor" aria-label="anchor" href="#fixes-development-version"></a></h4>
 <ul><li>
+<code><a href="../reference/gintervals.import_gff.html">gintervals.import_gff()</a></code> reads GFF3 files with strand <code>?</code> (loaded as 0) and with sequences after a <code>##FASTA</code> line; both were errors.</li>
+<li>
 <strong>Behavior fix:</strong> intervals with chromosome aliases (<code>1</code> for <code>chr1</code>) are no longer left out, without an error, where a function goes over a big intervals set or writes one (<code><a href="../reference/gintervals.intersect.html">gintervals.intersect()</a></code>, <code><a href="../reference/gintervals.diff.html">gintervals.diff()</a></code>, <code><a href="../reference/gintervals.neighbors.html">gintervals.neighbors()</a></code>, <code>intervals.set.out</code>).</li>
 <li>
 <code><a href="../reference/gintervals.load.html">gintervals.load()</a></code> of an updated indexed big set of a loaded dataset returns the updated rows; it returned the old ones.</li>

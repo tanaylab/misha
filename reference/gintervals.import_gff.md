@@ -3,7 +3,8 @@
 Reads a GFF3 or GTF file (optionally gzipped) and returns a misha 1D
 intervals data frame. GFF/GTF are 1-based and inclusive on both ends;
 coordinates are converted to 0-based half-open by subtracting 1 from
-`start` and leaving `end` as-is.
+`start` and leaving `end` as-is. The sequences after a `##FASTA` line
+are not read.
 
 ## Usage
 
@@ -25,7 +26,8 @@ gintervals.import_gff(file = NULL, feature = NULL, strand = TRUE, attrs = TRUE)
 
 - strand:
 
-  if `TRUE`, include the `strand` column.
+  if `TRUE`, include the `strand` column (1, -1 or 0, the last for `.`
+  and `?`).
 
 - attrs:
 
