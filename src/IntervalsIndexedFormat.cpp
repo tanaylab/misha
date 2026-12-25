@@ -17,6 +17,7 @@
 
 #include "IntervalsIndex1D.h"
 #include "IntervalsIndex2D.h"
+#include "ReplaceFile.h"
 #include "CRC64.h"
 #include "TGLException.h"
 #include "rdbinterval.h"
@@ -196,8 +197,8 @@ SEXP ginterv_convert(SEXP _intervset, SEXP _remove_old, SEXP _envir) {
         }
 
         // Prepare paths
-        dat_path_tmp = intervset_dir + "/intervals.dat.tmp";
-        idx_path_tmp = intervset_dir + "/intervals.idx.tmp";
+        dat_path_tmp = staging_name(intervset_dir + "/intervals.dat");
+        idx_path_tmp = staging_name(intervset_dir + "/intervals.idx");
         string dat_path = intervset_dir + "/intervals.dat";
         string idx_path = intervset_dir + "/intervals.idx";
 
@@ -287,6 +288,17 @@ SEXP ginterv_convert(SEXP _intervset, SEXP _remove_old, SEXP _envir) {
         if (idx_err)
             TGLError("Failed to write %s: %s", idx_path_tmp.c_str(), strerror(idx_err));
 
+        // Check that intervals.dat has the expected size
+        struct stat dat_stat;
+        if (stat(dat_path_tmp.c_str(), &dat_stat) != 0) {
+            TGLError("Failed to stat %s after conversion", dat_path_tmp.c_str());
+        }
+
+        if ((uint64_t)dat_stat.st_size != current_offset) {
+            TGLError("intervals.dat size mismatch: expected %llu bytes, got %llu bytes",
+                (unsigned long long)current_offset, (unsigned long long)dat_stat.st_size);
+        }
+
         // Atomic rename: intervals.dat first, then intervals.idx
         if (rename(dat_path_tmp.c_str(), dat_path.c_str()) != 0) {
             TGLError("Failed to rename %s to %s: %s",
@@ -296,18 +308,6 @@ SEXP ginterv_convert(SEXP _intervset, SEXP _remove_old, SEXP _envir) {
         if (rename(idx_path_tmp.c_str(), idx_path.c_str()) != 0) {
             TGLError("Failed to rename %s to %s: %s",
                 idx_path_tmp.c_str(), idx_path.c_str(), strerror(errno));
-        }
-
-        // Validate conversion before removing old files
-        // Check that intervals.dat has the expected size
-        struct stat dat_stat;
-        if (stat(dat_path.c_str(), &dat_stat) != 0) {
-            TGLError("Failed to stat %s after conversion", dat_path.c_str());
-        }
-
-        if ((uint64_t)dat_stat.st_size != current_offset) {
-            TGLError("intervals.dat size mismatch: expected %llu bytes, got %llu bytes",
-                (unsigned long long)current_offset, (unsigned long long)dat_stat.st_size);
         }
 
         // Remove old per-chromosome files if requested, also those that the packed ones hid
@@ -369,8 +369,8 @@ SEXP ginterv2d_convert(SEXP _intervset, SEXP _remove_old, SEXP _envir) {
         const vector<pair<int, int>> chrom_pairs = files.chrom_pairs();
 
         // Prepare paths
-        dat_path_tmp = intervset_dir + "/intervals2d.dat.tmp";
-        idx_path_tmp = intervset_dir + "/intervals2d.idx.tmp";
+        dat_path_tmp = staging_name(intervset_dir + "/intervals2d.dat");
+        idx_path_tmp = staging_name(intervset_dir + "/intervals2d.idx");
         string dat_path = intervset_dir + "/intervals2d.dat";
         string idx_path = intervset_dir + "/intervals2d.idx";
 
@@ -466,6 +466,17 @@ SEXP ginterv2d_convert(SEXP _intervset, SEXP _remove_old, SEXP _envir) {
         if (idx_err)
             TGLError("Failed to write %s: %s", idx_path_tmp.c_str(), strerror(idx_err));
 
+        // Check that intervals2d.dat has the expected size
+        struct stat dat_stat;
+        if (stat(dat_path_tmp.c_str(), &dat_stat) != 0) {
+            TGLError("Failed to stat %s after conversion", dat_path_tmp.c_str());
+        }
+
+        if ((uint64_t)dat_stat.st_size != current_offset) {
+            TGLError("intervals2d.dat size mismatch: expected %llu bytes, got %llu bytes",
+                (unsigned long long)current_offset, (unsigned long long)dat_stat.st_size);
+        }
+
         // Atomic rename: intervals2d.dat first, then intervals2d.idx
         if (rename(dat_path_tmp.c_str(), dat_path.c_str()) != 0) {
             TGLError("Failed to rename %s to %s: %s",
@@ -475,18 +486,6 @@ SEXP ginterv2d_convert(SEXP _intervset, SEXP _remove_old, SEXP _envir) {
         if (rename(idx_path_tmp.c_str(), idx_path.c_str()) != 0) {
             TGLError("Failed to rename %s to %s: %s",
                 idx_path_tmp.c_str(), idx_path.c_str(), strerror(errno));
-        }
-
-        // Validate conversion before removing old files
-        // Check that intervals2d.dat has the expected size
-        struct stat dat_stat;
-        if (stat(dat_path.c_str(), &dat_stat) != 0) {
-            TGLError("Failed to stat %s after conversion", dat_path.c_str());
-        }
-
-        if ((uint64_t)dat_stat.st_size != current_offset) {
-            TGLError("intervals2d.dat size mismatch: expected %llu bytes, got %llu bytes",
-                (unsigned long long)current_offset, (unsigned long long)dat_stat.st_size);
         }
 
         // Remove old per-pair files if requested, also those that the packed ones hid
