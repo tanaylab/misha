@@ -21,6 +21,10 @@
 
 ### Fixes
 
+* **Behavior fix:** `gsegment()` no longer extends a segment over the gaps of the scope: each interval of `intervals` has segments of its own.
+* **Behavior fix:** `gintervals.summary()` and `gintervals.quantiles()` of a sparse track saved as a big intervals set no longer give the values of a whole chromosome to its first interval.
+* `gdist()`, `gbins.summary()` and `gbins.quantiles()` stop when the breaks define more than 2^31 - 1 bins, instead of crashing.
+* `gintervals.quantiles()` over a 1D and 2D scope with a 2D iterator returns the 2D intervals also in one process.
 * **Behavior fix:** `gintervals.liftover(canonic = TRUE)` with `value_col` no longer merges adjacent pieces of different values, which kept the first value and lost the others.
 * `gintervals.liftover()` with `value_col` returns `NA` instead of -2147483648 as the `chain_id` of a piece with several chains.
 * **Behavior fix:** `gtrack.liftover()` stops when a file of the source track is damaged or cannot be read, instead of leaving its chromosome out.
