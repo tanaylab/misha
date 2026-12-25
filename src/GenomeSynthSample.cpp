@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -138,6 +139,19 @@ static void write_seq(BufferedFile& bfile, const vector<char>& seq) {
     bfile.write(&seq[0], seq.size());
 }
 
+/**
+ * The base of a draw that is not below any of the 4 cumulative values: a draw within 2^-25 of 1 is 1 as a
+ * float. T, or the last base before it with a probability above 0. cdf: the values as given, stride apart; a
+ * step within the rounding error of a sum of probabilities is none.
+ */
+static int last_base(const double* cdf, int stride) {
+    int b = NUM_BASES - 1;
+    while (b > 0 && cdf[b * stride] - cdf[(b - 1) * stride] <= 4 * numeric_limits<double>::epsilon()) {
+        --b;
+    }
+    return b;
+}
+
 extern "C" {
 
 /**
@@ -258,12 +272,12 @@ SEXP C_gsynth_sample(SEXP _cdf_list, SEXP _breaks, SEXP _bin_indices,
                 return static_cast<int>(unif_rand() * NUM_BASES);
             }
             float r = unif_rand();
-            for (int b = 0; b < NUM_BASES - 1; ++b) {
+            for (int b = 0; b < NUM_BASES; ++b) {
                 if (r < fallback_cdf[b]) {
                     return b;
                 }
             }
-            return NUM_BASES - 1;
+            return last_base(REAL(_fallback_cdf), 1);
         };
 
         const GenomeChromKey& chromkey = iu.get_chromkey();
@@ -318,8 +332,8 @@ SEXP C_gsynth_sample(SEXP _cdf_list, SEXP _breaks, SEXP _bin_indices,
         // Whether to copy original-reference N positions into the output.
         bool preserve_n = (Rf_asLogical(_preserve_n) == TRUE);
 
-        // Vector to collect sequences when output_format = 2 (vector mode)
-        vector<string> collected_seqs;
+        // The sequences when output_format = 2 (vector mode), each with the row of _intervals (0-based) it is of
+        vector<pair<intptr_t, string>> collected_seqs;
 
         // Compute total range for progress reporting
         uint64_t total_range = 0;
@@ -516,12 +530,15 @@ SEXP C_gsynth_sample(SEXP _cdf_list, SEXP _breaks, SEXP _bin_indices,
                             // Sample from CDF (flat layout: ctx * NUM_BASES + base)
                             float r = unif_rand();
                             int base_offset = context_idx * NUM_BASES;
-                            next_base = NUM_BASES - 1;
+                            next_base = -1;
                             for (int b = 0; b < NUM_BASES; ++b) {
                                 if (r < cdf_data[bin_idx][base_offset + b]) {
                                     next_base = b;
                                     break;
                                 }
+                            }
+                            if (next_base < 0) {
+                                next_base = last_base(REAL(VECTOR_ELT(_cdf_list, bin_idx)) + context_idx, num_kmers);
                             }
                         }
 
@@ -532,7 +549,7 @@ SEXP C_gsynth_sample(SEXP _cdf_list, SEXP _breaks, SEXP _bin_indices,
                     // Write interval to output
                     if (output_format == 2) {
                         // Vector mode: collect sequence as string
-                        collected_seqs.push_back(string(synth_seq.begin(), synth_seq.end()));
+                        collected_seqs.emplace_back(ivid, string(synth_seq.begin(), synth_seq.end()));
                     } else if (output_format == 1) {
                         // FASTA
                         string header = chrom_name;
@@ -603,10 +620,14 @@ SEXP C_gsynth_sample(SEXP _cdf_list, SEXP _breaks, SEXP _bin_indices,
 
         // Return vector of sequences if requested
         if (output_format == 2) {
+            // The intervals were processed in genome order: back to the order of the rows (the samples of a row
+            // stay in theirs)
+            stable_sort(collected_seqs.begin(), collected_seqs.end(),
+                        [](const pair<intptr_t, string>& a, const pair<intptr_t, string>& b) { return a.first < b.first; });
             SEXP result;
             rprotect(result = RSaneAllocVector(STRSXP, collected_seqs.size()));
             for (size_t i = 0; i < collected_seqs.size(); ++i) {
-                SET_STRING_ELT(result, i, RSaneMkChar(collected_seqs[i].c_str()));
+                SET_STRING_ELT(result, i, RSaneMkChar(collected_seqs[i].second.c_str()));
             }
             return result;
         }

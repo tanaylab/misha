@@ -38,7 +38,8 @@ base counts).}
 \value{
 When output_format is "misha" or "fasta", returns invisible NULL and
         writes to output_path. When output_format is "vector", returns a
-        character vector of modified sequences.
+        character vector of modified sequences, one for each row of
+        \code{intervals}, in the order of the rows.
 }
 \description{
 Performs an iterative replacement of a \code{target} k-mer with a

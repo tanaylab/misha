@@ -17,7 +17,8 @@ ggenome.transplant(
 }
 \arguments{
 \item{intervals}{A data.frame with \code{chrom}, \code{start}, \code{end}
-columns specifying the regions to transplant.}
+columns specifying the regions to transplant. The sequence of a row with
+-1 in an optional \code{strand} column is implanted reverse complemented.}
 
 \item{source_genome}{Path to the misha database root containing the donor
 sequences.}

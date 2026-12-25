@@ -556,6 +556,15 @@
             ))
         }, mc.cores = n_cores, mc.preschedule = FALSE)
 
+        for (i in seq_along(all_results)) {
+            res <- all_results[[i]]
+            if (inherits(res, "try-error")) {
+                stop(sprintf("Failed to generate chunk %d: %s", i, conditionMessage(attr(res, "condition"))), call. = FALSE)
+            } else if (is.null(res)) {
+                stop(sprintf("Failed to generate chunk %d: the process returned no result", i), call. = FALSE)
+            }
+        }
+
         # Combine vector results
         result <- unlist(all_results)
         return(result)
@@ -2358,7 +2367,10 @@ gsynth.convert <- function(input_file, output_file, compress = FALSE) {
 #'
 #' @return When output_format is "misha" or "fasta", returns invisible NULL and
 #'         writes the synthetic genome to output_path. When output_format is "vector",
-#'         returns a character vector of sequences (length = n_intervals * n_samples).
+#'         returns a character vector of sequences (length = n_intervals * n_samples):
+#'         the n_samples sequences of the first row of \code{intervals}, then those of
+#'         the second row and so on, in the order of the rows. The files are in genome
+#'         order.
 #'
 #' @examples
 #' gdb.init_examples()
@@ -2680,7 +2692,8 @@ gsynth.sample <- function(model,
     chunks <- list(seq_len(nrow(intervals)))
     if (sum(.gsynth_row_bases(intervals, binsize)) > max_bases) {
         chrom_order <- match(as.character(.gnormalize_chrom_names(intervals)$chrom), as.character(gintervals.all()$chrom))
-        intervals <- intervals[order(chrom_order, intervals$start, method = "radix"), , drop = FALSE]
+        row_order <- order(chrom_order, intervals$start, method = "radix")
+        intervals <- intervals[row_order, , drop = FALSE]
         chunks <- .gsynth_chunk_rows(.gsynth_row_bases(intervals, binsize), max_bases)
     }
 
@@ -2744,7 +2757,9 @@ gsynth.sample <- function(model,
         warn_sparse_used(unique(unlist(lapply(chunk_results, `[[`, "used"))))
 
         if (output_format == "vector") {
-            result <- unlist(lapply(chunk_results, `[[`, "out"))
+            # back to the order of the rows given, n_samples sequences of each
+            result <- matrix(unlist(lapply(chunk_results, `[[`, "out")), nrow = n_samples)
+            result <- as.vector(result[, order(row_order)])
         } else {
             .gsynth_combine_chunk_files(lapply(chunk_results, `[[`, "out"), output_path, output_format)
         }
@@ -3126,7 +3141,9 @@ gsynth.score <- function(model,
 #'
 #' @return When output_format is "misha" or "fasta", returns invisible NULL and
 #'         writes the random sequences to output_path. When output_format is "vector",
-#'         returns a character vector of sequences (length = n_intervals * n_samples).
+#'         returns a character vector of sequences (length = n_intervals * n_samples):
+#'         the n_samples sequences of the first row of \code{intervals}, then those of
+#'         the second row and so on, in the order of the rows.
 #'
 #' @examples
 #' gdb.init_examples()
@@ -3391,7 +3408,8 @@ gsynth.random <- function(intervals = NULL,
 #'
 #' @return When output_format is "misha" or "fasta", returns invisible NULL and
 #'         writes to output_path. When output_format is "vector", returns a
-#'         character vector of modified sequences.
+#'         character vector of modified sequences, one for each row of
+#'         \code{intervals}, in the order of the rows.
 #'
 #' @examples
 #' \dontrun{
