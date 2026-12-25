@@ -13,7 +13,4 @@ if (!is.null(testdb_path)) {
     gdb.reload()
     gdir.create("temp", showWarnings = FALSE)
     options(gmax.data.size = 1e9)
-} else {
-    # on a machine with 16 GB gquantiles() and gcor() cannot map the shared memory of the default
-    options(gmax.data.size = 1e8)
 }
