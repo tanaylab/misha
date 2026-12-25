@@ -37,7 +37,8 @@ test_that("gextract of 2D intervals to a file writes the rows of the data frame"
                 expect_gte(nrow(rows), 4)
                 path <- withr::local_tempfile()
                 gextract("rects", "v_area", scope, iterator = iterator, file = path)
-                expect_identical(readLines(path), lines_of(rows))
+                # the sign of a NaN is not a value: it is printed as nan or -nan
+                expect_identical(gsub("\t-nan", "\tnan", readLines(path), fixed = TRUE), lines_of(rows))
             }
         }
     }
