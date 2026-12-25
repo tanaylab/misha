@@ -49,7 +49,7 @@
 
     idx2 <- match(vtrackstr, vtracknames)
     if (is.na(idx2)) {
-        if (!is.na(match(vtrackstr, get("GTRACKS", envir = .misha)))) {
+        if (.gtrack_listed(vtrackstr)) {
             stop(sprintf("Track %s already exists", vtrackstr), call. = FALSE)
         }
 
@@ -1583,7 +1583,7 @@ gvtrack.create <- function(vtrack = NULL, src = NULL, func = NULL, params = NULL
     # parameters, as it takes none.
     function_fields <- NULL
     srcstr <- do.call(.gexpr2str, list(substitute(src)), envir = parent.frame())
-    if (!(is.character(srcstr) && !is.na(match(srcstr, get("GTRACKS", envir = .misha)))) &&
+    if (!(is.character(srcstr) && .gtrack_listed(srcstr)) &&
         tryCatch(is.function(src), error = function(e) FALSE)) {
         function_fields <- .gvtrack_function_create(
             do.call(.gexpr2str, list(substitute(vtrack)), envir = parent.frame()), src, func, params, dim, edits, anchor
@@ -1609,7 +1609,7 @@ gvtrack.create <- function(vtrack = NULL, src = NULL, func = NULL, params = NULL
     vtrackstr <- do.call(.gexpr2str, list(substitute(vtrack)), envir = parent.frame())
     srcstr <- do.call(.gexpr2str, list(substitute(src)), envir = parent.frame())
 
-    if (!is.na(match(vtrackstr, get("GTRACKS", envir = .misha)))) {
+    if (.gtrack_listed(vtrackstr)) {
         stop(sprintf("Cannot create virtual track: regular track named %s already exists", vtrackstr), call. = FALSE)
     }
 
@@ -1622,7 +1622,7 @@ gvtrack.create <- function(vtrack = NULL, src = NULL, func = NULL, params = NULL
     }
 
     var <- list()
-    if (is.character(srcstr) && !is.na(match(srcstr, get("GTRACKS", envir = .misha)))) {
+    if (is.character(srcstr) && .gtrack_listed(srcstr)) {
         var$src <- srcstr
     } else {
         var$src <- src

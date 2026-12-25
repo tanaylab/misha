@@ -28,6 +28,10 @@ protected:
 
 private:
     CountMode m_mode;
+
+    // 1 for the bytes that are lower-case letters
+    unsigned char m_is_lower[256];
+    void init_table();
 };
 
 #endif // MASKED_BP_COUNTER_H_

@@ -8,12 +8,22 @@ MaskedBpCounter::MaskedBpCounter(const std::string &genome_root, CountMode mode)
 {
     // Note: extend=false, strand=0 passed to base class
     // Masking is position-specific, no extension needed
+    init_table();
 }
 
 MaskedBpCounter::MaskedBpCounter(GenomeSeqFetch* shared_seqfetch, CountMode mode)
     : GenomeSeqScorer(shared_seqfetch, false, 0), m_mode(mode)
 {
     // Note: extend=false, strand=0 passed to base class
+    init_table();
+}
+
+void MaskedBpCounter::init_table()
+{
+    for (int c = 0; c < 256; c++)
+    {
+        m_is_lower[c] = std::islower(c) ? 1 : 0;
+    }
 }
 
 double MaskedBpCounter::score_interval(const GInterval &interval, const GenomeChromKey &chromkey)
@@ -34,10 +44,7 @@ double MaskedBpCounter::score_interval(const GInterval &interval, const GenomeCh
         size_t masked_count = 0;
         for (char c : seq)
         {
-            if (std::islower(static_cast<unsigned char>(c)))
-            {
-                masked_count++;
-            }
+            masked_count += m_is_lower[static_cast<unsigned char>(c)];
         }
 
         // Return based on mode

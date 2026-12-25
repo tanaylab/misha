@@ -5,7 +5,7 @@
 }
 
 .gtrack.var.get <- function(trackname, varname) {
-    if (is.na(match(trackname, get("GTRACKS", envir = .misha)))) {
+    if (!.gtrack_listed(trackname)) {
         stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackname), trackname), call. = FALSE)
     }
 
@@ -21,7 +21,7 @@
 }
 
 .gtrack.var.set <- function(trackname, varname, value) {
-    if (is.na(match(trackname, get("GTRACKS", envir = .misha)))) {
+    if (!.gtrack_listed(trackname)) {
         stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackname), trackname), call. = FALSE)
     }
 
@@ -110,7 +110,7 @@ gtrack.var.ls <- function(track = NULL, pattern = "", ignore.case = FALSE, perl 
 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
 
-    if (is.na(match(trackstr, get("GTRACKS", envir = .misha)))) {
+    if (!.gtrack_listed(trackstr)) {
         stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
 
@@ -160,7 +160,7 @@ gtrack.var.rm <- function(track = NULL, var = NULL) {
     .gcheckroot()
 
     trackname <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
-    if (is.na(match(trackname, get("GTRACKS", envir = .misha)))) {
+    if (!.gtrack_listed(trackname)) {
         stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackname), trackname), call. = FALSE)
     }
 
