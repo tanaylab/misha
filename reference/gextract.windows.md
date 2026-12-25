@@ -35,7 +35,9 @@ gextract.windows(
   the loci: 1D intervals (a data frame or the name of an intervals set),
   or a list of such, e.g. `list(pos = peaks, neg = background)`, whose
   rows are concatenated and labelled by a 'set' column (the names of the
-  list, or their indices)
+  list, or their indices). When only some of them have a 'strand'
+  column, the rows of the others get no strand (0, or "." among labels).
+  Of the other columns, only those of every set are returned.
 
 - tracks:
 

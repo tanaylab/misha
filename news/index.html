@@ -71,6 +71,8 @@
 <div class="section level4">
 <h4 id="fixes-development-version">Fixes<a class="anchor" aria-label="anchor" href="#fixes-development-version"></a></h4>
 <ul><li>
+<strong>Wrong windows fixed:</strong> <code><a href="../reference/gextract.windows.html">gextract.windows()</a></code> of a list of interval sets of which some have a <code>strand</code> column and some do not (such as stranded peaks with an unstranded background) read the minus-strand rows as plus strand, in both <code>x</code> and <code>y</code>. It also did when one set gave the strand as numbers and another as labels (<code>"-"</code>). Now each row is read on its own strand. Extract again what such calls gave: models trained on it saw the minus-strand windows unreversed.</li>
+<li>
 <strong>Behavior fix:</strong> <code>pwm.edit_distance</code>, <code>pwm.edit_distance.pos</code> and <code>pwm.max.edit_distance</code> with <code>max_edits</code> of 5 or more count the windows that need 5 or more substitutions; most of them came back as <code>NA</code>. Calls with <code>max_indels</code> were right.</li>
 <li>
 <strong>Behavior fix:</strong> <code>pwm.edit_distance</code>, <code>pwm.edit_distance.pos</code> and <code>pwm.max.edit_distance</code> without <code>max_edits</code> are right for motifs of about 85 columns and more; their counts were too small.</li>
