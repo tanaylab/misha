@@ -334,7 +334,9 @@ public:
     static bool is_pwm_lse_edit_distance_function(Track_var::Val_func func);
 
 	void set_vars(const GInterval &interval, unsigned idx);
-	void set_vars(const GInterval2D &interval, const DiagonalBand &band, unsigned idx);
+	// object_val: not NULL if the interval is a part of one object of the iterator's track
+	// (TrackExpression2DIterator::last_value), which is its value
+	void set_vars(const GInterval2D &interval, const DiagonalBand &band, unsigned idx, const float *object_val = NULL);
 
 	// Whether every variable is a track named as is - a dense track that is not a virtual track,
 	// so no function, shift, filter or percentile - and there are no sequence, interval or value
@@ -387,6 +389,11 @@ private:
 	GInterval               m_interval1d;
 	GInterval2D             m_interval2d;
 	DiagonalBand            m_band;
+
+	// The iterator's own 2D track read without a shift, if the iterator gives the values of its objects
+	// (TrackExpression2DIterator::value_track), and the value of the current object or NULL
+	Track_n_imdf           *m_object_track{NULL};
+	const float            *m_object_val{NULL};
 	struct BackendKey {
 		GenomeTrack::Type type;
 		int chromid;
