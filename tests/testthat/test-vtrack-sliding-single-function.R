@@ -95,7 +95,8 @@ test_that("a window of an indexed track does not continue the last one of the ch
     local_db_state()
     gdb.init_examples()
     # only an indexed track keeps its reader from chromosome to chromosome
-    suppressMessages(gdb.convert_to_indexed(validate = FALSE, convert_tracks = TRUE, convert_intervals = FALSE))
+    suppressMessages(gdb.convert_to_indexed(force = TRUE, validate = FALSE, convert_tracks = TRUE, convert_intervals = FALSE))
+    expect_true(file.exists(file.path(.track_dir("dense_track"), "track.idx")))
     withr::local_options(gmultitasking = FALSE)
     # the last window of chr1 is next to the first of chr2
     iv <- gintervals(c(1, 1, 2, 2), c(100000, 100050, 100100, 100150), c(100050, 100100, 100150, 100200))
