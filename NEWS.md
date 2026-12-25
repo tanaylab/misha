@@ -21,6 +21,7 @@
 
 ### Fixes
 
+* `gquantiles()` and `gcor(method = "spearman")` work where `gmax.data.size` allows more values than shared memory can be allocated for, as its default does on a machine of 4 cores and 16 GB: they hold the values in half the RAM, and `gquantiles()` samples beyond it, with a warning. They stopped with "Failed to allocate shared memory". The same holds for `gcor(method = "spearman.exact")`, `glookup()` and `gintervals.mapply()` with a small numeric iterator over a large scope.
 * **Behavior fix:** `gsegment()` no longer extends a segment over the gaps of the scope: each interval of `intervals` has segments of its own.
 * **Behavior fix:** `gintervals.summary()` and `gintervals.quantiles()` of a sparse track saved as a big intervals set no longer give the values of a whole chromosome to its first interval.
 * `gdist()`, `gbins.summary()` and `gbins.quantiles()` stop when the breaks define more than 2^31 - 1 bins, instead of crashing.

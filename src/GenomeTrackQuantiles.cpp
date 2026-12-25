@@ -384,12 +384,14 @@ SEXP gquantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 			// Each kid hands over its values, up to gmax.data.size of them, so that values are sampled only
 			// when all the kids' together exceed gmax.data.size, as in one process. Where they may take more
 			// memory than there is (ram_values), a kid hands over at most its share of that. Without a memory
-			// limit of the job the share is at least that of gmax.data.size; under one, memory comes first.
+			// limit of the job the share is at least that of gmax.data.size where shared memory for it can be
+			// mapped; under one, memory comes first.
 			const uint64_t max_data_size = iu.get_max_data_size();
 			const uint64_t fixed_bytes = 4 * sizeof(uint64_t) + 2 * iu.get_quantile_edge_data_size() * sizeof(double);
-			uint64_t kid_share = iu.get_kid_buf_size(num_kids, num_kids, sizeof(double), fixed_bytes);
-			uint64_t ram_values = iu.get_ram_shm_size() / sizeof(double);
 			const uint64_t estimated_bins = estimate_num_values(iu, _expr, intervals1d, intervals2d, _iterator_policy, _band);
+			uint64_t kid_share = iu.get_kid_buf_size(num_kids, num_kids, sizeof(double), fixed_bytes,
+													 estimated_bins ? estimated_bins : numeric_limits<uint64_t>::max());
+			uint64_t ram_values = iu.get_ram_shm_size() / sizeof(double);
 			// The most values the scan can give, 0 if not known: a track's own iterator gives at most one per bp
 			uint64_t max_values = estimated_bins;
 			if (!max_values && Rf_isNull(_iterator_policy)) {
@@ -428,7 +430,8 @@ SEXP gquantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 			}
 			if (estimated_bins)
 				kid_rnd_sampling_buf_size = min(kid_rnd_sampling_buf_size, estimated_bins);
-			const bool bounded_by_ram = process_memory_limit() ? !all_fit && ram_values < max_data_size : iu.is_data_size_unlimited();
+			const bool bounded_by_ram = process_memory_limit() ? !all_fit && ram_values < max_data_size :
+				kid_rnd_sampling_buf_size < max_data_size / num_kids && kid_rnd_sampling_buf_size != estimated_bins;
 
 			const uint64_t kid_lowest_vals_buf_size = iu.get_quantile_edge_data_size();
 			const uint64_t kid_highest_vals_buf_size = iu.get_quantile_edge_data_size();
@@ -715,7 +718,7 @@ SEXP gquantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 								"The data was sampled to fit the limit and the resulted quantiles are hence approximate.\n"
 								"(The samples were bounded by the memory limit of the job, at most gmax.mem.usage)" :
 								"The data was sampled to fit the limit and the resulted quantiles are hence approximate.\n"
-								"(gmax.data.size sets no limit, so the samples were bounded by half the RAM, at most gmax.mem.usage)") :
+								"(gmax.data.size allows more values than shared memory can be allocated for, so the samples were bounded by half the RAM, at most gmax.mem.usage)") :
 								"The data was sampled to fit the limit and the resulted quantiles are hence approximate.\n"
 								"(The limit can be controlled by gmax.data.size limit)");
 				}

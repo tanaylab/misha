@@ -374,14 +374,39 @@ test_that("a global.percentile vtrack on a track with no values gives NaN", {
     expect_true(all(is.nan(gextract("review_pv_nan", gintervals(1, 0, 1e5), iterator = 10000)$review_pv_nan)))
 })
 
-test_that("a finite gmax.data.size too large to map stops at once when the kids' blocks cannot fit", {
+test_that("with a finite gmax.data.size too large to map, multitasked calls share a RAM-sized arena", {
     s <- gintervals(c(1, 2), 0, 2e7)
+    x <- gextract("test.fixedbin", "test.sparse", s, iterator = "test.fixedbin")
+    p <- c(0.1, 0.5, 0.99)
     withr::local_options(gmultitasking = TRUE, gmax.processes = 4, gmax.data.size = 1e15)
-    expect_error(gquantiles("test.fixedbin", 0.5, s), "Failed to allocate shared memory")
-    expect_error(
-        gcor("test.fixedbin", "test.sparse", intervals = s, iterator = "test.fixedbin", method = "spearman"),
-        "Failed to allocate shared memory"
-    )
+    # exact while the values fit in it, with and without an iterator
+    for (iterator in list(NULL, 50)) {
+        expect_no_warning(res <- gquantiles("test.fixedbin", p, s, iterator = iterator))
+        withr::with_options(list(gmultitasking = FALSE), expect_equal(res, gquantiles("test.fixedbin", p, s, iterator = iterator)))
+    }
+    for (method in c("spearman", "spearman.exact")) {
+        res <- gcor("test.fixedbin", "test.sparse", intervals = s, iterator = "test.fixedbin", method = method)
+        expect_equal(unname(res), cor(x[[4]], x[[5]], method = "spearman", use = "complete.obs"), tolerance = 1e-6)
+    }
+    # and a sample beyond it: the smallest arena holds 2,097,152 values
+    withr::local_options(gmax.mem.usage = 1, gquantile.edge.data.size = 0)
+    s <- gintervals(c(1, 2))
+    expect_warning(res <- gquantiles("test.fixedbin", p, s), "half the RAM")
+    withr::with_options(list(gmultitasking = FALSE), expect_equal(res, gquantiles("test.fixedbin", p, s), tolerance = 0.05))
+})
+
+test_that("an estimate of the records of gcor and glookup too large to map does not stop them", {
+    # 3e12 cells of 200 x 200 by the estimate, 1e4 in the band
+    s <- gintervals.2d(c(1, 2), 0, -1, c(1, 2), 0, -1)
+    withr::local_options(gmultitasking = TRUE, gmax.processes = 4, gmax.data.size = 1e15)
+    run <- function() {
+        list(
+            gcor("test.rects", "test.rects * 2", intervals = s, iterator = c(200, 200), band = c(-200, 0), method = "spearman.exact"),
+            nrow(glookup(c(1, 2), "test.rects", c(-Inf, 50, Inf), intervals = s, iterator = c(200, 200), band = c(-200, 0)))
+        )
+    }
+    res <- run()
+    expect_equal(res, withr::with_options(list(gmultitasking = FALSE), run()))
 })
 
 test_that("a pv table with some NaN breaks is rejected; only the no-values table gives NaN", {
