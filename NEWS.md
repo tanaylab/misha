@@ -21,6 +21,11 @@
 
 ### Fixes
 
+* **Behavior fix:** `gintervals.liftover(canonic = TRUE)` with `value_col` no longer merges adjacent pieces of different values, which kept the first value and lost the others.
+* `gintervals.liftover()` with `value_col` returns `NA` instead of -2147483648 as the `chain_id` of a piece with several chains.
+* **Behavior fix:** `gtrack.liftover()` stops when a file of the source track is damaged or cannot be read, instead of leaving its chromosome out.
+* **Behavior fix:** `gtrack.liftover()` aggregates both values where chains with the same id on two source chromosomes (joined chain files) land on one target; one was dropped.
+* `gtrack.liftover()` of an indexed dense track by a chain that names none of its chromosomes warns and writes a readable track of empty bins.
 * Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.
 * **Behavior fix:** the 2D intervals cut to a `band` no longer include one base past its `d2` diagonal. Shifted 2D virtual tracks change slightly.
 * `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.
