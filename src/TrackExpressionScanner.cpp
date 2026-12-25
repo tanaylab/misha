@@ -416,7 +416,9 @@ bool TrackExprScanner::eval_next()
 
 				m_expr_itr_scope_idx[m_eval_buf_size] = ((TrackExpression2DIterator *)m_expr_itr)->get_cur_scope_idx();
 				m_expr_itr_scope_chrom_idx[m_eval_buf_size] = ((TrackExpression2DIterator *)m_expr_itr)->get_cur_scope_chrom_idx();
-				m_expr_vars.set_vars(interval, m_band, m_eval_buf_size);
+				float object_val;
+				const bool is_object = ((TrackExpression2DIterator *)m_expr_itr)->last_value(object_val);
+				m_expr_vars.set_vars(interval, m_band, m_eval_buf_size, is_object ? &object_val : NULL);
 				m_expr_itr->next();
 			}
 		}

@@ -1167,7 +1167,7 @@ gtrack.convert_to_indexed <- function(track = NULL) {
     .gcheckroot()
 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
-    if (is.na(match(trackstr, get("GTRACKS", envir = .misha)))) {
+    if (!.gtrack_listed(trackstr)) {
         stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
 
@@ -1422,7 +1422,7 @@ gtrack.2d.convert_to_indexed <- function(track = NULL, remove.old = FALSE, force
     .gcheckroot()
 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
-    if (is.na(match(trackstr, get("GTRACKS", envir = .misha)))) {
+    if (!.gtrack_listed(trackstr)) {
         stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
 
