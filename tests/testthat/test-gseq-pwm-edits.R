@@ -532,10 +532,9 @@ test_that("gseq.pwm_edits max_indels=0 backward compatibility: all edits are sub
 })
 
 test_that("gseq.pwm_edits CTCF deletion detection on ancestral genome", {
-    skip_if_not(dir.exists("/net/mraid20/ifs/wisdom/tanay_lab/tgdata/db/tgdb/evo/Phylo447/PrimatesAnc069"))
     skip_if_not_installed("prego")
 
-    gsetroot("/net/mraid20/ifs/wisdom/tanay_lab/tgdata/db/tgdb/evo/Phylo447/PrimatesAnc069")
+    local_lab_genome("/net/mraid20/ifs/wisdom/tanay_lab/tgdata/db/tgdb/evo/Phylo447/PrimatesAnc069")
     ctcf_pssm <- prego::get_motif_pssm("HOMER.CTCF")
     seq <- gseq.extract(gintervals("Anc069refChr724", 246256, 246256 + 30))
 
@@ -593,11 +592,10 @@ test_that("gseq.pwm_edits edit_type column always present even with max_indels=0
 # --------------------------------------------------------------------------
 
 test_that("gseq.pwm_edits deletion: alignment view and column values", {
-    skip_if_not(dir.exists("/net/mraid20/ifs/wisdom/tanay_lab/tgdata/db/tgdb/evo/Phylo447/PrimatesAnc069"))
     skip_if_not_installed("prego")
 
     # Use the real CTCF example which is known to produce a deletion
-    gsetroot("/net/mraid20/ifs/wisdom/tanay_lab/tgdata/db/tgdb/evo/Phylo447/PrimatesAnc069")
+    local_lab_genome("/net/mraid20/ifs/wisdom/tanay_lab/tgdata/db/tgdb/evo/Phylo447/PrimatesAnc069")
     ctcf_pssm <- prego::get_motif_pssm("HOMER.CTCF")
     seq <- gseq.extract(gintervals("Anc069refChr724", 246256, 246256 + 30))
 

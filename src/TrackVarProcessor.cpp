@@ -13,7 +13,6 @@
 #include "GenomeTrackInMemory.h"
 #include "GenomeTrackSparse.h"
 #include "Filter.h"
-#include "StreamPercentiler.h"
 #include "rdbutils.h"
 
 #ifndef R_NO_REMAP
@@ -224,7 +223,7 @@ double TrackVarProcessor::aggregate_multi_value(
 		return nearest_unmasked_value(track, *var.filter, parts);
 	}
 	case TrackExpressionVars::Track_var::QUANTILE:
-		return aggregate_quantile_with_filter(track, track.parts_reading_items_once(parts), var.percentile, m_iu);
+		return track.parts_quantile(track.parts_reading_items_once(parts), var.percentile);
 	case TrackExpressionVars::Track_var::EXISTS:
 		return aggregate_exists_with_filter(track, parts);
 	case TrackExpressionVars::Track_var::SIZE:
@@ -478,49 +477,6 @@ double TrackVarProcessor::aggregate_stddev_with_filter(GenomeTrack1D &track, con
 	}
 
 	return n > 1 ? std::sqrt(m2 / (n - 1)) : numeric_limits<double>::quiet_NaN();
-}
-
-double TrackVarProcessor::aggregate_quantile_with_filter(GenomeTrack1D &track, const vector<GInterval> &parts, double percentile,
-                                                         rdb::IntervUtils &iu)
-{
-	// Create a combined percentiler and add all samples from all parts
-	StreamPercentiler<float> combined_sp;
-	combined_sp.init(iu.max_window_sample(),
-	                 iu.get_quantile_edge_data_size(),
-	                 iu.get_quantile_edge_data_size());
-
-	for (const auto& part : parts) {
-		track.read_interval(part);
-
-		const auto& sp = track.get_percentiler();
-		const auto& samples = sp.samples();
-		const auto& lowest = sp.lowest_vals();
-		const auto& highest = sp.highest_vals();
-
-		// Add all values to combined percentiler
-		for (const auto& val : lowest) {
-			if (!std::isnan(val)) {
-				combined_sp.add(val, unif_rand);
-			}
-		}
-		for (const auto& val : samples) {
-			if (!std::isnan(val)) {
-				combined_sp.add(val, unif_rand);
-			}
-		}
-		for (const auto& val : highest) {
-			if (!std::isnan(val)) {
-				combined_sp.add(val, unif_rand);
-			}
-		}
-	}
-
-	if (combined_sp.stream_size() > 0) {
-		bool is_estimated;
-		return combined_sp.get_percentile(percentile, is_estimated);
-	}
-
-	return numeric_limits<double>::quiet_NaN();
 }
 
 double TrackVarProcessor::aggregate_exists_with_filter(GenomeTrack1D &track, const vector<GInterval> &parts)

@@ -444,6 +444,7 @@ void RdbInitializer::prepare4multitasking(uint64_t res_const_size, uint64_t res_
 
 		for (int i = 0; i < MAX_KIDS; ++i) {
 			s_shm->is_alive[i] = true;
+			s_shm->kid_done[i] = false;
 			s_shm->mem_usage[i] = 0;
 			s_shm->kid_progress[i] = 0;
 			s_shm->kid_res_offset[i] = 0;
@@ -586,12 +587,10 @@ void RdbInitializer::check_kids_state(bool ignore_errors)
         s_running_pids.pop_back();
 
         if (!ignore_errors) {
-            // Expected exit: killed by MISHA_EXIT_SIG (SIGTERM with SIG_DFL).
-            // Any other exit is abnormal - either a different signal, or
-            // a normal exit(0) from R that escaped rexit().
-            bool expected_exit = reaped && WIFSIGNALED(status) && WTERMSIG(status) == MISHA_EXIT_SIG;
-
-            if (!expected_exit) {
+            // A kid that finished says so in rexit(). Its exit status does not tell: it ends itself
+            // with a signal (MISHA_EXIT_SIG) that others send too, and there is no status when
+            // someone else reaped it.
+            if (!s_shm->kid_done[kid_idx]) {
                 // Check if the child wrote an error message to shared memory
                 char error_msg_copy[1000];
                 bool has_error_msg = false;
@@ -822,6 +821,12 @@ int64_t RdbInitializer::update_kids_mem_usage(bool &counted)
 	return s_shm->total_mem_usage;
 }
 
+void RdbInitializer::set_kid_done()
+{
+	if (s_is_kid && s_shm != (Shm *)MAP_FAILED)
+		s_shm->kid_done[s_kid_index] = true;
+}
+
 void RdbInitializer::report_kid_write_error()
 {
 	if (!s_is_kid || !BufferedFile::write_error()[0] || s_shm == (Shm *)MAP_FAILED || s_shm_sem == SEM_FAILED)
@@ -846,7 +851,7 @@ void RdbInitializer::report_kid_write_error()
 // (s_kid_eval_depth): raising it in R would send the child on as if it were the parent.
 [[noreturn]] void RdbInitializer::handle_error(const char *msg)
 {
-	if (s_is_kid && s_eval_depth <= s_kid_eval_depth) {
+	if (is_kid_call()) {
 		{
 			SemLocker sl(s_shm_sem);
 			if (!s_shm->error_msg[0]) { // write an error message only if there were no error messages before
@@ -1778,6 +1783,22 @@ SEXP C_gfile_ids(SEXP paths)
 		char buf[64];
 		snprintf(buf, sizeof(buf), "%llu:%llu", (unsigned long long)st.st_dev, (unsigned long long)st.st_ino);
 		SET_STRING_ELT(res, i, Rf_mkChar(buf));
+	}
+	UNPROTECT(1);
+	return res;
+}
+
+// Whether each file in `paths` is a regular file (stat(), so a link gives its target's); NA for
+// one that cannot be read. A file that is not regular (a FIFO, a device) is written itself, not
+// replaced by a renamed copy.
+SEXP C_gfile_is_regular(SEXP paths)
+{
+	R_xlen_t n = Rf_xlength(paths);
+	SEXP res = PROTECT(Rf_allocVector(LGLSXP, n));
+	for (R_xlen_t i = 0; i < n; ++i) {
+		struct stat st;
+		SEXP p = STRING_ELT(paths, i);
+		LOGICAL(res)[i] = p == NA_STRING || stat(R_ExpandFileName(Rf_translateChar(p)), &st) ? NA_LOGICAL : (S_ISREG(st.st_mode) != 0);
 	}
 	UNPROTECT(1);
 	return res;

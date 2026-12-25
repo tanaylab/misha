@@ -142,6 +142,29 @@ test_that("gintervals.import_gff feature filter works", {
     expect_equal(out$type, "exon")
 })
 
+test_that("gintervals.import_gff reads GFF3 with strand ? and a ##FASTA section", {
+    f <- tempfile(fileext = ".gff3")
+    on.exit(unlink(f))
+    writeLines(c(
+        "##gff-version 3",
+        "chr1\ttest\texon\t101\t200\t.\t?\t.\tA",
+        "chr1\ttest\texon\t301\t400\t.\t-\t.\tB",
+        "##FASTA",
+        ">chr1",
+        "ACGT",
+        "chr1\ttest\texon\t501\t600\t.\t+\t.\tC"
+    ), f)
+    # with fread, and with read.table
+    for (fread_available in c(TRUE, FALSE)) {
+        local({
+            testthat::local_mocked_bindings(.gdata_table_available = function() fread_available, .package = "misha")
+            out <- gintervals.import_gff(f)
+            expect_equal(out$start, c(100, 300))
+            expect_equal(out$strand, c(0, -1))
+        })
+    }
+})
+
 test_that("gintervals.import_vcf converts POS to 0-based half-open via REF length", {
     f <- tempfile(fileext = ".vcf")
     on.exit(unlink(f))

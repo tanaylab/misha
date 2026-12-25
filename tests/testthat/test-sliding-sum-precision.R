@@ -97,3 +97,21 @@ test_that("windows of two sizes slide and give what each window read afresh give
         }
     }
 })
+
+test_that("a huge value that left the window leaves no error in the sums after it", {
+    n <- 2000
+    starts <- (seq_len(n) - 1) * 50
+    values <- rep(1, n)
+    values[c(101, 1501)] <- c(1e18, 1e37)
+    track <- random_track_name(prefix = "test")
+    gtrack.create_dense(track, "x", gintervals(1, starts, starts + 50), values, 50, defval = 0)
+    withr::defer(gtrack.rm(track, force = TRUE))
+    withr::defer(gvtrack.rm("v"))
+    for (func in c("sum", "avg")) {
+        gvtrack.create("v", track, func)
+        gvtrack.iterator("v", sshift = -500, eshift = 500)
+        got <- gextract("v", gintervals(1, 0, n * 50), iterator = 50)$v
+        clear <- setdiff(seq(11, n - 10), c(91:111, 1491:1511))
+        expect_equal(got[clear], rep(if (func == "sum") 21 else 1, length(clear)))
+    }
+})

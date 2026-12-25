@@ -51,6 +51,16 @@ public:
 	// intersect box may be given too.
 	virtual bool begin_interval(const Rectangle &box) = 0;
 
+	// Iterates the objects of the pair that intersect the cells of the scope intervals that lie in the band (of an
+	// empty area for none), in the order in which begin_interval() gives them, reading only the leaves of the quad
+	// tree that hold them. Objects that do not intersect these cells may be given too.
+	virtual bool begin_interval(const Rectangles &scope, const DiagonalBand &band);
+
+	// The index of the scope interval of begin_interval(scope, band) that contains the object of cur_interval(), and
+	// whether the band contains the object or there is no band, if they are known without looking at the scope:
+	// that interval is then the only one of the scope that intersects the object. False otherwise.
+	virtual bool cur_scope(uint64_t &idx, bool &in_band) { return false; }
+
 	virtual bool next_interval() = 0;
 	virtual bool is_end_interval() = 0;
 
@@ -189,6 +199,19 @@ void GenomeTrack2D::read_objects(QTree *qtree, const Rectangle &rect, const Diag
 			return skip-- > 0;
 		});
 	}
+}
+
+inline bool GenomeTrack2D::begin_interval(const Rectangles &scope, const DiagonalBand &)
+{
+	Rectangle box(numeric_limits<int64_t>::max(), numeric_limits<int64_t>::max(), 0, 0);
+
+	for (Rectangles::const_iterator irect = scope.begin(); irect != scope.end(); ++irect) {
+		box.x1 = min(box.x1, irect->x1);
+		box.y1 = min(box.y1, irect->y1);
+		box.x2 = max(box.x2, irect->x2);
+		box.y2 = max(box.y2, irect->y2);
+	}
+	return begin_interval(box);
 }
 
 template <class QTree>

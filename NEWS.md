@@ -22,6 +22,48 @@
 ### Fixes
 
 * **Behavior fix:** a value equal to a break is always counted in the bin that ends at it, `(x1, x2]`. With evenly spaced breaks that have fractional steps or a fractional first break (`seq(0.1, 1, by = 0.1)`), `gdist()`, `gpartition()`, `glookup()`, `gtrack.lookup()`, `gbins.summary()`, `gbins.quantiles()`, `gcis_decay()` and `global.percentile` virtual tracks could count it in the next bin. With far outer breaks at equal distances (-1e9, 0.1, 1e9) a value next to a break, such as 0.1 as a track stores it, could be counted on the wrong side of it. Other values, whole-number breaks and unevenly spaced breaks were right.
+* `gintervals.import_gff()` reads GFF3 files with strand `?` (loaded as 0) and with sequences after a `##FASTA` line; both were errors.
+* **Behavior fix:** intervals with chromosome aliases (`1` for `chr1`) are no longer left out, without an error, where a function goes over a big intervals set or writes one (`gintervals.intersect()`, `gintervals.diff()`, `gintervals.neighbors()`, `intervals.set.out`).
+* `gintervals.load()` of an updated indexed big set of a loaded dataset returns the updated rows; it returned the old ones.
+* Processes that update different chromosomes of one big intervals set at once with `gintervals.update()` all keep their rows; those of one could be left out by `gintervals.load()`.
+* A `gintervals.update()` that fails to make a big intervals set small, or a small one big, keeps the set: in a directory the user cannot write to, its data were deleted. There the set now stays big.
+* A 2D track file that was cut short or damaged is an error. It was read as a part of its contacts, or crashed R.
+* A read error in the middle of an input file of `gtrack.2d.import()`, `gtrack.2d.import_contacts()` and other text importers is an error; the rest of the file was left out of the track.
+* 2D scopes no longer crash R in a genome of more than 65,535 contigs.
+* **Behavior fix:** computed 2D tracks of expected contacts from fragment ends count the pairs inside a `band`, not those outside it.
+* `gtrack.2d.gen_insu_track()`: a contact of infinite value no longer removes the insulation of every later bin of its chromosome.
+* **Behavior fix:** `gintervals.import_bed()` keeps names that look like numbers as they are (`0012` became `12`).
+* `gintervals.normalize()` takes the name of an intervals set with a vector of sizes.
+* **Behavior fix:** `ggenome.implant()` stops on a FASTA record whose header has no name (`> chr1`) or on bases before the first record; their bases were added to the record after them, which moved every coordinate of that chromosome.
+* **Behavior fix:** `gsynth.save()` writes the breaks of the model so that they read back exactly; breaks taken from track values (quantiles) moved, and bins of the loaded model held another stratum.
+* **Behavior fix:** `gsynth.score()` takes a bin as sparse only when it has no context at all; with `pseudocount = 0` one context the bin never saw made the whole bin sparse.
+* `gsynth.score(overwrite = TRUE)` keeps the existing track if scoring its replacement fails.
+* **Behavior fix:** `ggenome.implant()` and `ggenome.transplant()` refuse an output that is a file they read (the reference FASTA, the donor, their `.fai`) or a file of the current database; the reference was emptied and then deleted.
+* `ggenome.implant()` replaces its output, its `.fai` and an existing `trackdb_path` only once the new ones are complete, and reports a failed write (a full disk, a quota) instead of returning with a truncated FASTA.
+* `gsynth.replace_kmer(output_format = "fasta")` reports a failed write instead of leaving a truncated file.
+* **Behavior fix:** `gsynth.sample()` of a model trained with `pseudocount = 0` draws the base after a context its bin never saw from the model's base composition; it was always T.
+* Converting one database, track or interval set to the indexed format in two sessions at once no longer loses its sequence, values or intervals: one session waits for the other.
+* `gdb.install_intervals(overwrite = TRUE)` keeps the existing sets when the new ones cannot be saved, and stops on a gzip file cut short or a RepeatMasker file that is not one.
+* `gdir.rm("link/", recursive = TRUE)` removes the link, not the files it leads to.
+* `gtrack.mv()` no longer deletes a track that another session creates in the directory it leaves empty.
+* The unfinished track of a session that still runs is no longer removed after 24 hours.
+* `gdb.create()` keeps the chromosome aliases of the loaded database.
+* `gtrack.attr.import()` removes an attribute whose value is `NA` instead of storing `"NA"`.
+* A child process of a multitasked call that is ended by SIGTERM from outside is an error, as one ended by SIGKILL was; `gsummary()`, `gscreen()` and `gdist()` returned wrong results.
+* A misha call that finds no rows, made by a function in a track expression or by the function of `gintervals.mapply()`, no longer ends the child process that makes it, which lost that process's results.
+* The `sum` virtual track of a Dense track is right after a value over 10^12 times larger than the others has left a sliding window; it stayed wrong to the end of the chromosome.
+* `gextract()` with `options(gmultitasking.strategy = "tracks")` and no iterator takes the iterator from all the expressions; values could land on the wrong rows.
+* **Behavior fix:** `max.pos.abs`, `max.pos.relative`, `min.pos.abs` and `min.pos.relative` virtual tracks with a filter that splits the interval return the right position on indexed tracks; they returned a wrong one or `NaN`.
+* **Behavior fix:** `nearest` virtual tracks of a sparse or array track return the average of an interval that holds the first value of the chromosome also next to another virtual track of the same track; they returned that first value.
+* **Behavior fix:** `quantile` virtual tracks with a filter weigh all the unmasked values equally also when they are more than `gmax.data.size` (10,000 for a data frame source); the result was far off.
+* **Behavior fix:** `quantile` virtual tracks of a data frame source are exact up to `gmax.data.size` values in an interval, as for tracks, not up to 10,000.
+* **Behavior fix:** a factor column of a data frame source of a virtual track is not taken as its values.
+* `distance.edge` virtual tracks accept a data frame source with a numeric column, as `distance` does.
+* Virtual tracks of a data frame source or of sequence that specify `dim` fail under a 1D iterator, as those of a track do; `dim` was ignored.
+* **Wrong windows fixed:** `gextract.windows()` of a list of interval sets of which some have a `strand` column and some do not (such as stranded peaks with an unstranded background) read the minus-strand rows as plus strand, in both `x` and `y`. It also did when one set gave the strand as numbers and another as labels (`"-"`). Now each row is read on its own strand. Extract again what such calls gave: models trained on it saw the minus-strand windows unreversed.
+* **Behavior fix:** `pwm.edit_distance`, `pwm.edit_distance.pos` and `pwm.max.edit_distance` with `max_edits` of 5 or more count the windows that need 5 or more substitutions; most of them came back as `NA`. Calls with `max_indels` were right.
+* **Behavior fix:** `pwm.edit_distance`, `pwm.edit_distance.pos` and `pwm.max.edit_distance` without `max_edits` are right for motifs of about 85 columns and more; their counts were too small.
+* A very large `max_edits` in these virtual tracks (such as `.Machine$integer.max`) means no limit; it ended the R session.
 * Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.
 * **Behavior fix:** the 2D intervals cut to a `band` no longer include one base past its `d2` diagonal. Shifted 2D virtual tracks change slightly.
 * `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.
@@ -67,6 +109,12 @@
 * **Behavior fix:** for data frame sources `min` of infinite values is `Inf` and `max` of `-Inf` values is `-Inf`, not `NaN`.
 * **Behavior fix:** with zeros in the PSSM and `prior = 0`, `gseq.pwm_edits(direction = "below")` counts one substitution to a base of probability 0 as enough; it returned too many edits or no row.
 * **Behavior fix:** `pwm.n_mutations`, `pwm.edit_distance.lse` and `pwm.edit_distance.lse.pos` virtual tracks are right for such PSSMs too, in both directions.
+* **Behavior fix:** virtual tracks of one indexed dense or sparse track projected with `gvtrack.iterator(dim = 1)` and `dim = 2` keep to their own chromosomes; a 2D scan over several chromosome pairs could read one of them from the wrong chromosome.
+* `gextract(file = )` and `gtrack.array.extract(file = )` report a failed write, as on a full disk, also for a small file; it was lost.
+* **Behavior fix:** `gextract()` of the intervals of a 2D track with an iterator of rectangles returns in several processes the `intervalID` it returns in one; it counted from 1 in each process.
+* `gextract()` with an iterator of rectangles and a `band` no longer runs forever when the scope is a 2D track or a big intervals set whose last interval is outside the band.
+* `gextract(intervals_join = "intervals")` keeps the class of `Date`, `POSIXct` and other such columns.
+* **Behavior fix:** a track expression that holds more than one R expression (`"a; b"`) is an error; only the first was evaluated.
 
 ### Performance
 
@@ -82,6 +130,7 @@
 * Calls that do little work (set operations on a few intervals, `gvtrack.create()`, `gtrack.info()`) have less fixed overhead.
 * Scattered intervals of dense tracks and of the sequence (`gextract()`, `gextract.windows()`, `gseq.extract()`, `gseq.onehot()`) read several times faster when their files are not in the page cache, as on a network file system.
 * A region of a 2D track is read without reading the rest of its chromosome pair, so extracting it takes less time and memory.
+* `gextract()` and the other scans of a 2D track over scattered 2D intervals read only the contacts the intervals reach, and are many times faster.
 * Scans of a rectangles or points 2D track over its own contacts (`gextract()`, `gquantiles()`, `gsummary()`, `gcis_decay()`) are several times faster.
 * A 2D track read at the contacts of another 2D track, or through shifted 2D virtual tracks, takes up to a fifth less time.
 * `gtrack.import()` reads, unzips and writes a file a block at a time: its memory no longer grows with the file, and compressed text is not unzipped to disk first.

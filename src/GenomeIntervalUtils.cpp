@@ -669,16 +669,7 @@ SEXP gintervals_chrom_sizes(SEXP _intervals, SEXP _envir)
             SET_VECTOR_ELT(answer, CHROM, chroms_idx);
             SET_VECTOR_ELT(answer, SIZE, sizes);
 		} else {
-			chrom_sizes.resize(num_chroms * num_chroms);
-			for (uint64_t chromid1 = 0; chromid1 < num_chroms; ++chromid1) {
-				for (uint64_t chromid2 = 0; chromid2 < num_chroms; ++chromid2) {
-					uint64_t chrom_size = intervals2d.size(chromid1, chromid2);
-					if (chrom_size) {
-						chrom_sizes[chromid1 * num_chroms + chromid2] = chrom_size;
-						++num_non_zero_chroms;
-					}
-				}
-			}
+			num_non_zero_chroms = intervals2d.num_chrom_pairs();
 
 			enum { CHROM1, CHROM2, SIZE, NUM_COLS };
 
@@ -697,16 +688,12 @@ SEXP gintervals_chrom_sizes(SEXP _intervals, SEXP _envir)
 			for (uint64_t chromid1 = 0; chromid1 < num_chroms; ++chromid1) {
 				SET_STRING_ELT(chroms1, chromid1, Rf_mkChar(iu.get_chromkey().id2chrom(chromid1).c_str()));
 				SET_STRING_ELT(chroms2, chromid1, Rf_mkChar(iu.get_chromkey().id2chrom(chromid1).c_str()));
+			}
 
-				for (uint64_t chromid2 = 0; chromid2 < num_chroms; ++chromid2) {
-					uint64_t chrom_size = chrom_sizes[chromid1 * num_chroms + chromid2];
-					if (chrom_size) {
-						INTEGER(chroms_idx1)[idx] = chromid1 + 1;
-						INTEGER(chroms_idx2)[idx] = chromid2 + 1;
-						INTEGER(sizes)[idx] = chrom_size;
-						++idx;
-					}
-				}
+			for (int chromid1 = 0, chromid2 = -1; intervals2d.get_next_chroms(&chromid1, &chromid2); ++idx) {
+				INTEGER(chroms_idx1)[idx] = chromid1 + 1;
+				INTEGER(chroms_idx2)[idx] = chromid2 + 1;
+				INTEGER(sizes)[idx] = intervals2d.size(chromid1, chromid2);
 			}
 
 			SET_STRING_ELT(col_names, CHROM1, Rf_mkChar("chrom1"));

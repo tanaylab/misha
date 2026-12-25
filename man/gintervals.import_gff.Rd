@@ -13,7 +13,8 @@ gintervals.import_gff(file = NULL, feature = NULL, strand = TRUE, attrs = TRUE)
 character vector to keep only those types (e.g. \code{"exon"},
 \code{c("gene", "transcript")}).}
 
-\item{strand}{if \code{TRUE}, include the \code{strand} column.}
+\item{strand}{if \code{TRUE}, include the \code{strand} column (1, -1
+or 0, the last for \code{.} and \code{?}).}
 
 \item{attrs}{if \code{TRUE}, include the raw attributes string as
 column \code{attrs}. The attribute string is not parsed.}
@@ -26,7 +27,8 @@ A 1D intervals data frame with columns chrom, start, end, and
 Reads a GFF3 or GTF file (optionally gzipped) and returns a misha 1D
 intervals data frame. GFF/GTF are 1-based and inclusive on both ends;
 coordinates are converted to 0-based half-open by subtracting 1 from
-\code{start} and leaving \code{end} as-is.
+\code{start} and leaving \code{end} as-is. The sequences after a
+\code{##FASTA} line are not read.
 }
 \details{
 Chromosome names are normalized through the active database's

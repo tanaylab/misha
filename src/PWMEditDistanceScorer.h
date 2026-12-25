@@ -21,8 +21,9 @@
  *
  * Each window evaluation uses an O(L) algorithm that leverages precomputed gain
  * bins to avoid per-window sorting when running in exact mode
- * (max_edits < 0). When max_edits >= 1, a fast heuristic is used that only
- * considers the top-k gains.
+ * (max_edits < 0). When max_edits >= 1, only the max_edits largest gains are
+ * sorted, and a window that cannot reach the threshold with that many
+ * substitutions is left early. Both give the same count.
  *
  * score.min/score.max filtering: when m_score_min (m_score_max) is not NaN,
  * windows whose PWM score is below m_score_min (above m_score_max) are
@@ -133,7 +134,7 @@ private:
     std::vector<float> m_col_max_scores;     // s_max[i] - max score per column
     std::vector<float> m_col_min_scores;     // s_min[i] - min score per column (for BELOW direction)
     std::vector<float> m_gain_values;        // V[1..M] - sorted descending (gains for ABOVE, losses for BELOW)
-    std::vector<std::vector<uint8_t>> m_bin_index;  // bin[i][b] - lookup table
+    std::vector<std::array<int, 5>> m_bin_index;  // [motif_pos][base_index 0-3, 4=N] - index into m_gain_values (up to 4 per column)
     float m_S_max;                           // sum of column maxima
     float m_S_min;                           // sum of column minima (for BELOW direction)
     std::vector<float> m_max_suffix_score;   // m_max_suffix_score[i] = sum of col maxima from i to L-1
