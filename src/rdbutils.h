@@ -657,6 +657,9 @@ namespace rdb {
 // multitasking call in that session then reuses stale shared memory and a stale kid index.
 struct SingleShard {};
 
+// Whether shared memory of this size in bytes, as the processes of a call hand over their results in, can be mapped
+bool can_map_shared_memory(uint64_t size);
+
 }
 
 [[noreturn]] void rexit();

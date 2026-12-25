@@ -505,7 +505,7 @@ SEXP gbins_summary(SEXP _track_exprs, SEXP _breaks, SEXP _include_lowest, SEXP _
 
 		IntervUtils iu(_envir);
 		TrackExprScanner scanner(iu);
-		unsigned totalbins = bins_manager.get_total_bins();
+		uint64_t totalbins = bins_manager.get_total_bins();
 		iu.verify_max_data_size(totalbins, "Result");
 		iu.verify_memory_now("gbins.summary", totalbins, sizeof(IntervalSummary) + NUM_COLS * sizeof(double), "bins");
 		vector<IntervalSummary> summaries(totalbins);

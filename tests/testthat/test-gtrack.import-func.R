@@ -4,7 +4,7 @@ restore_groot_on_exit()
 
 track_files <- function(track) {
     dir <- gtrack.path(track)
-    files <- sort(setdiff(list.files(dir, all.files = TRUE, no.. = TRUE), ".attributes"))
+    files <- sort(setdiff(list.files(dir, all.files = TRUE, no.. = TRUE), c(".attributes", ".data.lock")))
     stats::setNames(lapply(files, function(f) readBin(file.path(dir, f), "raw", file.size(file.path(dir, f)))), files)
 }
 

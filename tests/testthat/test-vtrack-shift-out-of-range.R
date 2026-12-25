@@ -2,6 +2,8 @@
 # chromosome. Partially: the window is clamped to the chromosome. Completely
 # (or into an empty window): every virtual track function returns NaN.
 
+skip_if_no_test_db()
+
 shift_pssm <- function() {
     data.frame(
         A = c(0.7, 0.1, 0.1, 0.1),

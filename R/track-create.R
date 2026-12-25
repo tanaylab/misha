@@ -90,9 +90,9 @@ gtrack.create <- function(track = NULL, description = NULL, expr = NULL, iterato
             if (.gdb.is_indexed()) {
                 track_info <- gtrack.info(trackstr)
                 if (track_info$type %in% c("dense", "sparse", "array")) {
-                    gtrack.convert_to_indexed(trackstr)
+                    .gtrack.convert_to_indexed(trackstr)
                 } else if (track_info$type %in% c("rectangles", "points")) {
-                    gtrack.2d.convert_to_indexed(trackstr, remove.old = TRUE)
+                    .gtrack.2d.convert_to_indexed(trackstr, remove.old = TRUE)
                 }
             }
             success <- TRUE
@@ -195,7 +195,7 @@ gtrack.create_pwm_energy <- function(track = NULL, description = NULL, pssmset =
             if (.gdb.is_indexed()) {
                 track_info <- gtrack.info(trackstr)
                 if (track_info$type %in% c("dense", "sparse", "array")) {
-                    gtrack.convert_to_indexed(trackstr)
+                    .gtrack.convert_to_indexed(trackstr)
                 }
             }
             success <- TRUE
@@ -298,7 +298,7 @@ gtrack.create_sparse <- function(track = NULL, description = NULL, intervals = N
             if (.gdb.is_indexed()) {
                 track_info <- gtrack.info(trackstr)
                 if (track_info$type %in% c("dense", "sparse", "array")) {
-                    gtrack.convert_to_indexed(trackstr)
+                    .gtrack.convert_to_indexed(trackstr)
                 }
             }
             success <- TRUE
@@ -444,7 +444,7 @@ gtrack.create_dense <- function(track = NULL, description = NULL, intervals = NU
             if (.gdb.is_indexed()) {
                 track_info <- gtrack.info(trackstr)
                 if (track_info$type %in% c("dense", "sparse", "array")) {
-                    gtrack.convert_to_indexed(trackstr)
+                    .gtrack.convert_to_indexed(trackstr)
                 }
             }
             success <- TRUE

@@ -126,6 +126,7 @@ test_that("with ignore_below the values are log2(ins / (big + 10)) of the contac
 
 test_that("the values are those of the lab's function in misha 5.24.0", {
     insulation_db()
+    withr::local_options(scipen = 100) # (write.table() and paste() write 1e+05 otherwise)
     # whole counts, whose sums the virtual tracks of the function hold exactly
     contacts <- read.delim(test_path("fixtures/insulation/contacts.tsv"))
     contacts$value <- ceiling(contacts$value)

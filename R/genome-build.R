@@ -2113,7 +2113,7 @@ gdb.install_gc_track <- function(groot, track = "seq.G_or_C", overwrite = FALSE)
             .gtrack.attr.set(track, "created.user", Sys.getenv("USER"), TRUE)
             .gtrack.attr.set(track, "description", "contains 1 for when sequence (on strand 1) starts with [GC]", TRUE)
             if (.gdb.is_indexed()) {
-                gtrack.convert_to_indexed(track)
+                .gtrack.convert_to_indexed(track)
             }
             success <- TRUE
         },

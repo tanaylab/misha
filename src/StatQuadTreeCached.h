@@ -226,6 +226,11 @@ private:
 	// Since Iterator requires the stack to be preserved between the calls to next(), and other functions such as
 	// get_stat() can be invoked meanwhile, it's not enough to save a list of chunks in the stack. We must keep a reference count too.
 	Stacked_chunks_fpos m_stacked_chunks_fpos;
+
+	// The quads from the root to the one where the last get_stat() started. A query that lies inside the arena of a
+	// quad reaches the objects through that quad alone, so get_stat() starts at the deepest such quad, which it finds
+	// from the path of the previous query: the queries of a scan are close to one another.
+	vector<QuadRetriever *> m_stat_path;
 	void               *m_uptr;
 	int64_t             m_base_offset;  // offset into concatenated track.dat for indexed format
 
@@ -287,6 +292,14 @@ private:
 	void update_stat(const T &obj, Stat &stat, const Rectangle &intersection, const DiagonalBand &band, int64_t &nan_area) const;
 	void update_stat(const NodeBase *node_base, Stat &stat) const;
 	static void update_stat(double val, int64_t occupied_area, Stat &stat, int64_t &nan_area);
+
+	// What get_stat() of a node does with a quad whose arena intersects rect
+	void get_quad_stat(const QuadRetriever &qr, const Rectangle &rect, Stat &stat, int64_t &nan_area);
+	void get_quad_stat(const QuadRetriever &qr, const Rectangle &rect, const DiagonalBand &band, Stat &stat, int64_t &nan_area);
+
+	// Makes m_stat_path the path from the root to the deepest quad whose arena contains rect, and returns that quad
+	const QuadRetriever &stat_start(const Rectangle &rect);
+	void clear_stat_path();
 
 	void debug_print_tree(const Chunk &chunk, NodeBase *node_base, unsigned depth);
 
@@ -536,6 +549,8 @@ template <class T, class Size>
 bool StatQuadTreeCached<T, Size>::Iterator::begin()
 {
 	clear_stack();
+	if (m_parent->empty())  // a file without objects has no chunks
+		return false;
 	m_call_stack.push_back(new QuadRetriever(m_parent, m_parent->m_root_chunk, m_parent->m_root_chunk.fpos));
 	m_cur_obj_idx = -1;
 	m_checked_leaf = NULL;
@@ -1270,6 +1285,8 @@ typename StatQuadTreeCached<T, Size>::Chunk &StatQuadTreeCached<T, Size>::cache_
 template <class T, class Size>
 void StatQuadTreeCached<T, Size>::clear()
 {
+	clear_stat_path();
+
 	// don't delete m_bfile, we're not the owner of the pointer
 	m_bfile = NULL;
 
@@ -1371,8 +1388,14 @@ void StatQuadTreeCached<T, Size>::get_stat(const Rectangle &rect, Stat &stat, in
 	stat.reset();
 	nan_area = 0;
 
-	if (!empty())
-		get_stat(m_root_chunk, m_root_chunk.top_node, rect, stat, nan_area);
+	if (!empty()) {
+		const QuadRetriever &qr = stat_start(rect);
+
+		if (m_stat_path.size() == 1)
+			get_stat(m_root_chunk, m_root_chunk.top_node, rect, stat, nan_area);
+		else if (qr.quad()->arena.do_intersect(rect))
+			get_quad_stat(qr, rect, stat, nan_area);
+	}
 
 	if (stat.occupied_area == nan_area)
 		stat.weighted_sum = stat.min_val = stat.max_val = numeric_limits<double>::quiet_NaN();
@@ -1384,8 +1407,20 @@ void StatQuadTreeCached<T, Size>::get_stat(const Rectangle &rect, const Diagonal
 	stat.reset();
 	nan_area = 0;
 
-	if (!empty())
-		get_stat(m_root_chunk, m_root_chunk.top_node, rect, band, stat, nan_area);
+	if (!empty()) {
+		const QuadRetriever &qr = stat_start(rect);
+
+		if (m_stat_path.size() == 1)
+			get_stat(m_root_chunk, m_root_chunk.top_node, rect, band, stat, nan_area);
+		else if (qr.quad()->arena.do_intersect(rect)) {
+			// Every node above the start holds rect in one quad and is not inside it: it passes rect on as it is,
+			// without the band once the band contains rect, and drops it if the band does not intersect it
+			if (band.do_contain(rect))
+				get_quad_stat(qr, rect, stat, nan_area);
+			else if (band.do_intersect(rect))
+				get_quad_stat(qr, rect, band, stat, nan_area);
+		}
+	}
 
 	if (stat.occupied_area == nan_area)
 		stat.weighted_sum = stat.min_val = stat.max_val = numeric_limits<double>::quiet_NaN();
@@ -1409,17 +1444,63 @@ void StatQuadTreeCached<T, Size>::get_stat(const Chunk &chunk, const NodeBase *n
 		Node *node = (Node *)node_base;
 		for (int iquad = 0; iquad < NUM_QUADS; ++iquad) {
 			QuadRetriever qr(this, chunk, node->kid_ptr[iquad]);
-			if (qr.quad()->arena.do_intersect(rect)) {
-				// A node's stored statistics count all its objects. One NaN value makes the weighted sum NaN and
-				// min / max whatever the objects added after it gave, so such a node is read object by object.
-				if (qr.quad()->arena.is_inside(rect) && !std::isnan(qr.quad()->stat.weighted_sum)) {
-					if (qr.quad()->stat.occupied_area)
-						update_stat(qr.quad(), stat);
-				} else
-					get_stat(qr.chunk(), qr.quad(), rect, stat, nan_area);
-			}
+			if (qr.quad()->arena.do_intersect(rect))
+				get_quad_stat(qr, rect, stat, nan_area);
 		}
 	}
+}
+
+template <class T, class Size>
+void StatQuadTreeCached<T, Size>::get_quad_stat(const QuadRetriever &qr, const Rectangle &rect, Stat &stat, int64_t &nan_area)
+{
+	// A node's stored statistics count all its objects. One NaN value makes the weighted sum NaN and
+	// min / max whatever the objects added after it gave, so such a node is read object by object.
+	if (qr.quad()->arena.is_inside(rect) && !std::isnan(qr.quad()->stat.weighted_sum)) {
+		if (qr.quad()->stat.occupied_area)
+			update_stat(qr.quad(), stat);
+	} else
+		get_stat(qr.chunk(), qr.quad(), rect, stat, nan_area);
+}
+
+template <class T, class Size>
+void StatQuadTreeCached<T, Size>::clear_stat_path()
+{
+	for (typename vector<QuadRetriever *>::reverse_iterator iqr = m_stat_path.rbegin(); iqr != m_stat_path.rend(); ++iqr)
+		delete *iqr;
+	m_stat_path.clear();
+}
+
+template <class T, class Size>
+const typename StatQuadTreeCached<T, Size>::QuadRetriever &StatQuadTreeCached<T, Size>::stat_start(const Rectangle &rect)
+{
+	if (m_stat_path.empty())
+		m_stat_path.push_back(new QuadRetriever(this, m_root_chunk, m_root_chunk.fpos));
+
+	// up to a quad that contains rect
+	while (m_stat_path.size() > 1 && !rect.is_inside(m_stat_path.back()->quad()->arena)) {
+		delete m_stat_path.back();
+		m_stat_path.pop_back();
+	}
+
+	// down while a quad contains rect; the root is the start also when it does not
+	while (!m_stat_path.back()->quad()->is_leaf && rect.is_inside(m_stat_path.back()->quad()->arena)) {
+		const QuadRetriever *qr = m_stat_path.back();
+		const Node *node = (const Node *)qr->quad();
+		int iquad = 0;
+
+		// the arena of a quad is computed, not read: the quad can be in a chunk that the query does not need
+		while (iquad < NUM_QUADS && !rect.is_inside(quad_arena(node->arena, iquad)))
+			++iquad;
+		if (iquad == NUM_QUADS)
+			break;
+
+		std::unique_ptr<QuadRetriever> kid(new QuadRetriever(this, qr->chunk(), node->kid_ptr[iquad]));
+		if (!rect.is_inside(kid->quad()->arena))
+			break;     // not a tree a writer builds: the start stays at the node
+		m_stat_path.push_back(kid.get());
+		kid.release();
+	}
+	return *m_stat_path.back();
 }
 
 template <class T, class Size>
@@ -1446,29 +1527,34 @@ void StatQuadTreeCached<T, Size>::get_stat(const Chunk &chunk, const NodeBase *n
 		Node *node = (Node *)node_base;
 		for (int iquad = 0; iquad < NUM_QUADS; ++iquad) {
 			QuadRetriever qr(this, chunk, node->kid_ptr[iquad]);
-			if (qr.quad()->arena.do_intersect(rect)) {
-				if (qr.quad()->arena.is_inside(rect)) {
-					if (band.do_contain(qr.quad()->arena)) {
-						if (std::isnan(qr.quad()->stat.weighted_sum))  // see the bandless get_stat()
-							get_stat(qr.chunk(), qr.quad(), rect, stat, nan_area);
-						else
-							update_stat(qr.quad(), stat);
-					} else if (band.do_intersect(qr.quad()->arena)) {
-						Rectangle r(qr.quad()->arena);
-						band.shrink2intersected(r);
-						get_stat(qr.chunk(), qr.quad(), r, band, stat, nan_area);
-					}
-				} else {
-					Rectangle intersection = qr.quad()->arena.intersect(rect);
-					if (band.do_contain(intersection))
-						get_stat(qr.chunk(), qr.quad(), rect, stat, nan_area);
-					else if (band.do_intersect(intersection)) {
-						Rectangle r(qr.quad()->arena);
-						band.shrink2intersected(r);
-						get_stat(qr.chunk(), qr.quad(), intersection, band, stat, nan_area);
-					}
-				}
-			}
+			if (qr.quad()->arena.do_intersect(rect))
+				get_quad_stat(qr, rect, band, stat, nan_area);
+		}
+	}
+}
+
+template <class T, class Size>
+void StatQuadTreeCached<T, Size>::get_quad_stat(const QuadRetriever &qr, const Rectangle &rect, const DiagonalBand &band, Stat &stat, int64_t &nan_area)
+{
+	if (qr.quad()->arena.is_inside(rect)) {
+		if (band.do_contain(qr.quad()->arena)) {
+			if (std::isnan(qr.quad()->stat.weighted_sum))  // see the bandless get_stat()
+				get_stat(qr.chunk(), qr.quad(), rect, stat, nan_area);
+			else
+				update_stat(qr.quad(), stat);
+		} else if (band.do_intersect(qr.quad()->arena)) {
+			Rectangle r(qr.quad()->arena);
+			band.shrink2intersected(r);
+			get_stat(qr.chunk(), qr.quad(), r, band, stat, nan_area);
+		}
+	} else {
+		Rectangle intersection = qr.quad()->arena.intersect(rect);
+		if (band.do_contain(intersection))
+			get_stat(qr.chunk(), qr.quad(), rect, stat, nan_area);
+		else if (band.do_intersect(intersection)) {
+			Rectangle r(qr.quad()->arena);
+			band.shrink2intersected(r);
+			get_stat(qr.chunk(), qr.quad(), intersection, band, stat, nan_area);
 		}
 	}
 }

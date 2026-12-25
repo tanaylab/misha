@@ -74,17 +74,19 @@ test_that("a failed conversion removes only its own files", {
     expect_setequal(list.files(file.path(db, "seq")), c("genome.seq", paste0(chroms, ".seq")))
 })
 
-# Runs convert() with the same conversion run by another process between its look at the index and its lock
-convert_twice <- function(convert) {
-    with_lock <- misha:::.gdb.with_attributes_lock
+# Runs convert() with the same conversion run by another process between its look at the index and its
+# lock, which the function `lock` takes
+convert_twice <- function(convert, lock) {
+    with_lock <- getFromNamespace(lock, "misha")
     first <- TRUE
-    local_mocked_bindings(.gdb.with_attributes_lock = function(path, expr) {
+    mock <- function(path, expr) {
         if (first) {
             first <<- FALSE
             parallel::mccollect(parallel::mcparallel(suppressMessages(convert())))
         }
         with_lock(path, expr)
-    }, .package = "misha")
+    }
+    do.call(local_mocked_bindings, c(setNames(list(mock), lock), .package = "misha"))
     suppressMessages(convert())
 }
 
@@ -95,8 +97,8 @@ test_that("a track converted by another process meanwhile keeps its values", {
     iv2 <- gintervals.2d(chroms, 100, 200, chroms, 100, 200)
     gtrack.create_sparse("t1", "", iv, 1:3)
     gtrack.2d.create("t2", "", iv2, 1:3)
-    convert_twice(function() gtrack.convert_to_indexed("t1"))
-    convert_twice(function() gtrack.2d.convert_to_indexed("t2", remove.old = TRUE))
+    convert_twice(function() gtrack.convert_to_indexed("t1"), ".gdb.with_track_data_lock")
+    convert_twice(function() gtrack.2d.convert_to_indexed("t2", remove.old = TRUE), ".gdb.with_track_data_lock")
     for (track in c("t1", "t2")) {
         expect_true(file.exists(file.path(misha:::.track_dir(track), "track.idx")))
     }
@@ -113,8 +115,8 @@ test_that("an interval set converted by another process meanwhile keeps its inte
         gintervals.save("s2", iv2)
         gintervals.save("s3", iv)
     })
-    convert_twice(function() gintervals.convert_to_indexed("s1", remove.old = TRUE))
-    convert_twice(function() gintervals.2d.convert_to_indexed("s2", remove.old = TRUE))
+    convert_twice(function() gintervals.convert_to_indexed("s1", remove.old = TRUE), ".gdb.with_conversion_lock")
+    convert_twice(function() gintervals.2d.convert_to_indexed("s2", remove.old = TRUE), ".gdb.with_conversion_lock")
     expect_true(file.exists(file.path(misha:::.intervals_dir("s1"), "intervals.idx")))
     expect_equal(gintervals.load("s1")$start, rep(100, 3))
     expect_equal(gintervals.load("s2")$start1, rep(100, 3))
@@ -170,4 +172,96 @@ test_that("gtrack.attr.import() of a missing value removes the attribute", {
     gtrack.attr.set("t1", "note", "x")
     gtrack.attr.import(data.frame(note = NA_character_, row.names = "t1"))
     expect_equal(gtrack.attr.get("t1", "note"), "")
+})
+
+test_that("the conversion of a track just created takes the lock of its data", {
+    db <- make_convert_db()
+    withr::local_options(gmulticontig.indexed_format = TRUE)
+    locked <- character(0)
+    with_lock <- misha:::.gdb.with_track_data_lock
+    local_mocked_bindings(.gdb.with_track_data_lock = function(track_dir, expr) {
+        locked <<- c(locked, basename(track_dir))
+        with_lock(track_dir, expr)
+    }, .package = "misha")
+    suppressMessages({
+        gtrack.create_sparse("t1", "", gintervals(chroms, 100, 200), 1:3)
+        gtrack.convert_to_indexed("t1")
+        gtrack.2d.create("t2", "", gintervals.2d(chroms, 100, 200, chroms, 100, 200), 1:3)
+        gtrack.2d.convert_to_indexed("t2")
+    })
+    expect_equal(locked, c("t1.track", "t2.track"))
+})
+
+# A big interval set s1 with a row in each chromosome, a file for each
+make_big_set <- function() {
+    withr::local_options(list(gmax.data.size = 2, gbig.intervals.size = 2), .local_envir = parent.frame())
+    gintervals.save("s1", gintervals(chroms, 100, 200))
+}
+
+test_that("the conversion of a set waits for an update of a set of its directory", {
+    skip_on_cran()
+    skip_on_os("windows")
+    db <- make_convert_db()
+    make_big_set()
+    outs <- start_processes(db, 1, c(
+        "misha:::.gdb.with_attributes_lock(file.path(.misha$GROOT, 'tracks/s1.iattr'), {", "cat('locked\\n'); Sys.sleep(3)", "})"
+    ))
+    wait_for_line(outs, "locked")
+    expect_gt(system.time(gintervals.convert_to_indexed("s1", remove.old = TRUE))[["elapsed"]], 1)
+    expect_true(file.exists(file.path(db, "tracks/s1.interv/intervals.idx")))
+})
+
+test_that("a set is converted where its directory cannot be written, with a lock file there or without", {
+    skip_on_os("windows")
+    db <- make_convert_db()
+    tracks <- file.path(db, "tracks")
+    withr::defer(Sys.chmod(tracks, "0755"))
+    lock <- file.path(tracks, ".iattr.lock")
+    for (with_lock_file in c(FALSE, TRUE)) {
+        make_big_set()
+        unlink(lock)
+        if (with_lock_file) {
+            file.create(lock)
+            Sys.chmod(lock, "0444")
+        }
+        Sys.chmod(tracks, "0555")
+        skip_if(file.access(tracks, 2) == 0, "the permissions do not apply to this user")
+        gintervals.convert_to_indexed("s1", remove.old = TRUE)
+        expect_true(file.exists(file.path(tracks, "s1.interv/intervals.idx")))
+        for (chrom in chroms) expect_equal(gintervals.load("s1", chrom = chrom)$start, 100)
+        Sys.chmod(tracks, "0755")
+        gintervals.rm("s1", force = TRUE)
+    }
+})
+
+test_that("a track and a set that one process changes while another converts them keep every change", {
+    skip_on_cran()
+    skip_on_os("windows")
+    db <- make_convert_db()
+    withr::local_options(gmulticontig.indexed_format = FALSE)
+    make_big_set()
+    for (track in paste0("t", 1:5)) gtrack.create_dense(track, "", gintervals(chroms), c(0, 0, 0), 1, 0)
+    outs <- start_processes(db, 2, c(
+        "options(gmax.data.size = 2, gbig.intervals.size = 2)",
+        "for (i in 1:5) {",
+        "    track <- paste0('t', i)",
+        "    if (me == 1) {",
+        "        for (chrom in c('chr1', 'chr2', 'chr3')) {",
+        "            gtrack.modify(track, paste(track, '+ 1'), gintervals(chrom))",
+        "            gintervals.update('s1', gintervals(chrom, 100 + i, 200 + i), chrom = chrom)",
+        "        }",
+        "    } else {",
+        "        suppressMessages(gtrack.convert_to_indexed(track))",
+        "        suppressMessages(gintervals.convert_to_indexed('s1', remove.old = TRUE))",
+        "    }",
+        "}"
+    ))
+    expect_false(any(startsWith(wait_for_line(outs, "done"), "error")))
+    for (track in paste0("t", 1:5)) {
+        expect_true(file.exists(file.path(db, "tracks", paste0(track, ".track"), "track.idx")))
+        expect_equal(gsummary(track)[["Mean"]], 1)
+    }
+    expect_true(file.exists(file.path(db, "tracks/s1.interv/intervals.idx")))
+    gsetroot(db)
+    for (chrom in chroms) expect_equal(gintervals.load("s1", chrom = chrom)$start, 105)
 })

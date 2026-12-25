@@ -644,6 +644,7 @@ SEXP gtrackcor_spearman_exact_multitask(SEXP _track_exprs, SEXP _intervals, SEXP
         if (__builtin_mul_overflow(estimated_bins, (uint64_t)num_pairs, &estimated_records) ||
             estimated_records > iu.get_max_data_size())
             estimated_records = 0;
+        estimated_records = iu.mappable_records(estimated_records, record_size);
 
         // The pairs of values are in the memory of the kids and in the shared memory, and then there and in the
         // parent's, with what it makes of them. Measured: 72 bytes with one pair of expressions.
@@ -902,8 +903,9 @@ SEXP gtrackcor_spearman_multitask(SEXP _track_exprs, SEXP _intervals, SEXP _iter
             throw rdb::SingleShard();
 
         // Each kid hands over a fixed-size sample per pair through the shared memory
-        uint64_t sample_size = iu.get_kid_buf_size(num_kids, (uint64_t)num_kids * num_pairs, sizeof(ValuePair) + 2 * sizeof(double));
         uint64_t estimated_bins = iu.estimate_num_bins(_iterator_policy, intervals1d, intervals2d);
+        uint64_t sample_size = iu.get_kid_buf_size(num_kids, (uint64_t)num_kids * num_pairs, sizeof(ValuePair) + 2 * sizeof(double), 0,
+                                                   estimated_bins ? estimated_bins : numeric_limits<uint64_t>::max());
         if (iu.memory_budget()) {
             // The samples in the shared memory, in the parent and merged there while the merged ones grow. Values
             // that all fit are all kept; those that fit in one process only are read in one.
