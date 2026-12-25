@@ -171,6 +171,8 @@
 <li>A 2D track read at the contacts of another 2D track, or through shifted 2D virtual tracks, takes up to a fifth less time.</li>
 <li>
 <code><a href="../reference/gtrack.import.html">gtrack.import()</a></code> reads, unzips and writes a file a block at a time: its memory no longer grows with the file, and compressed text is not unzipped to disk first.</li>
+<li>
+<code>kmer.count</code>, <code>kmer.frac</code>, <code>masked.count</code> and <code>masked.frac</code> virtual tracks are 1.3 to 6 times faster; the values are unchanged.</li>
 <li>A single <code>avg</code>, <code>nearest</code>, <code>min</code> or <code>max</code> virtual track of a dense track with <code>sshift</code>/<code>eshift</code> wider than the iterator’s step is computed from the previous window instead of reading each window whole: 7 to 11 times faster for a 10 kb window over 20 bp bins; the values are unchanged.</li>
 <li>Multitasked scans (<code><a href="../reference/gsummary.html">gsummary()</a></code>, <code><a href="../reference/gdist.html">gdist()</a></code>, <code><a href="../reference/gquantiles.html">gquantiles()</a></code>, <code><a href="../reference/gscreen.html">gscreen()</a></code> and others) are 15 to 25% faster; results are unchanged.</li>
 <li>

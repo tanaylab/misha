@@ -289,6 +289,8 @@
   reads, unzips and writes a file a block at a time: its memory no
   longer grows with the file, and compressed text is not unzipped to
   disk first.
+- `kmer.count`, `kmer.frac`, `masked.count` and `masked.frac` virtual
+  tracks are 1.3 to 6 times faster; the values are unchanged.
 - A single `avg`, `nearest`, `min` or `max` virtual track of a dense
   track with `sshift`/`eshift` wider than the iterator’s step is
   computed from the previous window instead of reading each window
