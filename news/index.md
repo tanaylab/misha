@@ -280,6 +280,12 @@
   reads, unzips and writes a file a block at a time: its memory no
   longer grows with the file, and compressed text is not unzipped to
   disk first.
+- Multitasked scans
+  ([`gsummary()`](https://tanaylab.github.io/misha/reference/gsummary.md),
+  [`gdist()`](https://tanaylab.github.io/misha/reference/gdist.md),
+  [`gquantiles()`](https://tanaylab.github.io/misha/reference/gquantiles.md),
+  [`gscreen()`](https://tanaylab.github.io/misha/reference/gscreen.md)
+  and others) are 15 to 25% faster; results are unchanged.
 - `gextract(file = )` writes a tab-delimited file 1.5 to 4 times faster;
   the file is unchanged.
 
