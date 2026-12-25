@@ -253,5 +253,5 @@ gsynth.sample(model, synthetic_genome_file,
 #> Extracting track values for sampling...
 #> Warning: 18 sparse bins (with < 1000 observations) will be used during sampling.
 #> These bins will use uniform base distribution. Consider using bin_merge to merge them.
-#> Synthetic genome written to: /tmp/RtmpIYA7Ew/synthetic_genome.fa
+#> Synthetic genome written to: /tmp/Rtmp0Cnrl2/synthetic_genome.fa
 ```

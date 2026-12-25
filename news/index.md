@@ -226,6 +226,11 @@
 
 #### Performance
 
+- [`gseq.pwm()`](https://tanaylab.github.io/misha/reference/gseq.pwm.md)
+  starts only as many processes as its sequences are worth, and one for
+  a small input: scoring up to tens of thousands of sequences, as in a
+  loop over a motif library, is several times faster. Results are
+  unchanged.
 - Calls on dense tracks
   ([`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md),
   [`gsummary()`](https://tanaylab.github.io/misha/reference/gsummary.md),
