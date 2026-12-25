@@ -394,13 +394,17 @@ private:
 	// (TrackExpression2DIterator::value_track), and the value of the current object or NULL
 	Track_n_imdf           *m_object_track{NULL};
 	const float            *m_object_val{NULL};
+	// The dim field keeps the DIM1 and DIM2 projections of one track apart: a master of an indexed
+	// track moves to another chromosome when its projection does, and the other projection may stay
+	// where it is.
 	struct BackendKey {
 		GenomeTrack::Type type;
 		int chromid;
 		std::string filename;
+		int dim;  // Iterator_modifier1D::Dimension (DIM_NONE for 1D iterators)
 
 		bool operator==(const BackendKey &other) const {
-			return type == other.type && chromid == other.chromid && filename == other.filename;
+			return type == other.type && chromid == other.chromid && filename == other.filename && dim == other.dim;
 		}
 	};
 
@@ -409,6 +413,7 @@ private:
 			size_t h = std::hash<int>()(static_cast<int>(k.type));
 			h ^= std::hash<int>()(k.chromid) * 2654435761ULL;
 			h ^= std::hash<std::string>()(k.filename) * 40503ULL;
+			h ^= std::hash<int>()(k.dim) * 2246822519ULL;
 			return h;
 		}
 	};
@@ -487,7 +492,7 @@ private:
 	void                 register_track_functions();
 	bool                 is_sequence_track_n_imdf(const Track_n_imdf &track_n_imdf) const;
 	void                 reset_shared_1d_track_masters();
-	std::shared_ptr<GenomeTrack> init_1d_track_with_shared_backend(const std::string &filename, int chromid, GenomeTrack::Type type);
+	std::shared_ptr<GenomeTrack> init_1d_track_with_shared_backend(const std::string &filename, int chromid, GenomeTrack::Type type, int dim);
 
 	void start_chrom(const GInterval &interval);
 	void start_chrom(const GInterval2D &interval);

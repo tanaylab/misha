@@ -53,7 +53,9 @@ string host_tag()
 	return host.empty() ? "unknown" : host;
 }
 
-string tmp_name(const string &target)
+}
+
+string staging_name(const string &target)
 {
 	static uint64_t s_count = 0;
 	string dir = dir_prefix(target);
@@ -74,6 +76,8 @@ string tmp_name(const string &target)
 			 (unsigned long long)now.tv_sec * 1000000000ULL + now.tv_nsec + s_count++);
 	return dir + "." + base + ".tmp." + host_tag() + suffix;
 }
+
+namespace {
 
 int write_all(int fd, const char *data, size_t size)
 {
@@ -177,7 +181,7 @@ int replace_file(const string &path, const void *data, size_t size)
 	string tmp;
 	int fd;
 	do {
-		tmp = tmp_name(target);
+		tmp = staging_name(target);
 		fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
 	} while (fd < 0 && errno == EEXIST);
 	if (fd < 0)

@@ -131,6 +131,9 @@ void GTrackIntervalsFetcher2D<Track>::begin_iter()
 			m_track->begin_interval();
 			return;
 		}
+		// a pair that a masked copy leaves to another process
+		if (it != m_pair_stats.end())
+			m_iter_orig_index += (uint64_t)it->second.orig_size;
 	}
 	m_cur_pair_idx = (int)m_pair_keys_sorted.size();
 }
