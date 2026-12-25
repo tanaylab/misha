@@ -4,6 +4,8 @@
 # new thread (and fork) of the user. Each case runs in a fresh R process, which sets the limit
 # on itself once the session is ready.
 
+skip_if_no_test_db()
+
 skip_if_no_nproc_limit <- function() {
     skip_on_os(c("mac", "windows", "solaris"))
     skip_if(!nzchar(Sys.which("prlimit")), "prlimit is not available")

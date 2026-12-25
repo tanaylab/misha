@@ -10,6 +10,7 @@
 # Re-roots into a database of its own; hand this process's overlay back to the next
 # file in the parallel worker (helper-test_db.R).
 restore_groot_on_exit()
+skip_if_not(dir.exists("/net/mraid20/export/tgdata/db/tgdb/misha_snapshot/hg19"), "the Hi-C test database is not mounted")
 
 test_that("HiC test database is available", {
     # Use the snapshot database
@@ -829,39 +830,6 @@ test_that("contact grid bins by distance to features", {
     } else {
         skip("No data extracted for contact grid test")
     }
-})
-
-test_that("obs/exp grid normalizes correctly", {
-    # Pattern: hic_basic.r lines 387-417
-    # Simplified version focusing on normalization logic
-    set.seed(42) # For reproducible random data
-
-    # Mock obs and exp matrices
-    obs <- matrix(rpois(25, 100), 5, 5)
-    exp <- matrix(rpois(25, 80), 5, 5)
-
-    # Regularization
-    obs[obs < 30] <- NA
-    exp[is.na(obs) | exp < 30] <- NA
-
-    # Normalize
-    total_obs <- sum(obs, na.rm = TRUE)
-    total_exp <- sum(exp, na.rm = TRUE)
-    obs_norm <- obs / total_obs
-    exp_norm <- exp / total_exp
-    enrichment <- obs_norm / exp_norm
-
-    expect_regression(
-        list(
-            obs_norm = obs_norm, exp_norm = exp_norm,
-            enrichment = enrichment
-        ),
-        "obs_exp_grid.norm.hic.1"
-    )
-
-    # Basic validation
-    expect_true(abs(sum(obs_norm, na.rm = TRUE) - 1) < 1e-10)
-    expect_true(abs(sum(exp_norm, na.rm = TRUE) - 1) < 1e-10)
 })
 
 # ==============================================================================

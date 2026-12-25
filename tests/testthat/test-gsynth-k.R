@@ -6,7 +6,7 @@ restore_groot_on_exit()
 
 
 test_that("gsynth.train errors on invalid k values", {
-    gdb.init("/home/aviezerl/hg38")
+    local_lab_genome("/net/mraid20/export/tgdata/db/tgdb/hg38/trackdb")
 
     test_intervals <- gintervals(1, 0, 100000)
 
@@ -38,7 +38,7 @@ test_that("gsynth.train errors on invalid k values", {
 })
 
 test_that("gsynth.train with k=3 basic training and sampling", {
-    gdb.init("/home/aviezerl/hg38")
+    local_lab_genome("/net/mraid20/export/tgdata/db/tgdb/hg38/trackdb")
 
     test_intervals <- gintervals(1, 0, 100000)
 
@@ -82,7 +82,7 @@ test_that("gsynth.train with k=3 basic training and sampling", {
 })
 
 test_that("gsynth.train with k=1 minimal model", {
-    gdb.init("/home/aviezerl/hg38")
+    local_lab_genome("/net/mraid20/export/tgdata/db/tgdb/hg38/trackdb")
 
     test_intervals <- gintervals(1, 0, 100000)
 
@@ -125,7 +125,7 @@ test_that("gsynth.train with k=1 minimal model", {
 })
 
 test_that("gsynth.train with k=7 larger model", {
-    gdb.init("/home/aviezerl/hg38")
+    local_lab_genome("/net/mraid20/export/tgdata/db/tgdb/hg38/trackdb")
 
     test_intervals <- gintervals(1, 0, 100000)
 
@@ -163,7 +163,7 @@ test_that("gsynth.train with k=7 larger model", {
 })
 
 test_that("save/load round-trip with k != 5", {
-    gdb.init("/home/aviezerl/hg38")
+    local_lab_genome("/net/mraid20/export/tgdata/db/tgdb/hg38/trackdb")
 
     test_intervals <- gintervals(1, 0, 100000)
 
@@ -225,7 +225,7 @@ test_that("save/load round-trip with k != 5", {
 })
 
 test_that("k=5 produces identical results to default", {
-    gdb.init("/home/aviezerl/hg38")
+    local_lab_genome("/net/mraid20/export/tgdata/db/tgdb/hg38/trackdb")
 
     test_intervals <- gintervals(1, 0, 100000)
 
@@ -263,7 +263,7 @@ test_that("k=5 produces identical results to default", {
 })
 
 test_that("k with 1D stratification", {
-    gdb.init("/home/aviezerl/hg38")
+    local_lab_genome("/net/mraid20/export/tgdata/db/tgdb/hg38/trackdb")
 
     for (vt in c("g_frac_k", "c_frac_k")) {
         if (vt %in% gvtrack.ls()) gvtrack.rm(vt)
