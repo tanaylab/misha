@@ -81,28 +81,29 @@
     names %in% .gdb.attributes_lock_names | grepl(.gdb.staging_pattern, names)
 }
 
-# TRUE when a staging directory's owning process is provably gone: same host,
-# and no process with that pid. Anything else (another host, a live pid, an
-# unparseable or pre-5.11.22 name without a host tag) is left to the age rule.
+# "gone" when a staging directory's owning process is provably gone: same host,
+# and no process with that pid; "alive" when it has that pid. Anything else
+# (another host, an unparseable or pre-5.11.22 name without a host tag) is
+# "unknown" and left to the age rule.
 # The host tag is what keeps this safe on a shared database: a pid is only
 # meaningful next to the machine - and the pid namespace - that issued it, and
 # a container reports its own nodename, so its leftovers fall to the age rule.
-.gdb.staging_owner_gone <- function(name) {
+.gdb.staging_owner <- function(name) {
     m <- regmatches(name, regexec("\\.tmp\\.([A-Za-z0-9_]+)-([0-9]+)\\.[^.]+$", name))[[1]]
-    if (length(m) != 3L) {
-        return(FALSE)
-    }
-    if (!identical(m[2], .gdb.host_tag())) {
-        return(FALSE)
-    }
-    if (!dir.exists("/proc")) {
-        return(FALSE)
+    if (length(m) != 3L || !identical(m[2], .gdb.host_tag())) {
+        return("unknown")
     }
     pid <- suppressWarnings(as.integer(m[3]))
-    if (is.na(pid) || pid == Sys.getpid()) {
-        return(FALSE)
+    if (is.na(pid)) {
+        return("unknown")
     }
-    !file.exists(file.path("/proc", pid))
+    if (pid == Sys.getpid()) {
+        return("alive")
+    }
+    if (!dir.exists("/proc")) {
+        return("unknown")
+    }
+    if (file.exists(file.path("/proc", pid))) "alive" else "gone"
 }
 
 # Sweep leftovers from a parent directory: .trash.* handoffs and the hidden
@@ -112,7 +113,7 @@
 #
 # A staging dir is removed when its owning process is provably gone, or, failing
 # that, once it is older than max_age_hours - a live writer on another host may
-# still be filling it.
+# still be filling it. That of a process that runs on this host is kept.
 .gdb.trash_sweep_old <- function(parent, max_age_hours = 24) {
     if (!dir.exists(parent)) {
         return(invisible(0L))
@@ -129,8 +130,8 @@
     # NA mtimes (typically permission-denied stat) are intentionally treated as
     # "not stale" so we don't loop on entries we can't even inspect.
     stale <- !is.na(info$mtime) & info$mtime < cutoff
-    orphan <- entries %in% staging & vapply(basename(entries), .gdb.staging_owner_gone, logical(1))
-    stale <- entries[stale | orphan]
+    owner <- ifelse(entries %in% staging, vapply(basename(entries), .gdb.staging_owner, character(1)), "unknown")
+    stale <- entries[owner == "gone" | (stale & owner != "alive")]
     for (s in stale) {
         try(unlink(s, recursive = TRUE, force = TRUE), silent = TRUE)
     }

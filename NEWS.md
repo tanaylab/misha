@@ -21,6 +21,13 @@
 
 ### Fixes
 
+* Converting one database, track or interval set to the indexed format in two sessions at once no longer loses its sequence, values or intervals: one session waits for the other.
+* `gdb.install_intervals(overwrite = TRUE)` keeps the existing sets when the new ones cannot be saved, and stops on a gzip file cut short or a RepeatMasker file that is not one.
+* `gdir.rm("link/", recursive = TRUE)` removes the link, not the files it leads to.
+* `gtrack.mv()` no longer deletes a track that another session creates in the directory it leaves empty.
+* The unfinished track of a session that still runs is no longer removed after 24 hours.
+* `gdb.create()` keeps the chromosome aliases of the loaded database.
+* `gtrack.attr.import()` removes an attribute whose value is `NA` instead of storing `"NA"`.
 * Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.
 * **Behavior fix:** the 2D intervals cut to a `band` no longer include one base past its `d2` diagonal. Shifted 2D virtual tracks change slightly.
 * `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.
