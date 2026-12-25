@@ -23,6 +23,7 @@ test_that(".gtrack_listed() answers as %in% the list of tracks, before and after
 })
 
 test_that("gtrack.exists() follows tracks that are created and removed", {
+    skip_if_no_test_db()
     withr::defer(if (gtrack.exists("test.tmp_listed")) gtrack.rm("test.tmp_listed", force = TRUE))
     for (i in 1:40) expect_false(gtrack.exists("test.tmp_listed"))
     gtrack.create_sparse("test.tmp_listed", "", gintervals(1, 0, 100), 1)

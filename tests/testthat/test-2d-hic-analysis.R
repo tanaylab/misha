@@ -10,6 +10,7 @@
 # Re-roots into a database of its own; hand this process's overlay back to the next
 # file in the parallel worker (helper-test_db.R).
 restore_groot_on_exit()
+skip_if_not(dir.exists("/net/mraid20/export/tgdata/db/tgdb/misha_snapshot/hg19"), "the Hi-C test database is not mounted")
 
 test_that("HiC test database is available", {
     # Use the snapshot database

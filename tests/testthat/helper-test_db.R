@@ -63,6 +63,14 @@ shared_test_db_path <- function(indexed = getOption("gmulticontig.indexed_format
     }
 }
 
+#' Skip a test, or from the top of a file the whole file, where the shared test database is not mounted
+#'
+#' load_test_db() and create_isolated_test_db() call it. A test that reads the shared database through the
+#' root the session starts with calls it itself: the tests that do not need the database run in CI.
+skip_if_no_test_db <- function() {
+    skip_if_not(dir.exists(shared_test_db_path()), "the shared test database is not mounted")
+}
+
 # ---------------------------------------------------------------------------
 # Per-run overlays of the shared test database
 # ---------------------------------------------------------------------------
@@ -232,10 +240,8 @@ test_db_root <- function(source_db = shared_test_db_path()) {
 #' `tracks/temp` is still emptied on each call - but it is the overlay's temp
 #' directory, not the shared database's.
 load_test_db <- function() {
+    skip_if_no_test_db()
     root <- test_db_root()
-    if (is.null(root)) {
-        return(invisible(NULL))
-    }
 
     if (getOption("misha.test.verbose", FALSE)) {
         if (getOption("gmulticontig.indexed_format", FALSE)) {
@@ -368,6 +374,7 @@ reset_test_db_root <- function() {
 #'
 #' @return Path to the isolated test database
 create_isolated_test_db <- function() {
+    skip_if_no_test_db()
     source_db <- shared_test_db_path()
 
     # Create unique temp dir for this test file/process

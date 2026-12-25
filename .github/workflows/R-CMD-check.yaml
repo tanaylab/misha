@@ -72,8 +72,18 @@ jobs:
         with:
           upload-snapshots: true
 
-      # R CMD check runs no tests here (NOT_CRAN is false), and this is the only
-      # clang build. The 2D padding test needs clang: gcc zeroes struct padding
+      # R CMD check runs no tests here (NOT_CRAN is false). These are the tests that need no lab database:
+      # the others skip themselves (skip_if_no_test_db() in helper-test_db.R). Uses the build R CMD check
+      # installed. The count is a guard against a change that skips them all.
+      - name: Tests that need no lab database
+        if: matrix.config.os == 'ubuntu-latest' && matrix.config.r == 'release'
+        env:
+          NOT_CRAN: true
+          TESTTHAT_PARALLEL: true
+        run: |
+          Rscript -e '.libPaths(c("check/misha.Rcheck", .libPaths())); cat("misha from", system.file(package = "misha"), "\n"); res <- as.data.frame(testthat::test_dir("tests/testthat", package = "misha", load_package = "installed", reporter = testthat::CheckReporter, stop_on_failure = TRUE)); cat(sum(res$nb), "expectations\n"); stopifnot(sum(res$nb) > 25000)'
+
+      # This is the only clang build. The 2D padding test needs clang: gcc zeroes struct padding
       # even where C++ does not require it. Uses the build R CMD check installed.
       - name: 2D track padding test (clang)
         if: runner.os == 'macOS'

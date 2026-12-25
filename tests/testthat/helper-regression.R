@@ -7,6 +7,7 @@
 #' @param id unique test id.
 #' @param snapshot_dir directory with rds file containing snapshot of previous versions
 expect_regression <- function(obj, id, snapshot_dir = "/net/mraid20/export/tgdata/db/tgdb/misha_snapshot", tolerance = 1e-5, arrange_df = FALSE) {
+    skip_if_not(dir.exists(snapshot_dir), "the snapshots are not mounted")
     regression_file <- file.path(snapshot_dir, glue::glue("{id}.rds"))
 
     if (!file.exists(regression_file)) {

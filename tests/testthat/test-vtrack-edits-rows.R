@@ -242,6 +242,7 @@ test_that("a row table is refused by the functions that merge their scope or sto
 })
 
 test_that("gtrack.create refuses a row table and leaves no track", {
+    skip_if_no_test_db()
     gvtrack.clear()
     withr::defer(gvtrack.clear())
     lib <- data.frame(chrom = "chr1", start = c(1000, 1000, 3000), end = c(1200, 1200, 3200))
@@ -324,6 +325,7 @@ test_that("a library without repeated rows", {
 })
 
 test_that("a library on the test database, with many rows", {
+    skip_if_no_test_db()
     # rows on several chromosomes of a per-chromosome database, forked
     gvtrack.clear()
     withr::defer(gvtrack.clear())
