@@ -21,6 +21,10 @@
 
 ### Fixes
 
+* **Behavior fix:** `gsegment()` no longer extends a segment over the gaps of the scope: each interval of `intervals` has segments of its own.
+* **Behavior fix:** `gintervals.summary()` and `gintervals.quantiles()` of a sparse track saved as a big intervals set no longer give the values of a whole chromosome to its first interval.
+* `gdist()`, `gbins.summary()` and `gbins.quantiles()` stop when the breaks define more than 2^31 - 1 bins, instead of crashing.
+* `gintervals.quantiles()` over a 1D and 2D scope with a 2D iterator returns the 2D intervals also in one process.
 * Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.
 * **Behavior fix:** the 2D intervals cut to a `band` no longer include one base past its `d2` diagonal. Shifted 2D virtual tracks change slightly.
 * `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.

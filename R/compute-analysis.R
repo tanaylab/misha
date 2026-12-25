@@ -9,6 +9,10 @@
 #' segment is at most 'maxpval'. Comparison is done using Wilcoxon (also known
 #' as Mann-Whitney) test.
 #'
+#' Each interval of the scope is divided separately: a segment does not extend
+#' over a gap of the scope, and an interval that is not divided is one segment,
+#' even if it is shorter than 'minsegment'.
+#'
 #' If 'intervals.set.out' is not 'NULL' the result is saved as an intervals
 #' set. Use this parameter if the result size exceeds the limits of the
 #' physical memory.
