@@ -28,3 +28,4 @@ tests/testthat/tmpresfile
 .codex
 .codex/
 .worktrees/
+tests/testthat/testthat-problems.rds

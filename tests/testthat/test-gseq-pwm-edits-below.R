@@ -377,7 +377,7 @@ test_that("gseq.pwm_edits direction=below with max_indels=1", {
 })
 
 test_that("gseq.pwm_edits direction=below: comparison with vtrack", {
-    gdb.init("/home/aviezerl/hg38")
+    local_lab_genome("/net/mraid20/export/tgdata/db/tgdb/hg38/trackdb")
     remove_all_vtracks()
 
     pssm <- matrix(

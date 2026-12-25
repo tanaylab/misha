@@ -32,6 +32,7 @@
 #include <Rinternals.h>
 
 #include "DnaPSSM.h"
+#include "PWMEditDistanceScorer.h"
 #include "PWMScorer.h"
 #include "PwmCoreParams.h"
 #include "rdbutils.h"
@@ -100,9 +101,9 @@ WindowResult compute_window_edits_detailed(
     const DnaPSSM& pssm,
     const std::vector<float>& col_max_scores,
     const std::vector<float>& col_min_scores,
-    float S_max,
-    float S_min,
-    float threshold,
+    double S_max,
+    double S_min,
+    double threshold,
     int max_edits,    // -1 = no cap
     bool reverse,
     bool below)       // true = direction "below"
@@ -362,8 +363,8 @@ WindowResult compute_window_edits_detailed_both(
     const char* seq_ptr, int L,
     const DnaPSSM& pssm,
     const std::vector<float>& col_min_scores,
-    float S_min,
-    float threshold,
+    double S_min,
+    double threshold,
     int max_edits)
 {
     WindowResult result;
@@ -626,9 +627,9 @@ WindowResult compute_window_edits_detailed_with_indels(
     const DnaPSSM& pssm,
     const std::vector<float>& col_max_scores,
     const std::vector<float>& col_min_scores,
-    float S_max,
-    float S_min,
-    float threshold,
+    double S_max,
+    double S_min,
+    double threshold,
     int max_edits,
     int max_indels,
     bool reverse,
@@ -979,9 +980,9 @@ WindowResult find_best_window_edits(
     const DnaPSSM& pssm,
     const std::vector<float>& col_max_scores,
     const std::vector<float>& col_min_scores,
-    float S_max,
-    float S_min,
-    float threshold,
+    double S_max,
+    double S_min,
+    double threshold,
     int max_edits,
     int max_indels,
     bool scan_forward, bool scan_reverse,
@@ -1194,7 +1195,6 @@ SEXP C_gseq_pwm_edits(SEXP r_seqs, SEXP r_pssm, SEXP r_score_thresh,
         core.prior = Rf_asReal(r_prior);
         core.apply_prior();
 
-        float threshold = static_cast<float>(Rf_asReal(r_score_thresh));
         bool bidirect = Rf_asLogical(r_bidirect);
         int strand_mode = Rf_asInteger(r_strand_mode);
         if (bidirect) strand_mode = 0;
@@ -1237,11 +1237,14 @@ SEXP C_gseq_pwm_edits(SEXP r_seqs, SEXP r_pssm, SEXP r_score_thresh,
             below = (dir_str == "below");
         }
 
+        const double threshold =
+            edit_search_threshold(core.pssm, static_cast<float>(Rf_asReal(r_score_thresh)), below);
+
         // Precompute tables (same as PWMEditDistanceScorer::precompute_tables)
         std::vector<float> col_max_scores(w);
         std::vector<float> col_min_scores(w);
-        float S_max = 0.0f;
-        float S_min = 0.0f;
+        double S_max = 0.0;
+        double S_min = 0.0;
         for (int i = 0; i < w; i++) {
             float max_score = -std::numeric_limits<float>::infinity();
             float min_score = std::numeric_limits<float>::infinity();

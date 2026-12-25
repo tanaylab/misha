@@ -162,3 +162,61 @@ test_that("a track variable that fails to write midway is not left behind", {
         expect_equal(gtrack.var.get("t", "v"), 1:3)
     })
 })
+
+test_that("gtrack.smooth reports a failed write of the last bins of a chromosome", {
+    withr::with_tempdir({
+        local_db_state()
+        withr::local_options(gmultitasking = FALSE)
+        setup_write_db(c(chr1 = 1000000))
+        gtrack.create("src", "", "1", iterator = 100)
+        # the window's last half is over the stdio buffer: these bins reach the file as they are written
+        expect_error(
+            with_file_size_limit(3000000, gtrack.smooth("t", "", "src", 1.6e6, iterator = 1)),
+            "Failed to write"
+        )
+        expect_false(gtrack.exists("t"))
+    })
+})
+
+test_that("gtrack.copy reports a file that it could not write in full", {
+    withr::with_tempdir({
+        local_db_state()
+        setup_write_db(c(chr1 = 400))
+        gtrack.create("src", "", "1", iterator = 1)
+        expect_error(with_file_size_limit(1000, gtrack.copy("src", "t")), "Failed to copy")
+        expect_false(gtrack.exists("t"))
+        gtrack.copy("src", "t")
+        expect_equal(gsummary("t")[["Sum"]], 400)
+    })
+})
+
+test_that("gtrack.array.extract and gextract report a text file that could not be written", {
+    skip_if_not(file.exists("/dev/full"))
+    withr::with_tempdir({
+        local_db_state()
+        setup_write_db(c(chr1 = 400))
+        gtrack.array.create("arr", "", gintervals("chr1", 0, 10), matrix(1:2, 1), c("a", "b"))
+        gtrack.create("src", "", "1", iterator = 100)
+        expect_error(gtrack.array.extract("arr", NULL, gintervals.all(), file = "/dev/full"), "Failed to write")
+        expect_error(gextract("src", gintervals.all(), file = "/dev/full"), "/dev/full")
+    })
+})
+
+test_that("a damaged count in an array track is an error", {
+    withr::with_tempdir({
+        local_db_state()
+        withr::local_options(gmultitasking = FALSE)
+        setup_write_db(c(chr1 = 400))
+        gtrack.array.create("arr", "", gintervals("chr1", c(0, 20), c(10, 30)), matrix(1:4, 2), c("a", "b"))
+        file <- file.path("write_db/tracks/arr.track/chr1")
+        raw <- readBin(file, "raw", file.size(file))
+        pos <- readBin(raw[5:12], "integer", 1, size = 8) # of the number of intervals
+        for (at in list(pos + 7:8, 15:16)) { # the high bytes of the number of intervals, and of the values of the first one
+            damaged <- raw
+            damaged[at] <- as.raw(0x10)
+            writeBin(damaged, file)
+            gsetroot("write_db")
+            expect_error(gsummary("arr"), "Invalid format")
+        }
+    })
+})

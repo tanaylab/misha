@@ -709,11 +709,56 @@ SEXP gtrack_liftover(SEXP _track,
 		struct stat idx_st;
 		bool src_indexed = stat((string(src_track_dir) + "/track.idx").c_str(), &idx_st) == 0;
 		vector<int> src_chainid2genomeid = map_src_chainid2genomeid(src_id2chrom, src_indexed, _src_chroms, src_track_dir);
+		const GenomeTrack::ChromFiles src_files(src_chromkey, src_track_dir);
+		// the chain names none of the source's chromosomes
+		bool no_src_chroms = src_indexed ?
+			all_of(src_chainid2genomeid.begin(), src_chainid2genomeid.end(), [](int id) { return id < 0; }) :
+			all_of(src_files.files().begin(), src_files.files().end(), [](const GenomeTrack::ChromFiles::File &f) { return f.chromid < 0 && f.chromid1 < 0; });
+		// then a file of a source with a file per chromosome, which gives the bin size
+		string src_any_file;
+		GenomeTrack::Type src_track_type = GenomeTrack::NUM_TYPES;
+
+		if (no_src_chroms && !src_indexed && Rf_isString(_src_chroms)) {
+			// the files are found by the chromosomes of the database that holds the track
+			GenomeChromKey db_chromkey;
+			for (int i = 0; i < Rf_length(_src_chroms); ++i)
+				db_chromkey.add_chrom(CHAR(STRING_ELT(_src_chroms, i)), numeric_limits<int64_t>::max());
+			const GenomeTrack::ChromFiles db_files(db_chromkey, src_track_dir);
+			src_track_type = GenomeTrack::get_type(db_files);
+			if (GenomeTrack::is_1d(src_track_type) && !db_files.chromids().empty())
+				src_any_file = db_files.path(db_files.chromids().front());
+		} else if (no_src_chroms && !src_indexed) {
+			// no database holds the track: the first file that reads as one of a track. A text file reads as
+			// a dense one whose bin size, its first 4 characters, is over 2^27.
+			for (const GenomeTrack::ChromFiles::File &file : src_files.files()) {
+				try {
+					string path = src_files.dir() + "/" + file.name;
+					GenomeTrack::Type type = GenomeTrack::s_read_type(path.c_str());
+					if (type == GenomeTrack::FIXED_BIN) {
+						GenomeTrackFixedBin src_track;
+						src_track.init_read(path.c_str(), -1);
+						if (src_track.get_bin_size() >= 1u << 27)
+							continue;
+					}
+					src_any_file = path;
+					src_track_type = type;
+					break;
+				} catch (TGLException &) {  // not a file of a track
+				}
+			}
+		}
+		if (src_track_type == GenomeTrack::NUM_TYPES)
+			src_track_type = GenomeTrack::get_type(src_files);
+		if (no_src_chroms) {
+			char msg[1000];
+			snprintf(msg, sizeof(msg), "None of the source track's chromosomes is a source chromosome of the chain (%s%s); the result is empty",
+					 src_id2chrom.empty() ? "the chain is empty" : "for example ",
+					 src_id2chrom.empty() ? "" : src_id2chrom.front().c_str());
+			add_pending_diagnostic(_envir, "warning", msg);
+		}
 
 		string dirname = create_track_dir(_envir, track);
 
-		const GenomeTrack::ChromFiles src_files(src_chromkey, src_track_dir);
-		GenomeTrack::Type src_track_type = GenomeTrack::get_type(src_files);
 		// two files of a chromosome are an error here, not a chromosome missing in the source below
 		if (GenomeTrack::is_1d(src_track_type))
 			src_files.chromids();
@@ -729,6 +774,7 @@ SEXP gtrack_liftover(SEXP _track,
 			GIntervals tgt_intervals;
 			vector<ChainMappingMetadata> mapping_meta;
 			unsigned binsize = 0;
+			int64_t src_item = 0;  // the source bins / intervals read so far, of all the chromosomes
 
 			Progress_reporter progress;
 			progress.init(src_id2chrom.size() + iu.get_chromkey().get_num_chroms(), 1);
@@ -746,20 +792,17 @@ SEXP gtrack_liftover(SEXP _track,
 						continue;
 					}
 
-					try {
-						snprintf(filename, sizeof(filename), "%s", src_files.path(src_chromid_in_chain).c_str());
-						src_track.init_read(filename, chromid_to_use);
-						if (binsize > 0 && binsize != src_track.get_bin_size()) {
-							char filename2[FILENAME_MAX];
-							snprintf(filename2, sizeof(filename2), "%s", src_files.path(src_chromid_in_chain - 1).c_str());
-							TGLError("Binsize of track file %s differs from the binsize of track file %s (%d vs. %d)",
-									filename, filename2, src_track.get_bin_size(), binsize);
-						} else
-							binsize = src_track.get_bin_size();
-					} catch (TGLException &) {  // some of source chroms might be missing, this is normal
+					if (!src_indexed && !src_files.exists(src_chromid_in_chain)) {  // some of source chroms might be missing, this is normal
 						progress.report(1);
 						continue;
 					}
+
+					snprintf(filename, sizeof(filename), "%s", src_files.path(src_chromid_in_chain).c_str());
+					src_track.init_read(filename, chromid_to_use);
+					if (binsize > 0 && binsize != src_track.get_bin_size())
+						TGLError("Binsize of track file %s differs from the binsize of the files of other chromosomes (%d vs. %d)",
+								filename, (int)src_track.get_bin_size(), (int)binsize);
+					binsize = src_track.get_bin_size();
 
 					GInterval src_interval(src_chromid_in_chain, 0, src_track.get_bin_size(), 0);
 					ChainIntervals::const_iterator hint = chain_intervs.begin();
@@ -772,16 +815,19 @@ SEXP gtrack_liftover(SEXP _track,
 						if (!tgt_intervals.empty() && mapping_meta.size() != tgt_intervals.size())
 							TGLError("Metadata size mismatch: %zu vs %" PRIu64, mapping_meta.size(), tgt_intervals.size());
 						for (size_t idx = 0; idx < tgt_intervals.size(); ++idx) {
-							// Aggregation dedup key = (chain id, source bin index i). Pieces of
+							// Aggregation dedup key = (chain id, source bin index src_item). Pieces of
 							// the SAME source bin split by "agg" target segmentation share the key
 							// (counted once), while DIFFERENT source bins of the same chain that
 							// land in one target bin stay distinct and are aggregated. Keying by
 							// chain_id alone collapsed them, returning only the first bin's value.
+							// The index runs over all the chromosomes: two chains of joined chain
+							// files may have the same id on two source chromosomes.
 							// (Mirrors IntervalsLiftover's (chain_id, interval_id) key.)
-							int64_t agg_key = ((int64_t)mapping_meta[idx].chain_id << 32) ^ (int64_t)i;
+							int64_t agg_key = ((int64_t)mapping_meta[idx].chain_id << 32) ^ src_item;
 							chrom_intervals[tgt_intervals[idx].chromid].push_back(GIntervalVal(tgt_intervals[idx], val, agg_key));
 						}
 
+						++src_item;
 						src_interval.start += src_track.get_bin_size();
 						src_interval.end += src_track.get_bin_size();
 						check_interrupt();
@@ -800,13 +846,13 @@ SEXP gtrack_liftover(SEXP _track,
 						continue;
 					}
 
-					try {
-						snprintf(filename, sizeof(filename), "%s", src_files.path(src_chromid_in_chain).c_str());
-						src_track.init_read(filename, chromid_to_use);
-					} catch (TGLException &) {  // some of source chroms might be missing, this is normal
+					if (!src_indexed && !src_files.exists(src_chromid_in_chain)) {  // some of source chroms might be missing, this is normal
 						progress.report(1);
 						continue;
 					}
+
+					snprintf(filename, sizeof(filename), "%s", src_files.path(src_chromid_in_chain).c_str());
+					src_track.init_read(filename, chromid_to_use);
 
 					const GIntervals &src_intervals = src_track.get_intervals();
 					const vector<float> &vals = src_track.get_vals();
@@ -821,11 +867,12 @@ SEXP gtrack_liftover(SEXP _track,
 						mapping_meta.clear();
 						hint = chain_intervs.map_interval(remapped_interval, tgt_intervals, hint, &mapping_meta);
 						for (size_t idx = 0; idx < tgt_intervals.size(); ++idx) {
-							// Dedup key = (chain id, source interval index i); see the FIXED_BIN
+							// Dedup key = (chain id, source interval index src_item); see the FIXED_BIN
 							// path above. Keeps distinct source intervals of one chain separate.
-							int64_t agg_key = ((int64_t)mapping_meta[idx].chain_id << 32) ^ (int64_t)i;
+							int64_t agg_key = ((int64_t)mapping_meta[idx].chain_id << 32) ^ src_item;
 							chrom_intervals[tgt_intervals[idx].chromid].push_back(GIntervalVal(tgt_intervals[idx], vals[i], agg_key));
 						}
+						++src_item;
 						check_interrupt();
 					}
 
@@ -833,6 +880,14 @@ SEXP gtrack_liftover(SEXP _track,
 				}
 			} else
 				TGLError("Source track type %s is currently not supported in liftover", GenomeTrack::TYPE_NAMES[src_track_type]);
+
+			// The chain names no chromosome of a dense source: its bin size, of any chromosome (init_read
+			// gives it for one that an indexed track lacks), so that a track of empty bins is written
+			if (src_track_type == GenomeTrack::FIXED_BIN && !binsize) {
+				GenomeTrackFixedBin src_track;
+				src_track.init_read(src_any_file.empty() ? (string(src_track_dir) + "/track.dat").c_str() : src_any_file.c_str(), -1);
+				binsize = src_track.get_bin_size();
+			}
 
 			// Process collected intervals for each chromosome, sort and save to track files.
 			//
@@ -1077,14 +1132,14 @@ SEXP gtrack_liftover(SEXP _track,
 						continue;
 					}
 
-					try {
-						snprintf(filename, sizeof(filename), "%s", src_files.path(chromid1, chromid2).c_str());
-						src_track->init_read(filename, read_chromid1, read_chromid2);
-						if (!src_track->has_data_for_pair()) {
-							progress.report(1);
-							continue;
-						}
-					} catch (TGLException &) {  // some of source chroms might be missing, this is normal
+					if (!src_indexed && !src_files.exists(chromid1, chromid2)) {  // some of source chroms might be missing, this is normal
+						progress.report(1);
+						continue;
+					}
+
+					snprintf(filename, sizeof(filename), "%s", src_files.path(chromid1, chromid2).c_str());
+					src_track->init_read(filename, read_chromid1, read_chromid2);
+					if (!src_track->has_data_for_pair()) {
 						progress.report(1);
 						continue;
 					}
@@ -1217,6 +1272,26 @@ SEXP gtrack_liftover(SEXP _track,
 				}
 
 				progress.report(1);
+			}
+
+			// Nothing is lifted: a file without objects, by which the track is a 2D track of its type
+			if (buffered_intervs.empty()) {
+				snprintf(filename, sizeof(filename), "%s/%s", dirname.c_str(), GenomeTrack::get_2d_filename(iu.get_chromkey(), 0, 0).c_str());
+				int64_t chrom_size = iu.get_chromkey().get_chrom_size(0);
+
+				if (src_track_type == GenomeTrack::RECTS) {
+					RectsQuadTree qtree;
+					qtree.reset(0, 0, chrom_size, chrom_size);
+					GenomeTrackRectsRects gtrack(iu.get_track_chunk_size(), iu.get_track_num_chunks());
+					gtrack.init_write(filename, 0, 0);
+					gtrack.write(qtree);
+				} else {
+					PointsQuadTree qtree;
+					qtree.reset(0, 0, chrom_size, chrom_size);
+					GenomeTrackRectsPoints gtrack(iu.get_track_chunk_size(), iu.get_track_num_chunks());
+					gtrack.init_write(filename, 0, 0);
+					gtrack.write(qtree);
+				}
 			}
 
 			progress.report_last();

@@ -1,3 +1,6 @@
+#include <cstdint>
+#include <limits>
+
 #include "rdbutils.h"
 #include "BinsManager.h"
 
@@ -16,7 +19,7 @@ BinsManager::BinsManager(SEXP _breaks, SEXP _include_lowest)
 	m_include_lowest = LOGICAL(_include_lowest)[0];
 	m_bin_finders.reserve(num_breaks_sets);
 	m_track_mult.resize(num_breaks_sets);
-	m_totalbins = 1;
+	uint64_t totalbins = 1;
 
 	for (unsigned i = 0; i < num_breaks_sets; ++i) {
 		SEXP breaks = VECTOR_ELT(_breaks, i);
@@ -28,9 +31,13 @@ BinsManager::BinsManager(SEXP _breaks, SEXP _include_lowest)
 
 		m_bin_finders.back().init(num_vector(breaks), m_include_lowest);
 
-		m_totalbins *= m_bin_finders.back().get_numbins();
+		// the index of a bin is an int (vals2idx)
+		totalbins *= m_bin_finders.back().get_numbins();
+		if (totalbins > (uint64_t)numeric_limits<int>::max())
+			TGLError<BinsManager>("The breaks define too many bins (over %d)", numeric_limits<int>::max());
 		m_track_mult[i] = !i ? 1 : m_track_mult[i - 1] * m_bin_finders[i - 1].get_numbins();
 	}
+	m_totalbins = (unsigned)totalbins;
 }
 
 void BinsManager::set_dims(SEXP dim, SEXP dimnames) const

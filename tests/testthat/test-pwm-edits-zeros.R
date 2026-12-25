@@ -188,3 +188,28 @@ test_that("pwm.edit_distance.lse with zeros agrees with a search over every sequ
         }
     }
 })
+
+test_that("pwm.edit_distance.lse is exact at thresholds close to the best score of one substitution", {
+    local_db_state()
+    gdb.init_examples()
+    withr::local_seed(60427)
+    pssm <- matrix(0.1, 4, 4, dimnames = list(NULL, BASES)) + diag(0.6, 4)
+    lse <- function(seqs) gseq.pwm(seqs, pssm, mode = "lse", bidirect = FALSE, extend = FALSE, prior = 0)
+    n <- 0
+    for (start in sample(400000, 60)) {
+        iv <- gintervals(1, start, start + 30)
+        ref <- toupper(gseq.extract(iv))
+        if (grepl("[^ACGT]", ref)) next
+        alts <- unlist(lapply(1:30, function(i) paste0(substr(ref, 1, i - 1), BASES, substring(ref, i + 1))))
+        best <- max(lse(alts))
+        if (best - lse(ref) < 0.05) next
+        for (off in c(-3e-4, 3e-4)) {
+            gvtrack.create("v", NULL, "pwm.edit_distance.lse",
+                pssm = pssm, score.thresh = best + off, score.min = -Inf, bidirect = FALSE, extend = FALSE, prior = 0
+            )
+            expect_identical(gextract("v", iv, iterator = iv)$v == 1, off < 0, info = paste(start, off))
+        }
+        n <- n + 1
+    }
+    expect_gt(n, 20)
+})

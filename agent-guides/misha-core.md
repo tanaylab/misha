@@ -57,7 +57,7 @@ gvtrack.create("k27_flank", src="epi.k27me3.es", func="sum",
 
 Common aggregators (`func=`): `sum`, `area`, `avg` (alias `mean`), `max`, `min`, `lse` (log-sum-exp), `stddev` (alias `std`), `quantile`, `global.percentile.max`, `weighted.sum`. Non-track sources: `distance` / `distance.center` / `distance.edge` (three distance-to-nearest-interval flavors - see [§4.3](#43-distance-flavors)), `pwm` / `pwm.max` / `pwm.edit_distance` (PSSM energies - see [misha-advanced.md](misha-advanced.md)), `kmer.frac` (sequence content).
 
-For 2D: window args become `sshift1=, eshift1=, sshift2=, eshift2=`. To bind a 1D vtrack to one axis of a 2D iteration: `dim = 1` or `dim = 2`.
+For 2D, `gvtrack.create()` takes no window args: set them with `gvtrack.iterator.2d(name, sshift1=, eshift1=, sshift2=, eshift2=)`. To bind a 1D vtrack to one axis of a 2D iteration: `dim = 1` or `dim = 2`.
 
 Re-creating a vtrack name silently overwrites - no `gvtrack.rm` needed first.
 
@@ -503,7 +503,7 @@ per_peak <- gextract(c("k27_flank", "atac_summit", "ctcf_max"),
                      intervals = peaks, iterator = peaks)
 ```
 
-**Window placement.** Symmetric `sshift = -W, eshift = W` is the default. For asymmetric (upstream-only DI, strand-bias diagnostics) use `sshift = -W, eshift = 0` or `sshift = 0, eshift = W`. Point-sample at the iterator bin: omit shift args. 2D rectangle: `sshift1=, eshift1=, sshift2=, eshift2=`.
+**Window placement.** Symmetric `sshift = -W, eshift = W` is the default. For asymmetric (upstream-only DI, strand-bias diagnostics) use `sshift = -W, eshift = 0` or `sshift = 0, eshift = W`. Point-sample at the iterator bin: omit shift args. 2D rectangle: `gvtrack.iterator.2d(name, sshift1=, eshift1=, sshift2=, eshift2=)`.
 
 **Avoid:**
 - `gvtrack.create(...); gvtrack.iterator(name, sshift=, eshift=)` as two calls - current misha takes `sshift / eshift` directly in `gvtrack.create`. The two-call form is legacy.

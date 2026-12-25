@@ -15,7 +15,7 @@
 
 // -------------------- BinFinder  -----------------------
 // BinFinder is used to convert a value to bin given the division of break points.
-// If the bin size is identical for all bins the complexity is O(1), otherwise it is O(logN).
+// If the breaks are evenly spaced (see m_inv_binsize) the complexity is O(1), otherwise it is O(logN).
 //
 // !!!!!!!!! IN CASE OF ERROR THIS CLASS THROWS TGLException  !!!!!!!!!!!!!!!!
 
@@ -44,7 +44,9 @@ public:
 
 private:
 	std::vector<double> m_breaks;
-	double              m_binsize{0};  // 0 if binsize is not the same for all the bins
+	// (val - m_breaks[0]) * m_inv_binsize is the position of val among the breaks, and that of break i
+	// is within 1/4 of i. 0 if the breaks are not evenly spaced.
+	double              m_inv_binsize{0};
 	bool                m_include_lowest{false};
     bool                m_right{true};
 };
@@ -61,8 +63,11 @@ inline int BinFinder::val2bin(double val) const
     	if (std::isnan(val) || val <= m_breaks.front() || val > m_breaks.back())
     		return -1;
 
-    	if (m_binsize) // are we using the same bin size for all bins?
-    		return std::min((int)ceil((val - m_breaks.front()) / (double)m_binsize) - 1, (int)get_numbins() - 1);
+    	if (m_inv_binsize) { // are we using the same bin size for all bins?
+    		// The position is rounded, so a comparison with the nearest break decides.
+    		int nearest = (int)((val - m_breaks.front()) * m_inv_binsize + 0.5);
+    		return nearest - (val <= m_breaks[nearest]);
+    	}
 
     	// perform binary search
     	unsigned start_bin = 0;
@@ -86,8 +91,10 @@ inline int BinFinder::val2bin(double val) const
     if (std::isnan(val) || val < m_breaks.front() || val >= m_breaks.back())
         return -1;
 
-    if (m_binsize) // are we using the same bin size for all bins?
-        return (int)((val - m_breaks.front()) / m_binsize);
+    if (m_inv_binsize) { // are we using the same bin size for all bins?
+        int nearest = (int)((val - m_breaks.front()) * m_inv_binsize + 0.5);
+        return nearest - (val < m_breaks[nearest]);
+    }
 
     // perform binary search
     unsigned start_bin = 0;

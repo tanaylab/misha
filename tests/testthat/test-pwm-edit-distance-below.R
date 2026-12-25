@@ -1434,7 +1434,7 @@ test_that("pwm.edit_distance.lse direction=below needs edits when score is above
     lse_score <- lse_result$v_lse_score[1]
 
     # Set threshold well below the LSE score so edits are needed
-    low_thresh <- lse_score - 10.0
+    low_thresh <- lse_score - 3.0 # (no edits reach 5 below)
     gvtrack.create("v_lse_below_hard", NULL,
         func = "pwm.edit_distance.lse",
         pssm = pssm, score.thresh = low_thresh,
@@ -1446,11 +1446,7 @@ test_that("pwm.edit_distance.lse direction=below needs edits when score is above
     result <- gextract("v_lse_below_hard", test_interval, iterator = test_interval)
 
     # Should need at least 1 edit since the score is above threshold
-    if (!is.na(result$v_lse_below_hard[1])) {
-        expect_true(result$v_lse_below_hard[1] >= 1,
-            info = paste("LSE score", lse_score, "above threshold", low_thresh, "should need edits")
-        )
-    }
+    expect_gte(result$v_lse_below_hard[1], 1)
 })
 
 test_that("pwm.edit_distance.lse direction=below returns 0 when already below", {
@@ -1613,7 +1609,7 @@ test_that("pwm.edit_distance.lse.pos direction=below returns valid position", {
     lse_score <- lse_result$v_lse_score[1]
 
     # Set threshold below the LSE score so edits are needed
-    threshold <- lse_score - 5.0
+    threshold <- lse_score - 3.0
 
     gvtrack.create("v_lse_below_edist", NULL,
         func = "pwm.edit_distance.lse",
@@ -1639,27 +1635,10 @@ test_that("pwm.edit_distance.lse.pos direction=below returns valid position", {
     edist_val <- result$v_lse_below_edist[1]
     pos_val <- result$v_lse_below_pos[1]
 
-    # If edit distance is not NA, position should also not be NA
-    if (!is.na(edist_val) && edist_val >= 1) {
-        expect_false(is.na(pos_val),
-            info = "Position should be defined when edits are needed"
-        )
-        # Position should be a valid 1-based offset within the interval
-        interval_len <- test_interval$end - test_interval$start
-        expect_true(pos_val >= 1,
-            info = paste("Position", pos_val, "should be >= 1")
-        )
-        expect_true(pos_val <= interval_len,
-            info = paste("Position", pos_val, "should be within interval length", interval_len)
-        )
-    }
-
-    # If already below (0 edits), position is typically NA
-    if (!is.na(edist_val) && edist_val == 0) {
-        expect_true(is.na(pos_val),
-            info = "Position should be NA when no edits are needed"
-        )
-    }
+    expect_gte(edist_val, 1)
+    # a 1-based offset within the interval
+    expect_gte(abs(pos_val), 1)
+    expect_lte(abs(pos_val), test_interval$end - test_interval$start)
 })
 
 test_that("pwm.edit_distance.lse direction=below edit count is consistent with max-mode below", {
@@ -1883,7 +1862,7 @@ test_that("pwm.edit_distance.lse direction=below with max_edits cap", {
         pssm = pssm, bidirect = FALSE, extend = FALSE, prior = 0
     )
     lse_result <- gextract("v_lse_score", test_interval, iterator = test_interval)
-    threshold <- lse_result$v_lse_score[1] - 8.0
+    threshold <- lse_result$v_lse_score[1] - 3.0
 
     # Unlimited edits
     gvtrack.create("v_lse_below_unlim", NULL,
@@ -1921,29 +1900,10 @@ test_that("pwm.edit_distance.lse direction=below with max_edits cap", {
     max1 <- result$v_lse_below_max1[1]
     max5 <- result$v_lse_below_max5[1]
 
-    # If unlimited finds a solution, capped versions should find the same or NA
-    if (!is.na(unlim)) {
-        if (unlim <= 1) {
-            expect_equal(max1, unlim, tolerance = 1e-6)
-        } else {
-            expect_true(is.na(max1),
-                info = paste("max_edits=1 should be NA when unlimited needs", unlim)
-            )
-        }
-
-        if (unlim <= 5) {
-            expect_equal(max5, unlim, tolerance = 1e-6)
-        } else {
-            expect_true(is.na(max5),
-                info = paste("max_edits=5 should be NA when unlimited needs", unlim)
-            )
-        }
-    }
-
-    # Non-negative when not NA
-    if (!is.na(unlim)) expect_true(unlim >= 0)
-    if (!is.na(max1)) expect_true(max1 >= 0)
-    if (!is.na(max5)) expect_true(max5 >= 0)
+    # more edits than the caps are needed
+    expect_gt(unlim, 5)
+    expect_true(is.na(max1))
+    expect_true(is.na(max5))
 })
 
 # ============================================================================

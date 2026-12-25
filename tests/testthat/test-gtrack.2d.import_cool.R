@@ -126,6 +126,7 @@ contacts_track <- function(value, n = 4000) {
     y <- floor(runif(n) * sizes[c2])
     y <- ifelse(c1 == c2 & runif(n) < 0.7, pmax(x - sample.int(9000, n, replace = TRUE), 0), y)
     f <- withr::local_tempfile()
+    withr::local_options(scipen = 100) # (write.table() writes 1e+05 otherwise)
     write.table(data.frame(
         chrom1 = c1, start1 = x, end1 = x + 1, chrom2 = c2, start2 = y, end2 = y + 1, value = value(n)
     ), f, sep = "\t", quote = FALSE, row.names = FALSE)

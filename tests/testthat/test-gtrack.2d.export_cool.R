@@ -9,6 +9,7 @@ TRACKS <- c("cool_a", "cool_b", "cool_c")
 make_track <- function(name, df, contacts = TRUE) {
     f <- tempfile(fileext = ".tsv")
     on.exit(unlink(f))
+    withr::local_options(scipen = 100) # (write.table() writes 1e+05 otherwise)
     write.table(df, f, sep = "\t", quote = FALSE, row.names = FALSE, na = "NaN")
     suppressMessages(if (contacts) gtrack.2d.import_contacts(name, "", f) else gtrack.2d.import(name, "", f))
 }

@@ -93,19 +93,11 @@ test_that("value-based vtrack works with gscreen like original track", {
 
     # Test gscreen with threshold
     test_region <- gintervals("chr1", 0, 10000)
-    track_screen <- gscreen("test.sparse > 0.5", intervals = test_region, iterator = test_region)
-    vtrack_screen <- gscreen("test.sparse.screen.vt > 0.5", intervals = test_region, iterator = test_region)
+    track_screen <- gscreen("test.sparse > 0.3", intervals = test_region, iterator = test_region)
+    vtrack_screen <- gscreen("test.sparse.screen.vt > 0.3", intervals = test_region, iterator = test_region)
 
-    # Both should return the same intervals (or both NULL)
-    if (is.null(track_screen) && is.null(vtrack_screen)) {
-        expect_true(TRUE)
-    } else {
-        expect_equal(nrow(track_screen), nrow(vtrack_screen))
-        if (nrow(track_screen) > 0) {
-            expect_equal(track_screen$start, vtrack_screen$start)
-            expect_equal(track_screen$end, vtrack_screen$end)
-        }
-    }
+    expect_equal(nrow(track_screen), 1)
+    expect_equal(vtrack_screen, track_screen)
 
     gvtrack.rm("test.sparse.screen.vt")
 })
