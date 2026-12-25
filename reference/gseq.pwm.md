@@ -88,7 +88,8 @@ gseq.pwm(
 
 - spat.factor:
 
-  numeric vector; spatial weighting factors (optional)
+  numeric vector of finite values that are not negative; spatial
+  weighting factors (optional)
 
 - spat.bin:
 
@@ -133,8 +134,9 @@ gseq.pwm(
   character string; how to score the characters listed in
   `neutral_chars`. One of `"average"` (the column's mean
   log-probability), `"log_quarter"` (always `log(1/4)`), or `"na"`
-  (return NA when one is in the scanning window). Has no effect when
-  `neutral_chars` is empty.
+  (return NA for the sequence, in every mode, when one stands anywhere
+  in a scanned window, also next to a character that is not scored). Has
+  no effect when `neutral_chars` is empty.
 
 - prior:
 

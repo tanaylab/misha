@@ -7,7 +7,8 @@ archive. The model's iterator (`model$iterator`), which
 [`gsynth.sample`](https://tanaylab.github.io/misha/reference/gsynth.sample.md)
 and
 [`gsynth.score`](https://tanaylab.github.io/misha/reference/gsynth.score.md)
-use, is saved when it is a bin size.
+use, is saved when it is a bin size. A write that fails is an error and
+leaves what was at `file` as it was.
 
 ## Usage
 

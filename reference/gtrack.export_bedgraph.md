@@ -61,7 +61,8 @@ The function supports physical tracks, virtual tracks, and arbitrary
 track expressions (e.g. `"dense_track * 2"`). 2D tracks are not
 supported.
 
-If the output file path ends in `.gz`, the output is gzip-compressed.
+If the output file path ends in `.gz`, the output is gzip-compressed. A
+write that fails is an error and leaves what was at `file` as it was.
 
 ## See also
 

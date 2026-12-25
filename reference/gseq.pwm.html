@@ -133,7 +133,7 @@ w - 1 also scores windows that start after <code>end_pos</code>.</p></dd>
 
 
 <dt id="arg-spat-factor">spat.factor<a class="anchor" aria-label="anchor" href="#arg-spat-factor"></a></dt>
-<dd><p>numeric vector; spatial weighting factors (optional)</p></dd>
+<dd><p>numeric vector of finite values that are not negative; spatial weighting factors (optional)</p></dd>
 
 
 <dt id="arg-spat-bin">spat.bin<a class="anchor" aria-label="anchor" href="#arg-spat-bin"></a></dt>
@@ -174,8 +174,9 @@ virtual tracks. Pass e.g. <code>c("N", "n", "*")</code> to score them.</p></dd>
 <dt id="arg-neutral-chars-policy">neutral_chars_policy<a class="anchor" aria-label="anchor" href="#arg-neutral-chars-policy"></a></dt>
 <dd><p>character string; how to score the characters listed in
 <code>neutral_chars</code>. One of <code>"average"</code> (the column's mean log-probability),
-<code>"log_quarter"</code> (always <code>log(1/4)</code>), or <code>"na"</code> (return NA when one is in the
-scanning window). Has no effect when <code>neutral_chars</code> is empty.</p></dd>
+<code>"log_quarter"</code> (always <code>log(1/4)</code>), or <code>"na"</code> (return NA for the
+sequence, in every mode, when one stands anywhere in a scanned window, also next to a
+character that is not scored). Has no effect when <code>neutral_chars</code> is empty.</p></dd>
 
 
 <dt id="arg-prior">prior<a class="anchor" aria-label="anchor" href="#arg-prior"></a></dt>

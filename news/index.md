@@ -60,6 +60,57 @@
 
 #### Fixes
 
+- [`gtrack.export_bedgraph()`](https://tanaylab.github.io/misha/reference/gtrack.export_bedgraph.md)
+  and
+  [`gsynth.save()`](https://tanaylab.github.io/misha/reference/gsynth.save.md)
+  report a failed write (a full disk, a quota) and leave what was at the
+  path as it was; a truncated `.gz` file or model was left behind a call
+  that returned normally.
+- `gsynth.save(compress = TRUE)` saves to the name it is given; a name
+  without an extension got `.zip` added.
+- **Behavior fix:**
+  [`gtrack.create_pwm_energy()`](https://tanaylab.github.io/misha/reference/gtrack.create_pwm_energy.md)
+  reads the rows of a PSSM set’s `.data` file in any order; rows out of
+  order gave the track of another motif. Text, negative values or
+  positions, and a motif without data are errors.
+- [`gdb.create()`](https://tanaylab.github.io/misha/reference/gdb.create.md)
+  reads FASTA files with CR line ends, and refuses sequence before the
+  first header and contig names over 1024 characters.
+- An import of a bgzipped text file that does not end with the BGZF
+  end-of-file block warns that the file may be cut short.
+- [`gtrack.info()`](https://tanaylab.github.io/misha/reference/gtrack.info.md)
+  of a track with a damaged index is an error.
+- [`gtrack.import()`](https://tanaylab.github.io/misha/reference/gtrack.import.md)
+  refuses an empty coordinate in a tab-delimited file; an empty start
+  was read as 0.
+- [`gtrack.import_set()`](https://tanaylab.github.io/misha/reference/gtrack.import_set.md)
+  reports a failed file that has the name of an imported file of another
+  directory.
+- The import, export and `file =` arguments accept paths that start with
+  `~`.
+- [`gseq.pwm()`](https://tanaylab.github.io/misha/reference/gseq.pwm.md)
+  takes an integer `spat.factor`, whose error left Ctrl-C disabled for
+  the rest of the session, and refuses missing, infinite and negative
+  factors.
+- [`gseq.pwm()`](https://tanaylab.github.io/misha/reference/gseq.pwm.md),
+  [`gseq.kmer()`](https://tanaylab.github.io/misha/reference/gseq.kmer.md)
+  and
+  [`gseq.pwm_edits()`](https://tanaylab.github.io/misha/reference/gseq.pwm_edits.md):
+  `neutral_chars` and `gap_chars` may be in lower case, `spat.min`,
+  `spat.max` and `extend` near the largest integer do not overflow,
+  empty results have the columns of the others, and intervals named by a
+  chromosome alias are clipped at the chromosome end.
+- **Behavior fix:** `gseq.pwm(neutral_chars_policy = "na")` returns `NA`
+  for a sequence with one of `neutral_chars` anywhere in a scanned
+  window, as documented. After another character that is not scored
+  (`"RAN"` with `neutral_chars = "N"`) the window was left out instead.
+  The other policies and calls without `neutral_chars` do not change.
+- [`gvtrack.create()`](https://tanaylab.github.io/misha/reference/gvtrack.create.md)
+  of a potts function accepts `e =` as an argument.
+- [`gseq.kmer.dist()`](https://tanaylab.github.io/misha/reference/gseq.kmer.dist.md)
+  counts the k-mers of intervals of 2^31 bases or more, and
+  [`gintervals.to_mat()`](https://tanaylab.github.io/misha/reference/gintervals.to_mat.md)
+  labels coordinates over 2^31.
 - **Behavior fix:**
   [`gsynth.random()`](https://tanaylab.github.io/misha/reference/gsynth.random.md),
   [`gsynth.sample()`](https://tanaylab.github.io/misha/reference/gsynth.sample.md)
@@ -515,8 +566,6 @@
 - [`gtrack.copy()`](https://tanaylab.github.io/misha/reference/gtrack.copy.md)
   without `overwrite = TRUE` is an error when another session creates
   the destination track during the copy; it replaced that track.
-- `gtrack.array.extract(file = )`, and `gextract(file = )` of a small
-  result, report a failed write.
 - A damaged count in the file of an array track is an error; it could
   end the R session.
 - **Behavior fix:** virtual tracks of one indexed dense or sparse track

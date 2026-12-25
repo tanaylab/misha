@@ -103,7 +103,8 @@ tab-separated: chrom, start, end, value). NaN values are omitted from
 the output.</p>
 <p>The function supports physical tracks, virtual tracks, and arbitrary track
 expressions (e.g. <code>"dense_track * 2"</code>). 2D tracks are not supported.</p>
-<p>If the output file path ends in <code>.gz</code>, the output is gzip-compressed.</p>
+<p>If the output file path ends in <code>.gz</code>, the output is gzip-compressed.
+A write that fails is an error and leaves what was at <code>file</code> as it was.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

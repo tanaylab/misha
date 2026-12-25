@@ -71,6 +71,32 @@
 <div class="section level4">
 <h4 id="fixes-development-version">Fixes<a class="anchor" aria-label="anchor" href="#fixes-development-version"></a></h4>
 <ul><li>
+<code><a href="../reference/gtrack.export_bedgraph.html">gtrack.export_bedgraph()</a></code> and <code><a href="../reference/gsynth.save.html">gsynth.save()</a></code> report a failed write (a full disk, a quota) and leave what was at the path as it was; a truncated <code>.gz</code> file or model was left behind a call that returned normally.</li>
+<li>
+<code>gsynth.save(compress = TRUE)</code> saves to the name it is given; a name without an extension got <code>.zip</code> added.</li>
+<li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gtrack.create_pwm_energy.html">gtrack.create_pwm_energy()</a></code> reads the rows of a PSSM set’s <code>.data</code> file in any order; rows out of order gave the track of another motif. Text, negative values or positions, and a motif without data are errors.</li>
+<li>
+<code><a href="../reference/gdb.create.html">gdb.create()</a></code> reads FASTA files with CR line ends, and refuses sequence before the first header and contig names over 1024 characters.</li>
+<li>An import of a bgzipped text file that does not end with the BGZF end-of-file block warns that the file may be cut short.</li>
+<li>
+<code><a href="../reference/gtrack.info.html">gtrack.info()</a></code> of a track with a damaged index is an error.</li>
+<li>
+<code><a href="../reference/gtrack.import.html">gtrack.import()</a></code> refuses an empty coordinate in a tab-delimited file; an empty start was read as 0.</li>
+<li>
+<code><a href="../reference/gtrack.import_set.html">gtrack.import_set()</a></code> reports a failed file that has the name of an imported file of another directory.</li>
+<li>The import, export and <code>file =</code> arguments accept paths that start with <code>~</code>.</li>
+<li>
+<code><a href="../reference/gseq.pwm.html">gseq.pwm()</a></code> takes an integer <code>spat.factor</code>, whose error left Ctrl-C disabled for the rest of the session, and refuses missing, infinite and negative factors.</li>
+<li>
+<code><a href="../reference/gseq.pwm.html">gseq.pwm()</a></code>, <code><a href="../reference/gseq.kmer.html">gseq.kmer()</a></code> and <code><a href="../reference/gseq.pwm_edits.html">gseq.pwm_edits()</a></code>: <code>neutral_chars</code> and <code>gap_chars</code> may be in lower case, <code>spat.min</code>, <code>spat.max</code> and <code>extend</code> near the largest integer do not overflow, empty results have the columns of the others, and intervals named by a chromosome alias are clipped at the chromosome end.</li>
+<li>
+<strong>Behavior fix:</strong> <code>gseq.pwm(neutral_chars_policy = "na")</code> returns <code>NA</code> for a sequence with one of <code>neutral_chars</code> anywhere in a scanned window, as documented. After another character that is not scored (<code>"RAN"</code> with <code>neutral_chars = "N"</code>) the window was left out instead. The other policies and calls without <code>neutral_chars</code> do not change.</li>
+<li>
+<code><a href="../reference/gvtrack.create.html">gvtrack.create()</a></code> of a potts function accepts <code>e =</code> as an argument.</li>
+<li>
+<code><a href="../reference/gseq.kmer.dist.html">gseq.kmer.dist()</a></code> counts the k-mers of intervals of 2^31 bases or more, and <code><a href="../reference/gintervals.to_mat.html">gintervals.to_mat()</a></code> labels coordinates over 2^31.</li>
+<li>
 <strong>Behavior fix:</strong> <code><a href="../reference/gsynth.random.html">gsynth.random()</a></code>, <code><a href="../reference/gsynth.sample.html">gsynth.sample()</a></code> and <code><a href="../reference/gsynth.replace_kmer.html">gsynth.replace_kmer()</a></code> with <code>output_format = "vector"</code> return the sequences in the order of the rows of <code>intervals</code>. Intervals not sorted by chromosome and start gave them in genome order (<code><a href="../reference/gsynth.random.html">gsynth.random()</a></code> and <code><a href="../reference/gsynth.replace_kmer.html">gsynth.replace_kmer()</a></code> over more than 1e9 bases excepted). Each interval gets the same sequence as before. Check earlier results that paired these sequences with the rows of unsorted intervals.</li>
 <li>
 <strong>Behavior fix:</strong> <code><a href="../reference/gsynth.random.html">gsynth.random()</a></code> and <code><a href="../reference/gsynth.sample.html">gsynth.sample()</a></code> do not draw a base of probability 0. The last base, T, was drawn about once in 3e7 bases whatever its probability; only these bases change for a given seed, with the few that follow them in <code><a href="../reference/gsynth.sample.html">gsynth.sample()</a></code>.</li>
@@ -264,8 +290,6 @@
 <code><a href="../reference/gtrack.copy.html">gtrack.copy()</a></code> reports an error of the file system that shows only when the copy is closed; it could leave a copy with wrong values.</li>
 <li>
 <code><a href="../reference/gtrack.copy.html">gtrack.copy()</a></code> without <code>overwrite = TRUE</code> is an error when another session creates the destination track during the copy; it replaced that track.</li>
-<li>
-<code>gtrack.array.extract(file = )</code>, and <code>gextract(file = )</code> of a small result, report a failed write.</li>
 <li>A damaged count in the file of an array track is an error; it could end the R session.</li>
 <li>
 <strong>Behavior fix:</strong> virtual tracks of one indexed dense or sparse track projected with <code>gvtrack.iterator(dim = 1)</code> and <code>dim = 2</code> keep to their own chromosomes; a 2D scan over several chromosome pairs could read one of them from the wrong chromosome.</li>
