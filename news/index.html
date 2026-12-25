@@ -151,7 +151,8 @@
 </ul></div>
 <div class="section level4">
 <h4 id="performance-development-version">Performance<a class="anchor" aria-label="anchor" href="#performance-development-version"></a></h4>
-<ul><li>
+<ul><li>Calls on dense tracks (<code><a href="../reference/gextract.html">gextract()</a></code>, <code><a href="../reference/gsummary.html">gsummary()</a></code>, <code><a href="../reference/gscreen.html">gscreen()</a></code> and others) and <code><a href="../reference/gtrack.info.html">gtrack.info()</a></code> start 2-5 times faster in a genome with hundreds of contigs, such as hg38 with its 455.</li>
+<li>
 <code><a href="../reference/gtrack.exists.html">gtrack.exists()</a></code>, <code><a href="../reference/gvtrack.create.html">gvtrack.create()</a></code> and the other functions that take a track name look it up several times faster in a database of many tracks.</li>
 <li>Writes of track attributes, track variables and the other metadata files are 10-15% faster on a network file system.</li>
 <li>Calls that do little work (set operations on a few intervals, <code><a href="../reference/gvtrack.create.html">gvtrack.create()</a></code>, <code><a href="../reference/gtrack.info.html">gtrack.info()</a></code>) have less fixed overhead.</li>

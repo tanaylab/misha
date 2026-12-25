@@ -226,6 +226,14 @@
 
 #### Performance
 
+- Calls on dense tracks
+  ([`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md),
+  [`gsummary()`](https://tanaylab.github.io/misha/reference/gsummary.md),
+  [`gscreen()`](https://tanaylab.github.io/misha/reference/gscreen.md)
+  and others) and
+  [`gtrack.info()`](https://tanaylab.github.io/misha/reference/gtrack.info.md)
+  start 2-5 times faster in a genome with hundreds of contigs, such as
+  hg38 with its 455.
 - [`gtrack.exists()`](https://tanaylab.github.io/misha/reference/gtrack.exists.md),
   [`gvtrack.create()`](https://tanaylab.github.io/misha/reference/gvtrack.create.md)
   and the other functions that take a track name look it up several
