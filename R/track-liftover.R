@@ -252,7 +252,7 @@ gtrack.liftover <- function(track = NULL,
             if (.gdb.is_indexed()) {
                 track_has_files <- length(list.files(final_dir, pattern = "^[^.]")) > 0
                 if (track_has_files) {
-                    gtrack.convert_to_indexed(trackstr)
+                    .gtrack.convert_to_indexed(trackstr)
                 } else {
                     # Create empty indexed track for empty tracks
                     # This ensures gtrack.info and gextract work correctly

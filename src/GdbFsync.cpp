@@ -27,6 +27,7 @@
 #include <string>
 #include <vector>
 
+#include "GdbFsync.h"
 #include "rdbutils.h"
 
 using namespace std;
@@ -87,7 +88,95 @@ static void fsync_tree(const string &dir)
     fsync_one(dir, true);
 }
 
+void copy_file(const string &src, const string &dst, mode_t mask, bool sync)
+{
+    int in = ::open(src.c_str(), O_RDONLY);
+    if (in < 0)
+        verror("Cannot open %s: %s", src.c_str(), strerror(errno));
+
+    int out = ::open(dst.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (out < 0) {
+        int err = errno;
+        ::close(in);
+        verror("Cannot create %s: %s", dst.c_str(), strerror(err));
+    }
+
+    // The copy carries the original's permissions rather than whatever the umask happens to be.
+    struct stat st;
+    if (!::fstat(in, &st))
+        (void)::fchmod(out, st.st_mode & mask);
+
+    vector<char> buf(1 << 20);
+    while (1) {
+        ssize_t nread = ::read(in, &buf[0], buf.size());
+        if (nread < 0) {
+            if (errno == EINTR)
+                continue;
+            int err = errno;
+            ::close(in);
+            ::close(out);
+            verror("Reading %s: %s", src.c_str(), strerror(err));
+        }
+        if (!nread)
+            break;
+
+        ssize_t written = 0;
+        while (written < nread) {
+            ssize_t n = ::write(out, &buf[written], nread - written);
+            if (n < 0) {
+                if (errno == EINTR)
+                    continue;
+                int err = errno;
+                ::close(in);
+                ::close(out);
+                verror("Writing %s: %s", dst.c_str(), strerror(err));
+            }
+            written += n;
+        }
+
+        // A multi-GB track.dat must stay interruptible. check_interrupt()
+        // throws TGLException, which unwinds through the guards below and
+        // leaves the copy for R to remove.
+        try {
+            check_interrupt();
+        } catch (...) {
+            ::close(in);
+            ::close(out);
+            throw;
+        }
+    }
+
+    ::close(in);
+    // a deferred ENOSPC/EDQUOT surfaces here, reported once
+    int err = sync && fsync(out) ? errno : 0;
+    if (::close(out) && !err)
+        err = errno;
+    if (err)
+        verror("Writing %s: %s", dst.c_str(), strerror(err));
+}
+
 extern "C" {
+
+// Copies each file _src to _dest, synced, with its permission bits that the umask leaves
+SEXP gdb_copy_files(SEXP _src, SEXP _dest, SEXP _envir)
+{
+    try {
+        RdbInitializer rdb_init;
+
+        if (!Rf_isString(_src) || !Rf_isString(_dest) || Rf_length(_src) != Rf_length(_dest))
+            verror("'src' and 'dest' must be character vectors of one length");
+
+        mode_t um = umask(0);
+        umask(um);
+        for (int i = 0; i < Rf_length(_src); ++i)
+            copy_file(CHAR(STRING_ELT(_src, i)), CHAR(STRING_ELT(_dest, i)), 0777 & ~um, true);
+    } catch (TGLException &e) {
+        rerror("%s", e.msg());
+    } catch (const bad_alloc &e) {
+        rerror("Out of memory");
+    }
+    return R_NilValue;
+}
 
 SEXP gdb_fsync(SEXP _path, SEXP _recursive, SEXP _envir)
 {

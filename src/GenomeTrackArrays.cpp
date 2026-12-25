@@ -206,6 +206,10 @@ void GenomeTrackArrays::read_intervals_map()
 			TGLError<GenomeTrackArrays>("Invalid format of %s track file %s", TYPE_NAMES[ARRAYS], m_bfile.file_name().c_str());
 		}
 
+		// a damaged count is an error, not the size of an allocation
+		if (num_intervals > (uint64_t)(m_bfile.file_size() - m_bfile.tell()) / (3 * sizeof(int64_t)))
+			TGLError<GenomeTrackArrays>("Invalid format of %s track file %s", TYPE_NAMES[ARRAYS], m_bfile.file_name().c_str());
+
 		// read the intervals
 		m_intervals.resize(num_intervals);
 		m_vals_pos.resize(num_intervals);
@@ -377,6 +381,8 @@ void GenomeTrackArrays::read_array_vals(uint64_t idx)
 		unsigned num_vals = 0;
 		m_bfile.read(&num_vals, sizeof(num_vals));
 
+		if (num_vals > (uint64_t)(m_bfile.file_size() - m_bfile.tell()) / sizeof(ArrayVal))
+			TGLError<GenomeTrackArrays>("Invalid format of %s track file %s", TYPE_NAMES[ARRAYS], m_bfile.file_name().c_str());
 		m_array_vals.resize(num_vals);
 
 		if (num_vals > 0) {

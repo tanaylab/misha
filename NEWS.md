@@ -52,7 +52,7 @@
 * `ggenome.implant()` replaces its output, its `.fai` and an existing `trackdb_path` only once the new ones are complete, and reports a failed write (a full disk, a quota) instead of returning with a truncated FASTA.
 * `gsynth.replace_kmer(output_format = "fasta")` reports a failed write instead of leaving a truncated file.
 * **Behavior fix:** `gsynth.sample()` of a model trained with `pseudocount = 0` draws the base after a context its bin never saw from the model's base composition; it was always T.
-* Converting one database, track or interval set to the indexed format in two sessions at once no longer loses its sequence, values or intervals: one session waits for the other.
+* Converting one database, track or interval set to the indexed format in two sessions at once, or while `gtrack.modify()` or `gintervals.update()` changes it, no longer loses its sequence, values or intervals: one session waits for the other. PyMisha takes the same locks.
 * `gdb.install_intervals(overwrite = TRUE)` keeps the existing sets when the new ones cannot be saved, and stops on a gzip file cut short or a RepeatMasker file that is not one.
 * `gdir.rm("link/", recursive = TRUE)` removes the link, not the files it leads to.
 * `gtrack.mv()` no longer deletes a track that another session creates in the directory it leaves empty.
@@ -121,6 +121,13 @@
 * **Behavior fix:** for data frame sources `min` of infinite values is `Inf` and `max` of `-Inf` values is `-Inf`, not `NaN`.
 * **Behavior fix:** with zeros in the PSSM and `prior = 0`, `gseq.pwm_edits(direction = "below")` counts one substitution to a base of probability 0 as enough; it returned too many edits or no row.
 * **Behavior fix:** `pwm.n_mutations`, `pwm.edit_distance.lse` and `pwm.edit_distance.lse.pos` virtual tracks are right for such PSSMs too, in both directions.
+* **Behavior fix:** `gtrack.modify()` calls of several processes on one track are all kept: a call waits for the one before it. In an indexed database modifications of different chromosomes were lost, in the per-chromosome format those of one chromosome.
+* **Behavior fix:** `gtrack.smooth()` of an expression with an infinite value, such as `log2()` of 0, changes only the bins whose window holds it; many bins outside the window were `NaN` too.
+* `gtrack.smooth()` reports a disk that fills while the last bins of a chromosome are written; it ended the R session.
+* `gtrack.copy()` reports an error of the file system that shows only when the copy is closed; it could leave a copy with wrong values.
+* `gtrack.copy()` without `overwrite = TRUE` is an error when another session creates the destination track during the copy; it replaced that track.
+* `gtrack.array.extract(file = )`, and `gextract(file = )` of a small result, report a failed write.
+* A damaged count in the file of an array track is an error; it could end the R session.
 * **Behavior fix:** virtual tracks of one indexed dense or sparse track projected with `gvtrack.iterator(dim = 1)` and `dim = 2` keep to their own chromosomes; a 2D scan over several chromosome pairs could read one of them from the wrong chromosome.
 * `gextract(file = )` and `gtrack.array.extract(file = )` report a failed write, as on a full disk, also for a small file; it was lost.
 * **Behavior fix:** `gextract()` of the intervals of a 2D track with an iterator of rectangles returns in several processes the `intervalID` it returns in one; it counted from 1 in each process.

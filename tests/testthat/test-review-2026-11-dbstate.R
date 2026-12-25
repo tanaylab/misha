@@ -290,13 +290,12 @@ copy_killed_at <- function(kill_at) {
             rename(from, to)
         }, envir = .BaseNamespaceEnv)
         if (kill_at == "copy") {
-            copy <- base::file.copy
-            unlockBinding("file.copy", .BaseNamespaceEnv)
-            assign("file.copy", function(...) {
-                res <- copy(...)
-                tools::pskill(Sys.getpid(), tools::SIGKILL)
+            gcall <- misha:::.gcall
+            local_mocked_bindings(.gcall = function(...) {
+                res <- gcall(...)
+                if (identical(..1, "gdb_copy_files")) tools::pskill(Sys.getpid(), tools::SIGKILL)
                 res
-            }, envir = .BaseNamespaceEnv)
+            }, .package = "misha")
         }
         gtrack.copy("src", "orig", overwrite = TRUE)
     })
@@ -806,7 +805,7 @@ test_that("a failed gtrack.copy(overwrite = TRUE) keeps what another session put
     expect_equal(grep("^\\.trash\\.", left, value = TRUE, invert = TRUE), character(0))
 })
 
-test_that("gtrack.copy stops on a short copy instead of committing it", {
+test_that("gtrack.copy stops on a failed copy instead of committing it", {
     local_db_state()
     db <- review_db(withr::local_tempdir())
     tracks <- file.path(db, "tracks")
@@ -814,16 +813,18 @@ test_that("gtrack.copy stops on a short copy instead of committing it", {
     gtrack.create_sparse("src", "", gintervals(c("chr1", "chr2"), 100, 110), c(7, 8))
     before <- readBin(file.path(tracks, "orig.track", "track.dat"), "raw", 1e6)
 
-    # file.copy() succeeds, but the data reached the disk short (as a close error it does not report)
-    copy <- mock_base("file.copy", function(from, to, ...) {
-        res <- copy(from, to, ...)
-        if (basename(from[1]) == "track.dat") {
-            dest <- file.path(to, "track.dat")
+    # the data reached the disk short, as an error of the close reports
+    gcall <- misha:::.gcall
+    local_mocked_bindings(.gcall = function(...) {
+        res <- gcall(...)
+        if (identical(..1, "gdb_copy_files")) {
+            dest <- grep("track.dat$", ..3, value = TRUE)
             writeBin(readBin(dest, "raw", 8), dest)
+            stop("Failed to write ", dest)
         }
         res
-    })
-    expect_error(gtrack.copy("src", "orig", overwrite = TRUE), "incomplete")
+    }, .package = "misha")
+    expect_error(gtrack.copy("src", "orig", overwrite = TRUE), "Failed to copy")
     expect_equal(readBin(file.path(tracks, "orig.track", "track.dat"), "raw", 1e6), before)
 })
 
