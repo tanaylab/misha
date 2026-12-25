@@ -34,7 +34,9 @@
     # before recreate-at-same-path resurrects a stale entry.
     .gdb.invalidate_dir_cache(path)
 
-    if (async) {
+    # A single file (a small interval set) is removed here: starting a process to remove it takes
+    # tens of milliseconds, and removing it a fraction of one.
+    if (async && dir.exists(trash)) {
         cmd <- sprintf("nohup rm -rf -- %s >/dev/null 2>&1 &", shQuote(trash))
         rc <- system(cmd, wait = FALSE, ignore.stdout = TRUE, ignore.stderr = TRUE)
         if (rc != 0) {
