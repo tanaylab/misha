@@ -1,9 +1,10 @@
-# Calls the C++ entry point .NAME, given as a string or as its registered symbol. misha's library
-# finds no routine by its name (R_forceSymbols), so a string is looked up among the symbols that
-# useDynLib() defines in the namespace.
-.gcall <- function(.NAME, ...) {
-    if (is.character(.NAME)) {
-        .NAME <- get(.NAME, envir = topenv(), inherits = FALSE)
+# Calls a C++ entry point, given as a string or as its registered symbol, with the other arguments.
+# misha's library finds no routine by its name (R_forceSymbols), so a string is looked up among the
+# symbols that useDynLib() defines in the namespace.
+.gcall <- function(...) {
+    if (is.character(..1)) {
+        routine <- get(..1, envir = topenv(), inherits = FALSE)
+        return((function(name, ...) .gcall(routine, ...))(...))
     }
 
     # The number of misha calls running in this process (this one not counted): above zero, this
@@ -89,7 +90,7 @@
     pid <- Sys.getpid()
     tryCatch(
         {
-            res <- .Call(.NAME, ...)
+            res <- .Call(...)
             if (!identical(Sys.getpid(), pid)) {
                 pskill(Sys.getpid(), SIGKILL)
             }

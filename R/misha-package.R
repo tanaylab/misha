@@ -68,7 +68,7 @@
 #'
 #'
 #' @name misha-package
-#' @importFrom utils read.csv head read.table write.table file_test
+#' @importFrom utils read.csv head read.table write.table file_test tail
 #' @importFrom stats qnorm setNames
 #' @importFrom tools pskill SIGKILL
 #' @useDynLib misha, .registration = TRUE
