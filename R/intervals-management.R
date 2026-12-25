@@ -578,15 +578,30 @@ gintervals.update <- function(intervals.set = NULL, intervals = "", chrom = NULL
         }
     }
 
-    if (.gintervals.is_bigset(intervals.set)) {
-        .gintervals.update(intervals.set, fullpath, intervals, chrom, chrom1, chrom2)
-    } else {
-        # A small set is read, changed and written back in full: under the lock of its attributes, so
-        # that an update by another process meanwhile is not lost
-        .gdb.with_attributes_lock(
-            sub("\\.interv$", ".iattr", fullpath),
+    # A small set is read, changed and written back in full, and so is the .meta of a big one: under a lock,
+    # so that an update by another process meanwhile is not lost. A set changes between big and small under the
+    # lock of the attributes of a small set, in its parent directory. A big set's files are updated under
+    # that of its own attributes, inside it: a user who cannot write to the parent directory can take it.
+    dirpath <- dirname(fullpath)
+    update <- function() {
+        if (.gintervals.is_bigset(intervals.set)) {
+            .gdb.with_attributes_lock(
+                file.path(fullpath, ".iattr"),
+                .gintervals.update(intervals.set, fullpath, intervals, chrom, chrom1, chrom2)
+            )
+            # no lock inside the set is held here: its directory is removed. Without the right to write to the
+            # parent directory the set stays big.
+            if (!.gintervals.needs_bigset(intervals.set) && file.access(dirpath, 2) == 0) {
+                .gintervals.big2small(intervals.set)
+            }
+        } else {
             .gintervals.update(intervals.set, fullpath, intervals, chrom, chrom1, chrom2)
-        )
+        }
+    }
+    if (file.access(dirpath, 2) == 0 || !.gintervals.is_bigset(intervals.set)) {
+        .gdb.with_attributes_lock(sub("\\.interv$", ".iattr", fullpath), update())
+    } else {
+        update()
     }
 
     retv <- 0 # suppress return value
@@ -594,7 +609,7 @@ gintervals.update <- function(intervals.set = NULL, intervals = "", chrom = NULL
 
 # gintervals.update() of a set at fullpath, with its arguments checked
 .gintervals.update <- function(intervals.set, fullpath, intervals, chrom, chrom1, chrom2) {
-    # big: update stats (including delete), save chrom (or delete), convert to small if needed
+    # big: update stats (including delete), save chrom (or delete)
     if (.gintervals.is_bigset(intervals.set)) {
         # The names GenomeTrack::ChromFiles maps to a chromosome: its own, its aliases (CHROM_ALIAS), and
         # these with "chr" added or removed. Its files under them other than the canonical one are removed
@@ -638,6 +653,22 @@ gintervals.update <- function(intervals.set = NULL, intervals = "", chrom = NULL
             links <- Sys.readlink(paths)
             names[file_test("-f", paths) | (!is.na(links) & nzchar(links) & !file.exists(paths))]
         }
+        # .meta lists only chromosomes that have their rows: a removed one leaves it before its file goes, and an
+        # updated one is entered once its file is written
+        save_chrom <- function(...) {
+            if (nrow(stats) > 1) {
+                rownames(stats) <- 1:nrow(stats)
+            }
+            deleted <- is.null(intervals) || nrow(intervals) == 0
+            if (deleted) {
+                .gintervals.big.save_meta(fullpath, stats, zeroline, replace = TRUE)
+            }
+            .gintervals.big.save(fullpath, intervals, ..., replace = TRUE)
+            remove_aliases(aliases, paste(c(...), collapse = "-"))
+            if (!deleted) {
+                .gintervals.big.save_meta(fullpath, stats, zeroline, replace = TRUE)
+            }
+        }
         is1d <- .gintervals.big.is1d(intervals.set)
         meta <- .gintervals.big.meta(intervals.set)
         stats <- meta$stats
@@ -663,8 +694,7 @@ gintervals.update <- function(intervals.set = NULL, intervals = "", chrom = NULL
             aliases <- setdiff(names_of(chrom), chrom)
             aliases <- exists_or_link(aliases[chrom_of(aliases) %in% chrom])
             # removed once the write succeeded: they may hold the chromosome's only data
-            .gintervals.big.save(fullpath, intervals, chrom = chrom, replace = TRUE)
-            remove_aliases(aliases, chrom)
+            save_chrom(chrom = as.character(chrom))
         } else {
             if (is.null(chrom1) || is.null(chrom2)) {
                 stop("chrom1 and chrom2 parameters must be specified", call. = FALSE)
@@ -689,17 +719,7 @@ gintervals.update <- function(intervals.set = NULL, intervals = "", chrom = NULL
             both <- both[!duplicated(k[both])]
             aliases <- exists_or_link(aliases[k[both][id1[both] == chrom1 & id2[both] == chrom2]])
             # removed once the write succeeded: they may hold the pair's only data
-            .gintervals.big.save(fullpath, intervals, chrom1 = chrom1, chrom2 = chrom2, replace = TRUE)
-            remove_aliases(aliases, paste(chrom1, chrom2, sep = "-"))
-        }
-
-        if (nrow(stats) > 1) {
-            rownames(stats) <- 1:nrow(stats)
-        }
-        .gintervals.big.save_meta(fullpath, stats, zeroline, replace = TRUE)
-
-        if (!.gintervals.needs_bigset(intervals.set)) {
-            .gintervals.big2small(intervals.set)
+            save_chrom(chrom1 = as.character(chrom1), chrom2 = as.character(chrom2))
         }
     }
 

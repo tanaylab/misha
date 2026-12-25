@@ -26,6 +26,7 @@ test_that("both counters are zero between calls", {
 # returned zero. A track expression is evaluated by R from inside the entry point's scope, so
 # the reading taken there must show the scope that is holding it.
 test_that("a reading taken inside an entry point shows the live scope", {
+    skip_if_no_test_db()
     inner <- NULL
     probe <- function(x) {
         inner <<- .glifetime_counters()
@@ -37,6 +38,7 @@ test_that("a reading taken inside an entry point shows the live scope", {
 })
 
 test_that("a successful entry point leaves both counters where it found them", {
+    skip_if_no_test_db()
     before <- .glifetime_counters()
     scope <- gintervals(1, 0, 10000)
 
@@ -63,6 +65,7 @@ test_that("an entry point that fails leaves both counters where it found them", 
 })
 
 test_that("a multitasking entry point leaves both counters where it found them", {
+    skip_if_no_test_db()
     withr::local_options(gmultitasking = TRUE, gmax.data.size = 1e9)
     before <- .glifetime_counters()
     scope <- gintervals(1:2)
@@ -91,6 +94,7 @@ count_pids <- function() {
 # (SET_STRING_ELT on the factor's integer column). The longjmp skipped ~RdbInitializer, and from
 # 5.16.0 every later call of the session then ran in one process, with the umask left at 007.
 test_that("gintervals.rbind of a factor and a character chrom leaves the session as it was", {
+    skip_if_no_test_db()
     umask <- Sys.umask(NA)
     expect_gt(count_pids(), 1)
     r <- gintervals.rbind(gintervals(1, 0, 10), data.frame(chrom = "chr1", start = 5, end = 20))
@@ -101,6 +105,7 @@ test_that("gintervals.rbind of a factor and a character chrom leaves the session
 })
 
 test_that("a misha call in an argument of another one is not nested in it", {
+    skip_if_no_test_db()
     # gseq.kmer.dist passes its intervals argument to .gcall unevaluated; the gscreen in it ran
     # at the raised depth, so in one process
     pf <- tempfile()
@@ -116,6 +121,7 @@ test_that("a misha call in an argument of another one is not nested in it", {
 })
 
 test_that("a scope left behind by a longjmp is put back by the next misha call", {
+    skip_if_no_test_db()
     umask <- Sys.umask(NA)
     # C_test_leak_scope raises an R error inside its scope on purpose
     expect_error(.Call("C_test_leak_scope"), "R error inside an RdbInitializer scope")

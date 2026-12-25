@@ -39,7 +39,7 @@ the kernel page cache.
 }
 \details{
 Falls back to "tiles" when track-parallel doesn't apply (single track,
-file/bigset output, 2D band iteration, or workload too small to amortize
-fork overhead).
+file/bigset output, no iterator, 2D band iteration, or workload too small to
+amortize fork overhead).
 }
 \keyword{internal}

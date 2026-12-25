@@ -1055,3 +1055,157 @@ test_that("gtrack.liftover count: a dense bin nothing lands in is 0 on every chr
     expect_equal(lift("count", min_n = 1), c(1, NaN, NaN))
     expect_equal(lift("sum"), c(5, NaN, NaN))
 })
+
+# A chain that names no chromosome of the source: the track lifted from an indexed dense source had no bin
+# size, and reading it ended the R session; that of a 2D source was a sparse track
+test_that("gtrack.liftover by a chain that names no source chromosome warns and writes an empty track", {
+    local_db_state()
+
+    chain <- new_chain_file()
+    write_chain_entry(chain, "other", 100, "+", 0, 10, "chrA", 200, "+", 0, 10, 1)
+    for (src_indexed in c(TRUE, FALSE)) {
+        withr::local_options(gmulticontig.indexed_format = src_indexed)
+        source_db <- setup_source_db(list(paste0(">source1\n", strrep("A", 100), "\n")))
+        iv <- data.frame(chrom = "chrsource1", start = 0, end = 10)
+        gtrack.create_dense("none_dense", "x", iv, 5, 10, NaN)
+        gtrack.create_sparse("none_sparse", "x", iv, 5)
+        gtrack.2d.create("none_rects", "x", gintervals.2d("chrsource1", 0, 10, "chrsource1", 20, 30), 5)
+        contacts <- withr::local_tempfile(fileext = ".tsv")
+        cat("chrom1\tstart1\tend1\tchrom2\tstart2\tend2\tvalue\nchrsource1\t0\t1\tchrsource1\t20\t21\t5\n", file = contacts)
+        gtrack.2d.import_contacts("none_points", "x", contacts, fends = NULL)
+        for (tgt_indexed in c(TRUE, FALSE)) {
+            withr::local_options(gmulticontig.indexed_format = tgt_indexed)
+            setup_db(list(paste0(">chrA\n", strrep("T", 200), "\n"), paste0(">chrB\n", strrep("C", 100), "\n")))
+            types <- c(none_dense = "dense", none_sparse = "sparse", none_rects = "rectangles", none_points = "points")
+            for (track in names(types)) {
+                info <- paste(track, "source indexed", src_indexed, "target indexed", tgt_indexed)
+                src_dir <- file.path(source_db, "tracks", paste0(track, ".track"))
+                expect_equal(file.exists(file.path(src_dir, "track.idx")), src_indexed, info = info)
+                writeLines("not a file of the track", file.path(src_dir, "README.txt"))
+                expect_warning(gtrack.liftover("none_lifted", "x", src_dir, chain), "None of the source track's chromosomes is a source chromosome of the chain \\(for example other\\)")
+                expect_equal(gtrack.info("none_lifted")$type, types[[track]], info = info)
+                if (types[[track]] %in% c("dense", "sparse")) {
+                    res <- gextract("none_lifted", gintervals.all(), iterator = 10)
+                    expect_equal(nrow(res), 30, info = info)
+                    expect_true(all(is.na(res$none_lifted)), info = info)
+                    expect_equal(gsummary("none_lifted")[["Sum"]], NaN, info = info)
+                } else {
+                    expect_null(gextract("none_lifted", gintervals.2d.all()), info = info)
+                    res <- gextract("none_lifted", gintervals.2d.all(), iterator = c(100, 100))
+                    expect_true(all(is.na(res$none_lifted)), info = info)
+                    expect_equal(gsummary("none_lifted", gintervals.2d.all())[["Total intervals"]], 0, info = info)
+                }
+                if (track == "none_dense") expect_equal(gtrack.info("none_lifted")$bin.size, 10, info = info)
+                gtrack.rm("none_lifted", force = TRUE)
+            }
+        }
+    }
+})
+
+test_that("gtrack.liftover by a chain that names no source chromosome takes a track outside a database", {
+    local_db_state()
+
+    withr::local_options(gmulticontig.indexed_format = FALSE)
+    source_db <- setup_source_db(list(paste0(">source1\n", strrep("A", 100), "\n")))
+    iv <- data.frame(chrom = "chrsource1", start = 0, end = 10)
+    gtrack.create_dense("away_dense", "x", iv, 5, 10, NaN)
+    gtrack.create_sparse("away_sparse", "x", iv, 5)
+    chain <- new_chain_file()
+    write_chain_entry(chain, "other", 100, "+", 0, 10, "chrA", 200, "+", 0, 10, 1)
+    away <- withr::local_tempdir()
+    setup_db(list(paste0(">chrA\n", strrep("T", 200), "\n")))
+    for (type in c("dense", "sparse")) {
+        file.copy(file.path(source_db, "tracks", paste0("away_", type, ".track")), away, recursive = TRUE)
+        src_dir <- file.path(away, paste0("away_", type, ".track"))
+        # text files, one of a whole number of values
+        writeLines("not a file of the track", file.path(src_dir, "README.txt"))
+        cat("a note of 20 bytes..", file = file.path(src_dir, "NOTES"))
+        expect_warning(gtrack.liftover("away_lifted", "x", src_dir, chain), "None of the source track's chromosomes")
+        info <- gtrack.info("away_lifted")
+        expect_equal(info$type, type)
+        if (type == "dense") expect_equal(info$bin.size, 10)
+        expect_true(all(is.na(gextract("away_lifted", gintervals.all(), iterator = 10)$away_lifted)))
+        gtrack.rm("away_lifted", force = TRUE)
+    }
+})
+
+test_that("reading an indexed dense track without a bin size is an error", {
+    local_db_state()
+
+    withr::local_options(gmulticontig.indexed_format = TRUE)
+    setup_db(list(paste0(">chrA\n", strrep("T", 200), "\n")))
+    gtrack.create_dense("no_bins", "x", data.frame(chrom = "chrA", start = 0, end = 10), 5, 10, NaN)
+    dir <- file.path(.misha$GROOT, "tracks", "no_bins.track")
+    # the index gtrack.liftover wrote: one chromosome of length 0
+    header <- c("4d495348415444580100000000000000", "010000000100000000000000bce4bb48", "b4242072")
+    bytes <- strsplit(paste(c(header, strrep("00", 24)), collapse = ""), "")[[1]]
+    writeBin(as.raw(strtoi(paste0(bytes[c(TRUE, FALSE)], bytes[c(FALSE, TRUE)]), 16)), file.path(dir, "track.idx"))
+    writeBin(raw(0), file.path(dir, "track.dat"))
+    expect_error(gsummary("no_bins"), "must be positive")
+    expect_error(gextract("no_bins", gintervals.all(), iterator = 20), "no bin size")
+    gvtrack.create("no_bins_v", "no_bins", "max")
+    withr::defer(gvtrack.rm("no_bins_v"))
+    expect_error(gextract("no_bins_v", gintervals.all(), iterator = 20), "no bin size")
+    gtrack.rm("no_bins", force = TRUE)
+    expect_false(gtrack.exists("no_bins"))
+})
+
+# two source chromosomes of 100 bases onto chrA, by chains of ids `ids`
+two_source_chain <- function(ids) {
+    chain <- new_chain_file()
+    for (i in 1:2) write_chain_entry(chain, paste0("chrsource", i), 100, "+", 0, 100, "chrA", 200, "+", 0, 100, ids[i])
+    chain
+}
+
+test_that("gtrack.liftover aggregates chains of one id on two source chromosomes", {
+    local_db_state()
+
+    source_db <- setup_source_db(list(paste0(">source1\n", strrep("A", 100), "\n"), paste0(">source2\n", strrep("A", 100), "\n")))
+    iv <- gintervals(c("chrsource1", "chrsource2"), 0, 100)
+    iv <- giterator.intervals(intervals = iv, iterator = 10)[, 1:3]
+    gtrack.create_dense("two_dense", "x", iv, 1:20, 10)
+    gtrack.create_sparse("two_sparse", "x", iv, 1:20)
+    setup_db(list(paste0(">chrA\n", strrep("T", 200), "\n")))
+    withr::defer(if (gtrack.exists("two_lifted")) gtrack.rm("two_lifted", force = TRUE))
+    for (track in c("two_dense", "two_sparse")) {
+        for (ids in list(c(1, 2), c(1, 1))) {
+            if (gtrack.exists("two_lifted")) gtrack.rm("two_lifted", force = TRUE)
+            gtrack.liftover("two_lifted", "x", file.path(source_db, "tracks", paste0(track, ".track")), two_source_chain(ids),
+                tgt_overlap_policy = "keep", multi_target_agg = "sum"
+            )
+            expect_equal(gextract("two_lifted", gintervals("chrA", 0, 100), iterator = 10)$two_lifted, 1:10 + 11:20)
+        }
+    }
+})
+
+test_that("gtrack.liftover stops on a damaged source file and skips a missing one", {
+    local_db_state()
+
+    withr::local_options(gmulticontig.indexed_format = FALSE)
+    source_db <- setup_source_db(list(paste0(">source1\n", strrep("A", 100), "\n"), paste0(">source2\n", strrep("A", 100), "\n")))
+    iv <- giterator.intervals(intervals = gintervals(c("chrsource1", "chrsource2"), 0, 100), iterator = 10)[, 1:3]
+    gtrack.create_dense("cut_dense", "x", iv, 1:20, 10)
+    gtrack.create_sparse("cut_sparse", "x", iv, 1:20)
+    pairs <- gintervals.2d(rep(c("chrsource1", "chrsource2"), 2), 0, 50, rep(c("chrsource1", "chrsource2"), each = 2), 0, 50)
+    gtrack.2d.create("cut_rects", "x", pairs, 1:4)
+    setup_db(list(paste0(">chrA\n", strrep("T", 200), "\n")))
+    withr::defer(if (gtrack.exists("cut_lifted")) gtrack.rm("cut_lifted", force = TRUE))
+
+    for (track in c("cut_dense", "cut_sparse", "cut_rects")) {
+        dir <- file.path(source_db, "tracks", paste0(track, ".track"))
+        file <- file.path(dir, if (track == "cut_rects") "chrsource2-chrsource2" else "chrsource2")
+        expect_true(file.exists(file))
+        bytes <- readBin(file, "raw", 1e6)
+        writeBin(bytes[1:21], file)
+        expect_error(gtrack.liftover("cut_lifted", "x", dir, two_source_chain(1:2), tgt_overlap_policy = "keep"), "chrsource2")
+        expect_false(gtrack.exists("cut_lifted"))
+        unlink(file)
+        gtrack.liftover("cut_lifted", "x", dir, two_source_chain(1:2), tgt_overlap_policy = "keep", multi_target_agg = "sum")
+        if (track == "cut_rects") {
+            expect_equal(gextract("cut_lifted", gintervals.2d("chrA", 0, 100, "chrA", 0, 100))$cut_lifted, 6)
+        } else {
+            expect_equal(gextract("cut_lifted", gintervals("chrA", 0, 100), iterator = 10)$cut_lifted, 1:10)
+        }
+        gtrack.rm("cut_lifted", force = TRUE)
+    }
+})

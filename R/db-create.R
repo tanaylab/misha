@@ -108,6 +108,8 @@ gdb.create <- function(groot = NULL, fasta = NULL, genes.file = NULL, annots.fil
     if (exists("CHROM_ALIAS", envir = .misha)) {
         chrom_alias.old <- get("CHROM_ALIAS", envir = .misha)
     }
+    # the aliases of its chrom_aliases.tsv (.refresh_chrom_alias_env)
+    chrom_alias_env.old <- Filter(Negate(is.null), mget(c("CHROM_ALIAS_ENV", "CHROM_ALIAS_PENDING"), envir = .misha, ifnotfound = list(NULL)))
     if (exists("DB_IS_PER_CHROMOSOME", envir = .misha)) {
         db_per_chromosome.old <- get("DB_IS_PER_CHROMOSOME", envir = .misha)
     }
@@ -228,6 +230,7 @@ gdb.create <- function(groot = NULL, fasta = NULL, genes.file = NULL, annots.fil
             assign("GROOT", groot.old, envir = .misha)
             assign("CHROM_ALIAS", chrom_alias.old, envir = .misha)
             .refresh_chrom_alias_env()
+            list2env(chrom_alias_env.old, envir = .misha)
             assign("DB_IS_PER_CHROMOSOME", db_per_chromosome.old, envir = .misha)
             if (!success) {
                 unlink(groot, recursive = TRUE)

@@ -57,3 +57,23 @@ test_that("the k-mers of many intervals, with N and lower case bases, are those 
         expect_equal(gseq.kmer.dist(intervals, k = k, mask = mask), kmer_dist_reference(intervals, mask, k), ignore_attr = TRUE)
     }
 })
+
+test_that("gseq.kmer.dist counts no k-mer across an N on either strand", {
+    restore_groot_on_exit()
+    dir <- withr::local_tempdir()
+    fasta <- file.path(dir, "g.fa")
+    writeLines(c(">chr1", "ACGTANNCGTACCGTNACGATTACA"), fasta)
+    suppressMessages(gdb.create(file.path(dir, "db"), fasta))
+    suppressMessages(gsetroot(file.path(dir, "db")))
+    for (strand in c(1, -1)) {
+        iv <- cbind(gintervals(1, 0, 25), strand = strand)
+        for (k in 1:4) {
+            seq <- gseq.extract(iv)
+            kmers <- substring(seq, seq_len(26 - k), k:25)
+            expected <- table(kmers[!grepl("N", kmers)])
+            res <- gseq.kmer.dist(iv, k = k)
+            expect_equal(res$count[order(res$kmer)], as.vector(expected), info = paste(strand, k))
+            expect_identical(sort(res$kmer), names(expected))
+        }
+    }
+})
