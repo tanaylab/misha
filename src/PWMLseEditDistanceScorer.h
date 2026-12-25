@@ -169,6 +169,21 @@ private:
     double edited_F(int q, int y, const std::vector<int>& seq_bases, const std::vector<double>& S_p,
                     const std::vector<double>& A_p, double Z, double m, double dz, int N, int L) const;
 
+    // exp and expm1 of what substituting base y (0-3) for base cur (0-4) adds to the score of a window that
+    // reads the position in column col, at sub_idx(col, cur, y). Empty for a PSSM with zeros, whose
+    // searches go through the scores.
+    std::vector<double> m_sub_exp;
+    std::vector<double> m_sub_expm1;
+    static inline size_t sub_idx(int col, int cur, int y) { return (static_cast<size_t>(col) * 5 + cur) * 4 + y; }
+
+    // The index of that entry for window w and a substitution of y for cur at sequence position q: a
+    // reverse-strand window reads the complements
+    inline size_t sub_idx_of(int w, int q, int cur, int y, int N, int L) const {
+        if (w < N)
+            return sub_idx(q - w, cur, y);
+        return sub_idx(L - 1 - (q - (w - N)), cur == 4 ? 4 : 3 - cur, 3 - y);
+    }
+
     // Score of window w at sequence position q holding base b
     inline double win_score(int w, int q, int b, int N, int L) const {
         if (w < N)
