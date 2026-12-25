@@ -1769,6 +1769,7 @@ print.gsynth.model <- function(x, ...) {
 #' The .gsm format can be stored as a directory (default) or a ZIP archive.
 #' The model's iterator (\code{model$iterator}), which \code{\link{gsynth.sample}}
 #' and \code{\link{gsynth.score}} use, is saved when it is a bin size.
+#' A write that fails is an error and leaves what was at \code{file} as it was.
 #'
 #' @param model A gsynth.model object from \code{\link{gsynth.train}}
 #' @param file Path to save the model (directory or .zip file)

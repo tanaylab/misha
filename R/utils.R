@@ -135,11 +135,23 @@
     .gclose_written(f, path)
 }
 
+# Replaces the file at `path`, or creates it, with one that holds the raw vector `data`
+# (replace_file() in src/ReplaceFile.cpp): a write that fails raises an error naming the file and
+# leaves the old one as it was.
+.greplace_file <- function(path, data) {
+    why <- .gwith_umask(.Call("C_greplace_file", path, data, PACKAGE = "misha"))
+    if (!is.null(why)) {
+        stop(sprintf("Failed to write %s: %s", path, why), call. = FALSE)
+    }
+    invisible()
+}
+
 # Writes the text file at `path`, gzipped if gz is TRUE. `write` gets a function that writes the strings
 # of a character vector one after the other. The file is built under a temporary name in the same
 # directory and renamed into place once it is complete, so a failed write raises an error and leaves what
 # was at the path as it was. A symbolic link is written through, to the file it leads to, and a path that
-# is no regular file (a FIFO, a device) is written itself.
+# is no regular file (a FIFO, a device) is written itself, as is a file in a directory where no other can be
+# made.
 .gwrite_text_file <- function(path, gz, write) {
     check <- function(why) {
         if (is.character(why)) {
@@ -154,7 +166,7 @@
     if (file.exists(dest) && file.access(dest, 2) != 0) {
         check("permission denied")
     }
-    in_place <- .Call("C_gtext_special_file", dest)
+    in_place <- .Call("C_gtext_special_file", dest) || (file.exists(dest) && file.access(dirname(dest), 2) != 0)
     tmp <- if (in_place) dest else file.path(dirname(dest), .gdb.staging_name(basename(dest)))
     writer <- NULL
     done <- FALSE
@@ -194,17 +206,6 @@
     seek(con, max(0, size - length(eof)))
     if (!identical(readBin(con, "raw", length(eof) + 1), eof)) {
         warning(sprintf("File %s does not end with the BGZF end-of-file block: it may be cut short", file), call. = FALSE)
-    }
-    invisible()
-}
-
-# Replaces the file at `path`, or creates it, with one that holds the raw vector `data`
-# (replace_file() in src/ReplaceFile.cpp): a write that fails raises an error naming the file and
-# leaves the old one as it was.
-.greplace_file <- function(path, data) {
-    why <- .gwith_umask(.Call("C_greplace_file", path, data, PACKAGE = "misha"))
-    if (!is.null(why)) {
-        stop(sprintf("Failed to write %s: %s", path, why), call. = FALSE)
     }
     invisible()
 }

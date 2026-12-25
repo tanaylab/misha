@@ -49,6 +49,7 @@ The function supports physical tracks, virtual tracks, and arbitrary track
 expressions (e.g. \code{"dense_track * 2"}). 2D tracks are not supported.
 
 If the output file path ends in \code{.gz}, the output is gzip-compressed.
+A write that fails is an error and leaves what was at \code{file} as it was.
 }
 \examples{
 \dontrun{

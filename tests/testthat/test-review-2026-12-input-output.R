@@ -60,6 +60,16 @@ test_that("gtrack.export_bedgraph writes through a link, keeps the mode, and wri
     expect_identical(readLines(target), lines)
     expect_identical(format(file.mode(target)), "600")
 
+    if (Sys.info()[["effective_user"]] != "root") { # a file that can be written, in a directory that cannot
+        closed <- file.path(dir, "closed")
+        dir.create(closed)
+        writeLines("old", file.path(closed, "x.bedgraph"))
+        Sys.chmod(closed, "0500", use_umask = FALSE)
+        withr::defer(Sys.chmod(closed, "0700", use_umask = FALSE))
+        gtrack.export_bedgraph("sp", file.path(closed, "x.bedgraph"), header = FALSE)
+        expect_identical(readLines(file.path(closed, "x.bedgraph")), lines)
+    }
+
     skip_on_os("windows")
     fifo <- file.path(dir, "fifo")
     skip_if(system2("mkfifo", fifo) != 0)

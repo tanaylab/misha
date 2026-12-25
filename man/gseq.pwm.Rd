@@ -59,7 +59,7 @@ windows fully contained in the ROI are scored. An integer is the number of bases
 window may run past \code{end_pos}: TRUE is w - 1 and FALSE is 0. An integer above
 w - 1 also scores windows that start after \code{end_pos}.}
 
-\item{spat.factor}{numeric vector; spatial weighting factors (optional)}
+\item{spat.factor}{numeric vector of finite values that are not negative; spatial weighting factors (optional)}
 
 \item{spat.bin}{integer; bin size for spatial weighting}
 

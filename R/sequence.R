@@ -149,7 +149,7 @@ gseq.comp <- function(seq) {
 #'   windows fully contained in the ROI are scored. An integer is the number of bases a
 #'   window may run past \code{end_pos}: TRUE is w - 1 and FALSE is 0. An integer above
 #'   w - 1 also scores windows that start after \code{end_pos}.
-#' @param spat.factor numeric vector; spatial weighting factors (optional)
+#' @param spat.factor numeric vector of finite values that are not negative; spatial weighting factors (optional)
 #' @param spat.bin integer; bin size for spatial weighting
 #' @param spat.min numeric; 1-based position, counted from \code{start_pos}, where the
 #'   scanning window starts; spatial bins are counted from it (optional)

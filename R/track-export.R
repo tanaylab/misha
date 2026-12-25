@@ -11,6 +11,7 @@
 #' expressions (e.g. \code{"dense_track * 2"}). 2D tracks are not supported.
 #'
 #' If the output file path ends in \code{.gz}, the output is gzip-compressed.
+#' A write that fails is an error and leaves what was at \code{file} as it was.
 #'
 #' @param track track name or track expression (character string)
 #' @param file output file path. If it ends in \code{.gz}, output is

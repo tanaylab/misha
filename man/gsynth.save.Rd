@@ -23,6 +23,7 @@ consists of a metadata YAML file and raw binary arrays for counts and CDFs.
 The .gsm format can be stored as a directory (default) or a ZIP archive.
 The model's iterator (\code{model$iterator}), which \code{\link{gsynth.sample}}
 and \code{\link{gsynth.score}} use, is saved when it is a bin size.
+A write that fails is an error and leaves what was at \code{file} as it was.
 }
 \seealso{
 \code{\link{gsynth.load}}, \code{\link{gsynth.train}},
