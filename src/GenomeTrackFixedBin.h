@@ -140,6 +140,22 @@ protected:
 	int m_sum_lo_exp{INT_MAX};
 	int m_sum_hi_exp{INT_MIN};
 	bool m_sum_exact{false};
+	// read_interval_single_function() over a mapped track: the bins of the window of the last call
+	// and what is kept of them for the next window when it continues that one (AVG and NEAREST:
+	// the sum and the number of its values, and their exponent range once a window continued it;
+	// MIN and MAX: the values that can still become the extreme, in bin order, once a window
+	// continued it). m_sf_skip: windows left to compute afresh before the sum is slid again.
+	bool m_sf_valid{false};
+	int64_t m_sf_sbin{0};
+	int64_t m_sf_ebin{0};
+	double m_sf_sum{0};
+	uint64_t m_sf_num{0};
+	bool m_sf_range_known{false};
+	int m_sf_lo_exp{INT_MAX};
+	int m_sf_hi_exp{INT_MIN};
+	int64_t m_sf_skip{0};
+	bool m_sf_extremes_known{false};
+	std::deque<std::pair<int64_t, float>> m_sf_extremes;
 	int m_fast_path_mode{0}; // 0=unknown, 1=reducer-only fast path, 2=avg/nearest-only fast path, 3=single-function fast path, -1=generic path
 	Functions m_single_func{AVG}; // used when m_fast_path_mode == 3
 	uint32_t m_fast_reducer_bits{0};
@@ -166,6 +182,10 @@ protected:
 	void read_interval_reducers_only(const GInterval &interval);
 	void read_interval_avg_nearest_only(const GInterval &interval);
 	void read_interval_single_function(const GInterval &interval);
+	bool continues_single_window(const float *bin_vals, int64_t sbin, int64_t bins_read) const;
+	bool slide_single_sum(const float *bin_vals, int64_t sbin, int64_t bins_read, double &sum, uint64_t &num_vs);
+	bool slide_single_extreme(const float *bin_vals, int64_t sbin, int64_t bins_read, bool maximum, float &extreme);
+	void keep_single_window(const float *bin_vals, int64_t sbin, int64_t bins_read);
 	void read_interval_weighted_sum(const GInterval &interval);
 	void sync_master_state_from_dependent();
 	void copy_state_from_master();

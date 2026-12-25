@@ -91,6 +91,9 @@ void GenomeTrackFixedBin::copy_state_from_master()
 
 void GenomeTrackFixedBin::classify_fast_path_mode()
 {
+	m_sf_valid = false;
+	m_sf_skip = 0;
+
 	// Single-function fast path: if exactly one function is registered and no quantile,
 	// we can run a tight loop for just that function.
 	//
@@ -537,6 +540,111 @@ void GenomeTrackFixedBin::read_interval_avg_nearest_only(const GInterval &interv
 	}
 }
 
+// read_interval_single_function() reads each window whole. A window of a mapped track that
+// continues the one of the last call is not read whole again where what was kept of the last one
+// gives the same result to the bit:
+// - AVG, NEAREST (slide_single_sum): the sum, less the values that left and plus those that came,
+//   when every sum of that many values of their exponent range is exact (sums_exact): then both
+//   this and the sum of the window in bin order are the exact sum. Otherwise the window is summed
+//   afresh, and so are the next windows, as many as it has bins.
+// - MIN, MAX (slide_single_extreme): the first of the equal extremes of the window, which is the
+//   front of the values that no later value of the window exceeds, or is below.
+// A window continues the last one when it starts and ends no earlier, starts no later than that
+// one ends, and what is new or gone is at most a quarter of it. The bins of a mapped chromosome stay at
+// m_mmap_data until the next init_read(), which forgets the window.
+inline bool GenomeTrackFixedBin::continues_single_window(const float *bin_vals, int64_t sbin, int64_t bins_read) const
+{
+	if (!m_sf_valid || !m_mmap_data || bin_vals != m_mmap_data + sbin || bins_read <= 0)
+		return false;
+	const int64_t drop = sbin - m_sf_sbin;
+	const int64_t add = sbin + bins_read - m_sf_ebin;
+	return drop >= 0 && add >= 0 && drop <= m_sf_ebin - m_sf_sbin && 4 * (drop + add) <= bins_read;
+}
+
+inline void GenomeTrackFixedBin::keep_single_window(const float *bin_vals, int64_t sbin, int64_t bins_read)
+{
+	m_sf_valid = m_mmap_data && bin_vals == m_mmap_data + sbin && bins_read > 0;
+	m_sf_sbin = sbin;
+	m_sf_ebin = sbin + bins_read;
+}
+
+// Both for a window that continues the last one (continues_single_window)
+bool GenomeTrackFixedBin::slide_single_sum(const float *bin_vals, int64_t sbin, int64_t bins_read, double &sum, uint64_t &num_vs)
+{
+	if (m_sf_skip > 0) {
+		--m_sf_skip;
+		return false;
+	}
+
+	const int64_t ebin = sbin + bins_read;
+
+	if (!m_sf_range_known) {
+		m_sf_lo_exp = INT_MAX;
+		m_sf_hi_exp = INT_MIN;
+		for (int64_t bin = m_sf_sbin; bin < m_sf_ebin; ++bin)
+			add_to_exp_range(m_mmap_data[bin], m_sf_lo_exp, m_sf_hi_exp);
+		m_sf_range_known = true;
+	}
+	for (int64_t bin = m_sf_ebin; bin < ebin; ++bin)
+		add_to_exp_range(m_mmap_data[bin], m_sf_lo_exp, m_sf_hi_exp);
+
+	if (!sums_exact(m_sf_lo_exp, m_sf_hi_exp, ebin - m_sf_sbin)) {
+		m_sf_skip = bins_read;
+		return false;
+	}
+
+	sum = m_sf_sum;
+	num_vs = m_sf_num;
+	for (int64_t bin = m_sf_sbin; bin < sbin; ++bin) {
+		if (std::isfinite(m_mmap_data[bin])) {
+			sum -= m_mmap_data[bin];
+			--num_vs;
+		}
+	}
+	for (int64_t bin = m_sf_ebin; bin < ebin; ++bin) {
+		if (std::isfinite(m_mmap_data[bin])) {
+			sum += m_mmap_data[bin];
+			++num_vs;
+		}
+	}
+	m_sf_sum = sum;
+	m_sf_num = num_vs;
+	m_sf_sbin = sbin;
+	m_sf_ebin = ebin;
+	return true;
+}
+
+bool GenomeTrackFixedBin::slide_single_extreme(const float *bin_vals, int64_t sbin, int64_t bins_read, bool maximum, float &extreme)
+{
+	// Equal values are all kept, so the front is the first of the equal extremes, as a loop over
+	// the window with a strict comparison finds it
+	auto push = [&](int64_t bin) {
+		const float v = m_mmap_data[bin];
+		if (!std::isfinite(v))
+			return;
+		while (!m_sf_extremes.empty() && (maximum ? m_sf_extremes.back().second < v : m_sf_extremes.back().second > v))
+			m_sf_extremes.pop_back();
+		m_sf_extremes.emplace_back(bin, v);
+	};
+	const int64_t ebin = sbin + bins_read;
+
+	if (!m_sf_extremes_known) {
+		m_sf_extremes.clear();
+		for (int64_t bin = m_sf_sbin; bin < m_sf_ebin; ++bin)
+			push(bin);
+		m_sf_extremes_known = true;
+	}
+	while (!m_sf_extremes.empty() && m_sf_extremes.front().first < sbin)
+		m_sf_extremes.pop_front();
+	for (int64_t bin = m_sf_ebin; bin < ebin; ++bin)
+		push(bin);
+
+	extreme = m_sf_extremes.empty() ? numeric_limits<float>::quiet_NaN() : m_sf_extremes.front().second;
+	m_sf_sbin = sbin;
+	m_sf_ebin = ebin;
+	return true;
+}
+
 void GenomeTrackFixedBin::read_interval_single_function(const GInterval &interval)
 {
 	int64_t sbin = (int64_t)(interval.start / m_bin_size);
@@ -564,11 +672,17 @@ void GenomeTrackFixedBin::read_interval_single_function(const GInterval &interva
 	case NEAREST: {
 		uint64_t num_vs = 0;
 		double sum_accum = 0;
-		for (int64_t i = 0; i < bins_read; ++i) {
-			if (std::isfinite(bin_vals[i])) {
-				sum_accum += bin_vals[i];
-				++num_vs;
+		if (!continues_single_window(bin_vals, sbin, bins_read) || !slide_single_sum(bin_vals, sbin, bins_read, sum_accum, num_vs)) {
+			for (int64_t i = 0; i < bins_read; ++i) {
+				if (std::isfinite(bin_vals[i])) {
+					sum_accum += bin_vals[i];
+					++num_vs;
+				}
 			}
+			keep_single_window(bin_vals, sbin, bins_read);
+			m_sf_sum = sum_accum;
+			m_sf_num = num_vs;
+			m_sf_range_known = false;
 		}
 		if (num_vs > 0) {
 			m_last_avg = m_last_nearest = (float)(sum_accum / num_vs);
@@ -607,33 +721,41 @@ void GenomeTrackFixedBin::read_interval_single_function(const GInterval &interva
 		break;
 	}
 	case MIN: {
-		m_last_min = numeric_limits<float>::max();
-		uint64_t num_vs = 0;
-		for (int64_t i = 0; i < bins_read; ++i) {
-			if (std::isfinite(bin_vals[i])) {
-				if (bin_vals[i] < m_last_min)
-					m_last_min = bin_vals[i];
-				++num_vs;
+		if (!continues_single_window(bin_vals, sbin, bins_read) || !slide_single_extreme(bin_vals, sbin, bins_read, false, m_last_min)) {
+			m_last_min = numeric_limits<float>::max();
+			uint64_t num_vs = 0;
+			for (int64_t i = 0; i < bins_read; ++i) {
+				if (std::isfinite(bin_vals[i])) {
+					if (bin_vals[i] < m_last_min)
+						m_last_min = bin_vals[i];
+					++num_vs;
+				}
 			}
+			if (num_vs == 0)
+				m_last_min = numeric_limits<float>::quiet_NaN();
+			keep_single_window(bin_vals, sbin, bins_read);
+			m_sf_extremes_known = false;
 		}
-		if (num_vs == 0)
-			m_last_min = numeric_limits<float>::quiet_NaN();
 		// Also compute avg/sum since the generic path does
 		m_last_avg = m_last_nearest = m_last_max = m_last_sum = m_last_stddev = numeric_limits<float>::quiet_NaN();
 		break;
 	}
 	case MAX: {
-		m_last_max = -numeric_limits<float>::max();
-		uint64_t num_vs = 0;
-		for (int64_t i = 0; i < bins_read; ++i) {
-			if (std::isfinite(bin_vals[i])) {
-				if (bin_vals[i] > m_last_max)
-					m_last_max = bin_vals[i];
-				++num_vs;
+		if (!continues_single_window(bin_vals, sbin, bins_read) || !slide_single_extreme(bin_vals, sbin, bins_read, true, m_last_max)) {
+			m_last_max = -numeric_limits<float>::max();
+			uint64_t num_vs = 0;
+			for (int64_t i = 0; i < bins_read; ++i) {
+				if (std::isfinite(bin_vals[i])) {
+					if (bin_vals[i] > m_last_max)
+						m_last_max = bin_vals[i];
+					++num_vs;
+				}
 			}
+			if (num_vs == 0)
+				m_last_max = numeric_limits<float>::quiet_NaN();
+			keep_single_window(bin_vals, sbin, bins_read);
+			m_sf_extremes_known = false;
 		}
-		if (num_vs == 0)
-			m_last_max = numeric_limits<float>::quiet_NaN();
 		m_last_avg = m_last_nearest = m_last_min = m_last_sum = m_last_stddev = numeric_limits<float>::quiet_NaN();
 		break;
 	}
@@ -1348,6 +1470,8 @@ void GenomeTrackFixedBin::init_read_once(const char *filename, const char *mode,
 	m_sliding_num_vs = 0;
 	m_lse_sliding_valid = false;
 	m_running_lse_initialized = false;
+	m_sf_valid = false;
+	m_sf_skip = 0;
 
 	// Reset the mmap read window up front, BEFORE any early return. Otherwise a
 	// reused object (indexed tracks keep one GenomeTrackFixedBin alive across all
