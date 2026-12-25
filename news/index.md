@@ -60,6 +60,19 @@
 
 #### Fixes
 
+- [`gquantiles()`](https://tanaylab.github.io/misha/reference/gquantiles.md)
+  and `gcor(method = "spearman")` work where `gmax.data.size` allows
+  more values than shared memory can be allocated for, as its default
+  does on a machine of 4 cores and 16 GB: they hold the values in half
+  the RAM, and
+  [`gquantiles()`](https://tanaylab.github.io/misha/reference/gquantiles.md)
+  samples beyond it, with a warning. They stopped with “Failed to
+  allocate shared memory”. The same holds for
+  `gcor(method = "spearman.exact")`,
+  [`glookup()`](https://tanaylab.github.io/misha/reference/glookup.md)
+  and
+  [`gintervals.mapply()`](https://tanaylab.github.io/misha/reference/gintervals.mapply.md)
+  with a small numeric iterator over a large scope.
 - **Behavior fix:**
   [`gsegment()`](https://tanaylab.github.io/misha/reference/gsegment.md)
   no longer extends a segment over the gaps of the scope: each interval

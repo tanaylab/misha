@@ -71,6 +71,8 @@
 <div class="section level4">
 <h4 id="fixes-development-version">Fixes<a class="anchor" aria-label="anchor" href="#fixes-development-version"></a></h4>
 <ul><li>
+<code><a href="../reference/gquantiles.html">gquantiles()</a></code> and <code>gcor(method = "spearman")</code> work where <code>gmax.data.size</code> allows more values than shared memory can be allocated for, as its default does on a machine of 4 cores and 16 GB: they hold the values in half the RAM, and <code><a href="../reference/gquantiles.html">gquantiles()</a></code> samples beyond it, with a warning. They stopped with “Failed to allocate shared memory”. The same holds for <code>gcor(method = "spearman.exact")</code>, <code><a href="../reference/glookup.html">glookup()</a></code> and <code><a href="../reference/gintervals.mapply.html">gintervals.mapply()</a></code> with a small numeric iterator over a large scope.</li>
+<li>
 <strong>Behavior fix:</strong> <code><a href="../reference/gsegment.html">gsegment()</a></code> no longer extends a segment over the gaps of the scope: each interval of <code>intervals</code> has segments of its own.</li>
 <li>
 <strong>Behavior fix:</strong> <code><a href="../reference/gintervals.summary.html">gintervals.summary()</a></code> and <code><a href="../reference/gintervals.quantiles.html">gintervals.quantiles()</a></code> of a sparse track saved as a big intervals set no longer give the values of a whole chromosome to its first interval.</li>

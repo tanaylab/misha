@@ -61,12 +61,13 @@ to make the sample reproducible.
 With multitasking each process holds up to 'gmax.data.size' values.
 Where the scope may have more values than fit in half the RAM (at most
 'gmax.mem.usage'), a process holds at most its share of that, or of
-'gmax.data.size' if that is more, and samples beyond it. Under a memory
-limit of the session (a batch job, a container) the values are held in
-what 'gmax.mem.usage' leaves, in one process where they fit in one only,
-and sampled beyond it, also below 'gmax.data.size'. An approximate
-quantile depends on the number of processes, and so on the number of CPU
-cores: switch off multitasking for identical results on any machine.
+'gmax.data.size' if that is more and the machine can allocate it, and
+samples beyond it. Under a memory limit of the session (a batch job, a
+container) the values are held in what 'gmax.mem.usage' leaves, in one
+process where they fit in one only, and sampled beyond it, also below
+'gmax.data.size'. An approximate quantile depends on the number of
+processes, and so on the number of CPU cores: switch off multitasking
+for identical results on any machine.
 
 ## NaN values
 
