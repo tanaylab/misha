@@ -277,16 +277,31 @@ MISHA_SLIDE_INLINE bool GenomeTrackFixedBin::sums_exact(int lo_exp, int hi_exp, 
 	return (int64_t)hi_exp - lo_exp + 24 + log2n <= 53;
 }
 
+// Whether the rounding errors of a sliding sum may show in sum, of a window of num_vals bins: it is far
+// smaller than the largest value since the sum was last computed afresh, of exponent field hi_exp. A
+// value of 1e18 that has left the window takes with it what the sum had of values near 1. The errors
+// are about 2^-52 of the largest sum; below 2^-30 of it a float no longer hides them.
+MISHA_SLIDE_INLINE bool GenomeTrackFixedBin::sum_is_lost(double sum, int hi_exp, int64_t num_vals)
+{
+	if (hi_exp < 0)
+		return false;	// no value yet
+	const uint64_t bits = (uint64_t)(hi_exp - 126 - 30 + 1023) << 52;
+	double bound;		// 2^(hi_exp - 126 - 30)
+	memcpy(&bound, &bits, sizeof(bound));
+	return std::fabs(sum) < bound * (double)num_vals;
+}
+
 // Moves the sliding state (window bins, sum, count and, if need_lse, the running LSE) by `drop`
 // bins at the front and `add` bins read from m_lse_prev_ebin on. The old bins leave before the new
-// ones come in. Returns false, with the state untouched, if fewer than `add` bins can be read.
+// ones come in. Returns false if fewer than `add` bins can be read, or the sum is one to compute
+// afresh (sum_is_lost): the window is then to be read whole.
 //
 // A window of another size than the last was read afresh before, and is slid only where that
 // gives the same values to the bit (otherwise false is returned too): the count of values always;
 // the sum (need_exact_sum) only while every sum of the values since it was last computed afresh
 // is exact (sums_exact), as both are then the exact sum; the running LSE (need_lse) never, as it
 // rounds differently slid than computed afresh. The exponent range is kept only while a sum is asked
-// for and still exact.
+// for.
 MISHA_SLIDE_INLINE bool GenomeTrackFixedBin::slide_window(int64_t drop, int64_t add, bool need_lse, bool need_exact_sum)
 {
 	if (drop != add && (need_lse || (need_exact_sum && !m_sum_exact)))
@@ -307,7 +322,7 @@ MISHA_SLIDE_INLINE bool GenomeTrackFixedBin::slide_window(int64_t drop, int64_t 
 		new_vals = m_scratch_bin_vals.data();
 	}
 
-	if (need_exact_sum && m_sum_exact) {
+	if (need_exact_sum) {
 		int lo_exp = m_sum_lo_exp;
 		int hi_exp = m_sum_hi_exp;
 		bool widened = false;
@@ -319,7 +334,7 @@ MISHA_SLIDE_INLINE bool GenomeTrackFixedBin::slide_window(int64_t drop, int64_t 
 		if (drop != add) {
 			if (!sums_exact(lo_exp, hi_exp, std::max(window + add, 2 * (window - drop + add))))
 				return false;
-		} else if (widened)
+		} else if (widened && m_sum_exact)
 			m_sum_exact = sums_exact(lo_exp, hi_exp, 2 * window);
 		m_sum_lo_exp = lo_exp;
 		m_sum_hi_exp = hi_exp;
@@ -346,7 +361,7 @@ MISHA_SLIDE_INLINE bool GenomeTrackFixedBin::slide_window(int64_t drop, int64_t 
 				m_running_lse.push(new_val);
 		}
 	}
-	return true;
+	return !need_exact_sum || m_sum_exact || !sum_is_lost(m_sliding_sum, m_sum_hi_exp, (int64_t)m_lse_window_bins.size());
 }
 
 void GenomeTrackFixedBin::read_interval_reducers_only(const GInterval &interval)

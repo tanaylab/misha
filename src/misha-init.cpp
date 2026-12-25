@@ -165,7 +165,7 @@ extern "C" {
     extern SEXP C_gsynth_score(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP,
                                 SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_gseq_kmer_dist(SEXP, SEXP, SEXP, SEXP);
-    extern SEXP C_ggenome_implant(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+    extern SEXP C_ggenome_implant(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
     extern SEXP C_intervals_coord_strings(SEXP, SEXP, SEXP);
     extern SEXP C_register_filter(SEXP, SEXP, SEXP);
     extern SEXP C_get_filter_info(SEXP);
@@ -179,6 +179,7 @@ extern "C" {
     extern SEXP C_test_2d_whole_pair(SEXP);
     extern SEXP C_take_write_error(SEXP);
     extern SEXP C_gfile_ids(SEXP);
+    extern SEXP C_gfile_is_regular(SEXP);
     extern SEXP C_gtrack_listed(SEXP, SEXP);
     extern SEXP C_gfile_nlinks(SEXP);
     extern SEXP C_gexpr_vtracks(SEXP, SEXP);
@@ -348,7 +349,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_gsynth_replace_kmer", (DL_FUNC)&C_gsynth_replace_kmer, 7},
     {"C_gsynth_score", (DL_FUNC)&C_gsynth_score, 14},
     {"C_gseq_kmer_dist", (DL_FUNC)&C_gseq_kmer_dist, 4},
-    {"C_ggenome_implant", (DL_FUNC)&C_ggenome_implant, 7},
+    {"C_ggenome_implant", (DL_FUNC)&C_ggenome_implant, 8},
     {"C_intervals_coord_strings", (DL_FUNC)&C_intervals_coord_strings, 3},
     {"C_register_filter", (DL_FUNC)&C_register_filter, 3},
     {"C_get_filter_info", (DL_FUNC)&C_get_filter_info, 1},
@@ -362,6 +363,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_test_2d_whole_pair", (DL_FUNC)&C_test_2d_whole_pair, 1},
     {"C_take_write_error", (DL_FUNC)&C_take_write_error, 1},
     {"C_gfile_ids", (DL_FUNC)&C_gfile_ids, 1},
+    {"C_gfile_is_regular", (DL_FUNC)&C_gfile_is_regular, 1},
     {"C_gtrack_listed", (DL_FUNC)&C_gtrack_listed, 2},
     {"C_gexpr_vtracks", (DL_FUNC)&C_gexpr_vtracks, 2},
     {"C_greplace_file", (DL_FUNC)&C_greplace_file, 2},

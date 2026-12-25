@@ -18,7 +18,6 @@ void BinFinder::init(const double *breaks, unsigned num_breaks, bool include_low
 			TGLError<BinFinder>(NAN_BREAKS, "Breaks contain NA (break[%d])", i);
 	}
 
-	m_binsize = breaks[1] - breaks[0];
 	m_include_lowest = include_lowest;
     m_right = right;
 
@@ -33,17 +32,16 @@ void BinFinder::init(const double *breaks, unsigned num_breaks, bool include_low
 		if (breaks[i] < breaks[i - 1])
 			TGLError<BinFinder>(UNSORTED_BREAKS, "Breaks are not sorted (break[%d]=%g, break[%d]=%g)", i - 1, breaks[i - 1], i, breaks[i]);
 
-		// we cast double to float to compensate for possible loss of precision
-		if ((float)(breaks[i] - breaks[i - 1]) != (float)m_binsize)
-			m_binsize = 0;
-
 		m_breaks.push_back(breaks[i]);
 	}
 
-	// When breaks contain +/-Inf the per-step diff is Inf and the loop above
-	// keeps m_binsize == Inf. The uniform-binsize fast path in val2bin() then
-	// computes Inf/Inf = NaN, whose cast to int is undefined behaviour and
-	// silently misroutes every value to a single bin. Force binary search.
-	if (!std::isfinite(m_binsize))
-		m_binsize = 0;
+	// val2bin takes the break nearest to a value by arithmetic if that gives each break itself, with a
+	// margin of 1/4 for the values between them. A NaN position (infinite breaks) fails the comparison.
+	m_inv_binsize = (num_breaks - 1) / (breaks[num_breaks - 1] - breaks[0]);
+	for (unsigned i = 0; i < num_breaks; ++i) {
+		if (!(std::fabs((breaks[i] - breaks[0]) * m_inv_binsize - i) <= 0.25)) {
+			m_inv_binsize = 0;
+			break;
+		}
+	}
 }

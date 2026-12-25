@@ -179,6 +179,7 @@ test_that("edits of one chromosome must not overlap; insertions come first", {
 })
 
 test_that("edits and anchor are refused where they do not apply", {
+    skip_if_no_test_db()
     ed <- edits_table(1320, 1324, "seq", "ACGT", chrom = "chr1")
     gvtrack.clear()
     withr::defer(gvtrack.clear())
@@ -256,6 +257,7 @@ test_that("gvtrack.info gives the edits and the anchor", {
 })
 
 test_that("chromosome names of the edits resolve as chromosome names do", {
+    skip_if_no_test_db()
     gvtrack.clear()
     withr::defer(gvtrack.clear())
     ed <- edits_table(1320, 1324, "seq", "ACGT", chrom = "1")

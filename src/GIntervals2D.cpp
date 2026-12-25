@@ -81,33 +81,26 @@ double GIntervals2D::surface(int chromid1, int chromid2) const
 
 void GIntervals2D::begin_chrom_iter(int chromid1, int chromid2)
 {
-	build_chrom_map();
 	m_cur_chromid1 = chromid1;
 	m_cur_chromid2 = chromid2;
 	m_iter_chrom_index = 0;
 
-	if (chromid1 >= m_num_chroms || (chromid2 >= m_num_chroms && chromid1 >= m_num_chroms - 1))
-		m_iinterval = end();
-	else if (chromid2 >= m_num_chroms) 
-		m_iinterval = m_chrom2itr[chroms2idx(chromid1 + 1, 0)];
-	else
-		m_iinterval = m_chrom2itr[chroms2idx(chromid1, chromid2)];
+	// without intervals of the pair, the start of the next existing one: iter_index() counts the intervals before
+	size_t i = first_pair(ChromPair(chromid1, chromid2));
+	m_iinterval = i < m_pairs.size() ? begin() + m_pairs[i].second : end();
 }
 
 GIntervals2D::const_iterator GIntervals2D::get_chrom_begin() const
 {
-	build_chrom_map();
-	return m_iinterval->chromid1() < m_num_chroms && m_iinterval->chromid2() < m_num_chroms ?
-		m_chrom2itr[chroms2idx(m_iinterval->chromid1(), m_iinterval->chromid2())] :
-		end();
+	if (isend())
+		return end();
+	return begin() + m_pairs[first_pair(ChromPair(m_iinterval->chromid1(), m_iinterval->chromid2()))].second;
 }
 
 GIntervals2D::const_iterator GIntervals2D::get_chrom_end() const
 {
-	build_chrom_map();
-	if (m_iinterval->chromid1() < m_num_chroms && m_iinterval->chromid2() < m_num_chroms) {
-		int idx = chroms2idx(m_iinterval->chromid1(), m_iinterval->chromid2()) + 1;
-		return (uint64_t)idx < m_chrom2itr.size() ? m_chrom2itr[idx] : end();
-	}
-	return end();
+	if (isend())
+		return end();
+	size_t i = first_pair(ChromPair(m_iinterval->chromid1(), m_iinterval->chromid2())) + 1;
+	return i < m_pairs.size() ? begin() + m_pairs[i].second : end();
 }

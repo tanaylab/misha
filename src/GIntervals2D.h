@@ -9,9 +9,9 @@
 
 class GIntervals2D : public std::vector<GInterval2D>, public GIntervalsFetcher2D {
 public:
-	GIntervals2D() : std::vector<GInterval2D>(), GIntervalsFetcher2D(INTERVALS2D), m_cur_chromid1(-1), m_cur_chromid2(-1), m_num_chroms(0) {}
-	GIntervals2D(size_type n) : std::vector<GInterval2D>(n), GIntervalsFetcher2D(INTERVALS2D), m_cur_chromid1(-1), m_cur_chromid2(-1), m_num_chroms(0) {}
-	GIntervals2D(const std::vector<GInterval2D> &v) : std::vector<GInterval2D>(v), GIntervalsFetcher2D(INTERVALS2D), m_cur_chromid1(-1), m_cur_chromid2(-1), m_num_chroms(0) {}
+	GIntervals2D() : std::vector<GInterval2D>(), GIntervalsFetcher2D(INTERVALS2D), m_cur_chromid1(-1), m_cur_chromid2(-1) {}
+	GIntervals2D(size_type n) : std::vector<GInterval2D>(n), GIntervalsFetcher2D(INTERVALS2D), m_cur_chromid1(-1), m_cur_chromid2(-1) {}
+	GIntervals2D(const std::vector<GInterval2D> &v) : std::vector<GInterval2D>(v), GIntervalsFetcher2D(INTERVALS2D), m_cur_chromid1(-1), m_cur_chromid2(-1) {}
 
 	void clear();
 
@@ -44,6 +44,7 @@ public:
 	virtual const_iterator get_chrom_begin() const;
 	virtual const_iterator get_chrom_end() const;
 
+	// the next chromosome pair that appears among the intervals
 	virtual bool get_next_chroms(int *chromid1, int *chromid2);
 
 	virtual uint64_t iter_index() const { return m_iinterval - begin(); }
@@ -61,15 +62,15 @@ private:
 	uint64_t                 m_iter_chrom_index;
 	int                    m_cur_chromid1;
 	int                    m_cur_chromid2;
-	mutable int            m_num_chroms;
 
-	// Holds the start location of each chromosome. Chromosomes that do not appear among the intervals
-	// point to the start location of the next closest existing chromosome.
-	// This order ensures iter_index() function works when begin_chrom() is called.
-	mutable vector<const_iterator> m_chrom2itr;
+	// The chromosome pairs that appear among the intervals, sorted, each with the index of its first interval.
+	// Only these: a genome of many contigs has more pairs than an int can index.
+	mutable vector<std::pair<ChromPair, uint64_t>> m_pairs;
 
-	int chroms2idx(int chromid1, int chromid2) const { return chromid1 * m_num_chroms + chromid2; }
 	void build_chrom_map() const;
+
+	// The index in m_pairs of the first pair that is not before the given one, m_pairs.size() if there is none.
+	size_t first_pair(const ChromPair &pair) const;
 };
 
 
@@ -94,34 +95,23 @@ inline GIntervalsFetcher2D *GIntervals2D::create_masked_copy(const set<ChromPair
 
 inline void GIntervals2D::seal()
 {
-	m_num_chroms = 0;
-	m_chrom2itr.clear();
+	m_pairs.clear();
 	m_iinterval = begin();
 }
 
 inline uint64_t GIntervals2D::size(int chromid1, int chromid2) const
 {
-	build_chrom_map();
-	if (chromid1 >= m_num_chroms || chromid2 >= m_num_chroms) 
+	const ChromPair pair(chromid1, chromid2);
+	size_t i = first_pair(pair);
+	if (i == m_pairs.size() || !(m_pairs[i].first == pair))
 		return 0;
-
-	int idx = chroms2idx(chromid1, chromid2);
-	if ((uint64_t)idx == m_chrom2itr.size() - 1) 
-		return end() - m_chrom2itr[idx];
-	return m_chrom2itr[idx + 1] - m_chrom2itr[idx];
+	return (i + 1 < m_pairs.size() ? m_pairs[i + 1].second : size()) - m_pairs[i].second;
 }
 
 inline int GIntervals2D::num_chrom_pairs() const
 {
-	int num_chrom_pairs = 0;
 	build_chrom_map();
-	for (int chromid1 = 0; chromid1 < m_num_chroms; ++chromid1) {
-		for (int chromid2 = 0; chromid2 < m_num_chroms; ++chromid2) {
-			if (size(chromid1, chromid2)) 
-				++num_chrom_pairs;
-		}
-	}
-	return num_chrom_pairs;
+	return m_pairs.size();
 }
 
 inline void GIntervals2D::begin_iter()
@@ -158,39 +148,33 @@ inline bool GIntervals2D::isend_chrom() const
 
 inline bool GIntervals2D::get_next_chroms(int *chromid1, int *chromid2)
 {
+	size_t i = first_pair(ChromPair(*chromid1, *chromid2 + 1));
+	if (i == m_pairs.size())
+		return false;
+	*chromid1 = m_pairs[i].first.chromid1;
+	*chromid2 = m_pairs[i].first.chromid2;
+	return true;
+}
+
+inline size_t GIntervals2D::first_pair(const ChromPair &pair) const
+{
 	build_chrom_map();
-	if (*chromid2 < m_num_chroms - 1)
-		++*chromid2;
-	else {
-		++*chromid1;
-		*chromid2 = 0;
-	}
-	return *chromid1 < m_num_chroms && *chromid2 < m_num_chroms;
+	return lower_bound(m_pairs.begin(), m_pairs.end(), pair,
+					   [](const std::pair<ChromPair, uint64_t> &p, const ChromPair &v) { return p.first < v; }) - m_pairs.begin();
 }
 
 inline void GIntervals2D::build_chrom_map() const
 {
-	if (m_chrom2itr.empty() && size()) {
-		m_num_chroms = 0;
-		for (const_iterator iinterv = begin(); iinterv < end(); ++iinterv) {
-			m_num_chroms = max(m_num_chroms, iinterv->chromid1() + 1);
-			m_num_chroms = max(m_num_chroms, iinterv->chromid2() + 1);
-		}
-
-		m_chrom2itr.resize(m_num_chroms * m_num_chroms, end());
-
+	if (m_pairs.empty() && size()) {
 		for (const_iterator iinterv = begin(); iinterv != end(); ++iinterv) {
-			int idx = chroms2idx(iinterv->chromid1(), iinterv->chromid2());
-			if (m_chrom2itr[idx] == end())
-				m_chrom2itr[idx] = iinterv;
-		}
-
-		// make non-existing chromosomes point to the start location of the next closest existing ones
-		for (vector<const_iterator>::reverse_iterator ichrom2itr = m_chrom2itr.rbegin() + 1; ichrom2itr < m_chrom2itr.rend(); ++ichrom2itr) {
-			if (*ichrom2itr == end())
-				*ichrom2itr = *(ichrom2itr - 1);
-			else if (*ichrom2itr > *(ichrom2itr - 1))
+			const ChromPair pair(iinterv->chromid1(), iinterv->chromid2());
+			if (!m_pairs.empty() && m_pairs.back().first == pair)
+				continue;
+			if (!m_pairs.empty() && pair < m_pairs.back().first) {
+				m_pairs.clear();
 				TGLError<GIntervals2D>(UNSORTED_INTERVALS, "Intervals are not sorted");
+			}
+			m_pairs.push_back(std::make_pair(pair, (uint64_t)(iinterv - begin())));
 		}
 	}
 }

@@ -17,6 +17,7 @@
 #include <memory>
 
 #include "GenomeTrack.h"
+#include "ReplaceFile.h"
 #include "TrackIndex2D.h"
 #include "CRC64.h"
 #include "BufferedFile.h"
@@ -213,8 +214,8 @@ SEXP gtrack2d_convert_to_indexed(SEXP _track, SEXP _remove_old, SEXP _envir) {
         }
 
         // Prepare temporary file paths
-        dat_path_tmp = track_dir + "/track.dat.tmp";
-        idx_path_tmp = track_dir + "/track.idx.tmp";
+        dat_path_tmp = staging_name(track_dir + "/track.dat");
+        idx_path_tmp = staging_name(track_dir + "/track.idx");
 
         // Open temporary data file
         FILE *dat_fp = fopen(dat_path_tmp.c_str(), "wb");

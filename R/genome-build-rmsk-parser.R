@@ -12,6 +12,7 @@
     chunks <- list()
     chunk_size <- 50000L
     n_dropped <- 0L
+    n_other <- 0L # of them, not blank
     n_keep_cols <- 11L # only the first 11 fields are used downstream
     repeat {
         lines <- readLines(con, n = chunk_size, warn = FALSE)
@@ -20,6 +21,7 @@
         nf <- lengths(f)
         keep <- nf >= n_keep_cols
         n_dropped <- n_dropped + sum(!keep)
+        n_other <- n_other + sum(!keep & nzchar(trimws(lines)))
         f <- f[keep]
         if (!length(f)) next
         # Truncate every row to the first 11 fields so they share a length,
@@ -38,6 +40,9 @@
             ),
             call. = FALSE
         )
+    }
+    if (!length(chunks) && n_other > 0L) {
+        stop(sprintf("%s has no RepeatMasker line", file), call. = FALSE)
     }
     if (!length(chunks)) {
         return(data.frame(

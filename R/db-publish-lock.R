@@ -104,17 +104,43 @@
 # file (attributes_lock_path() in src/GdbPublishLock.h): it waits for another process up to
 # .gdb.publish_wait seconds. Under a lock this process holds already `expr` is just evaluated. The
 # attributes of tracks are locked where they are written, in C++ (gset_tracks_attrs).
+# The conversion of a track or a big interval set to the indexed format holds the lock of its
+# attributes too (.gdb.with_conversion_lock).
 .gdb.with_attributes_lock <- function(path, expr) {
+    .gdb.with_lock_file(.Call("C_gattributes_lock_path", path, PACKAGE = "misha"), "Another process keeps the lock of the attributes", expr)
+}
+
+# Evaluates `expr`, which converts the track or the big interval set whose attributes file is at `path`
+# to the indexed format, under the lock of that file, so that only one process converts it. `expr` has
+# to look again whether it is converted: another process may have done it before the lock was obtained.
+# The temporary files of conversions that were killed are removed first.
+.gdb.with_conversion_lock <- function(path, expr) {
+    .gdb.with_attributes_lock(path, {
+        try(.gdb.trash_sweep_old(dirname(path)), silent = TRUE)
+        expr
+    })
+}
+
+# Evaluates `expr`, which converts the sequence of the database at `groot` to the indexed format, under
+# the lock of its seq/ (where a link leads): the publication lock file, in seq/ itself. PyMisha locks
+# the same file.
+.gdb.with_genome_lock <- function(groot, expr) {
+    lock <- file.path(normalizePath(file.path(groot, "seq"), mustWork = TRUE), .gdb.publish_lock_name)
+    .gdb.with_lock_file(lock, "Another process is converting the genome to the indexed format", expr)
+}
+
+# Evaluates `expr` under the lock file `lock`; `busy` says what another process does while it holds it
+.gdb.with_lock_file <- function(lock, busy, expr) {
     handle <- new.env(parent = emptyenv())
     handle$token <- sprintf("%d%s", Sys.getpid(), basename(tempfile("")))
-    handle$locks <- .Call("C_gattributes_lock_path", path, PACKAGE = "misha")
+    handle$locks <- lock
     on.exit(.gdb.publish_unlock(handle))
     deadline <- Sys.time() + .gdb.publish_wait
     while (.gdb.publish_trylock(handle$locks, handle$token) == 0) {
         if (Sys.time() > deadline) {
             stop(sprintf(
-                "Another process keeps the lock of the attributes at %s: waited %s seconds for it",
-                dirname(handle$locks), format(.gdb.publish_wait)
+                "%s at %s: waited %s seconds for it",
+                busy, dirname(handle$locks), format(.gdb.publish_wait)
             ), call. = FALSE)
         }
         Sys.sleep((5 + Sys.getpid() %% 26) / 1000)
