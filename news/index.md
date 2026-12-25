@@ -226,6 +226,13 @@
 
 #### Performance
 
+- Functions that take a named interval set
+  ([`gintervals.load()`](https://tanaylab.github.io/misha/reference/gintervals.load.md),
+  the set operations,
+  [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md)
+  and others) no longer look up the names of the owner and the group of
+  its file, which took about 0.5 ms per call where users are listed on a
+  network server.
 - [`gseq.kmer.dist()`](https://tanaylab.github.io/misha/reference/gseq.kmer.dist.md)
   is several times faster (the whole human genome at `k = 6` in 5 s
   instead of 37 s); results are unchanged.
