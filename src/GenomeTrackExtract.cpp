@@ -505,14 +505,9 @@ static SEXP transform_intervals_join(SEXP answer, SEXP _intervals,
 		// Stash into out before any further allocation so it's GC-anchored.
 		SET_VECTOR_ELT(out, n_keep + j, new_col);
 
-		// Preserve factor levels/class on integer columns.
-		if (in_type == INTSXP) {
-			SEXP levs = Rf_getAttrib(in_col, R_LevelsSymbol);
-			if (!Rf_isNull(levs)) {
-				Rf_setAttrib(new_col, R_LevelsSymbol, levs);
-				Rf_setAttrib(new_col, R_ClassSymbol, Rf_getAttrib(in_col, R_ClassSymbol));
-			}
-		}
+		// The class of a column and what goes with it: the levels of a factor, the time zone of a POSIXct
+		if (Rf_isObject(in_col))
+			Rf_copyMostAttrib(in_col, new_col);
 	}
 
 	// Parallel column gather. Workers steal columns via an atomic counter.
@@ -905,6 +900,8 @@ static void write_text(TrackExprScanner &scanner, IntervUtils &iu, const char *f
 	if (p > buffer.data())
 		outfile.write(buffer.data(), p - buffer.data());
 
+	// the lines that the stream still holds are written by close()
+	outfile.close();
 	if (outfile.fail())
 		verror("Failed to write to file %s: %s\n", filename, strerror(errno));
 }

@@ -70,6 +70,12 @@
 * **Behavior fix:** for data frame sources `min` of infinite values is `Inf` and `max` of `-Inf` values is `-Inf`, not `NaN`.
 * **Behavior fix:** with zeros in the PSSM and `prior = 0`, `gseq.pwm_edits(direction = "below")` counts one substitution to a base of probability 0 as enough; it returned too many edits or no row.
 * **Behavior fix:** `pwm.n_mutations`, `pwm.edit_distance.lse` and `pwm.edit_distance.lse.pos` virtual tracks are right for such PSSMs too, in both directions.
+* **Behavior fix:** virtual tracks of one indexed dense or sparse track projected with `gvtrack.iterator(dim = 1)` and `dim = 2` keep to their own chromosomes; a 2D scan over several chromosome pairs could read one of them from the wrong chromosome.
+* `gextract(file = )` and `gtrack.array.extract(file = )` report a failed write, as on a full disk, also for a small file; it was lost.
+* **Behavior fix:** `gextract()` of the intervals of a 2D track with an iterator of rectangles returns in several processes the `intervalID` it returns in one; it counted from 1 in each process.
+* `gextract()` with an iterator of rectangles and a `band` no longer runs forever when the scope is a 2D track or a big intervals set whose last interval is outside the band.
+* `gextract(intervals_join = "intervals")` keeps the class of `Date`, `POSIXct` and other such columns.
+* **Behavior fix:** a track expression that holds more than one R expression (`"a; b"`) is an error; only the first was evaluated.
 
 ### Performance
 
