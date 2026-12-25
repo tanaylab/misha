@@ -716,7 +716,7 @@ SEXP gtrack_liftover(SEXP _track,
 			all_of(src_files.files().begin(), src_files.files().end(), [](const GenomeTrack::ChromFiles::File &f) { return f.chromid < 0 && f.chromid1 < 0; });
 		// then a file of a source with a file per chromosome, which gives the bin size
 		string src_any_file;
-		GenomeTrack::Type src_track_type;
+		GenomeTrack::Type src_track_type = GenomeTrack::NUM_TYPES;
 
 		if (no_src_chroms && !src_indexed && Rf_isString(_src_chroms)) {
 			// the files are found by the chromosomes of the database that holds the track
@@ -727,7 +727,27 @@ SEXP gtrack_liftover(SEXP _track,
 			src_track_type = GenomeTrack::get_type(db_files);
 			if (GenomeTrack::is_1d(src_track_type) && !db_files.chromids().empty())
 				src_any_file = db_files.path(db_files.chromids().front());
-		} else
+		} else if (no_src_chroms && !src_indexed) {
+			// no database holds the track: the first file that reads as one of a track. A text file reads as
+			// a dense one whose bin size, its first 4 characters, is over 2^27.
+			for (const GenomeTrack::ChromFiles::File &file : src_files.files()) {
+				try {
+					string path = src_files.dir() + "/" + file.name;
+					GenomeTrack::Type type = GenomeTrack::s_read_type(path.c_str());
+					if (type == GenomeTrack::FIXED_BIN) {
+						GenomeTrackFixedBin src_track;
+						src_track.init_read(path.c_str(), -1);
+						if (src_track.get_bin_size() >= 1u << 27)
+							continue;
+					}
+					src_any_file = path;
+					src_track_type = type;
+					break;
+				} catch (TGLException &) {  // not a file of a track
+				}
+			}
+		}
+		if (src_track_type == GenomeTrack::NUM_TYPES)
 			src_track_type = GenomeTrack::get_type(src_files);
 		if (no_src_chroms) {
 			char msg[1000];

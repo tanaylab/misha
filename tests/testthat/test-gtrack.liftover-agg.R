@@ -1102,6 +1102,33 @@ test_that("gtrack.liftover by a chain that names no source chromosome warns and 
     }
 })
 
+test_that("gtrack.liftover by a chain that names no source chromosome takes a track outside a database", {
+    local_db_state()
+
+    withr::local_options(gmulticontig.indexed_format = FALSE)
+    source_db <- setup_source_db(list(paste0(">source1\n", strrep("A", 100), "\n")))
+    iv <- data.frame(chrom = "chrsource1", start = 0, end = 10)
+    gtrack.create_dense("away_dense", "x", iv, 5, 10, NaN)
+    gtrack.create_sparse("away_sparse", "x", iv, 5)
+    chain <- new_chain_file()
+    write_chain_entry(chain, "other", 100, "+", 0, 10, "chrA", 200, "+", 0, 10, 1)
+    away <- withr::local_tempdir()
+    setup_db(list(paste0(">chrA\n", strrep("T", 200), "\n")))
+    for (type in c("dense", "sparse")) {
+        file.copy(file.path(source_db, "tracks", paste0("away_", type, ".track")), away, recursive = TRUE)
+        src_dir <- file.path(away, paste0("away_", type, ".track"))
+        # text files, one of a whole number of values
+        writeLines("not a file of the track", file.path(src_dir, "README.txt"))
+        cat("a note of 20 bytes..", file = file.path(src_dir, "NOTES"))
+        expect_warning(gtrack.liftover("away_lifted", "x", src_dir, chain), "None of the source track's chromosomes")
+        info <- gtrack.info("away_lifted")
+        expect_equal(info$type, type)
+        if (type == "dense") expect_equal(info$bin.size, 10)
+        expect_true(all(is.na(gextract("away_lifted", gintervals.all(), iterator = 10)$away_lifted)))
+        gtrack.rm("away_lifted", force = TRUE)
+    }
+})
+
 test_that("reading an indexed dense track without a bin size is an error", {
     local_db_state()
 
