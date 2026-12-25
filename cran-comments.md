@@ -1,23 +1,18 @@
 ## R CMD check results
 
-0 errors | 0 warnings | 0 notes
+0 errors | 0 warnings | 1 note
+
+* Version jumps in minor (submitted: 5.25.0, existing: 5.11.23).
+  The versions between were released on GitHub only.
 
 ## Changes
 
-5.11.22 was rejected for shipping a `.git` directory; `.Rbuildignore` now excludes it.
-No other change from that submission.
+* 'stats' moved from Suggests to Imports, and the native routines are used by their
+  registered symbols only (R_forceSymbols()). This removes the two NOTEs of the r-devel
+  checks of 5.11.23 ("Base package in Suggests/Enhances imported in NAMESPACE" and
+  "Please ensure forceSymbols = TRUE").
+* BAM files are read and bigWig files are written by the package itself; 'samtools' and
+  the UCSC tools are no longer in SystemRequirements.
+* The example of gwget(), which downloads a file, does not fail when the server is down.
+* New functions, fixes and speedups: see NEWS.md for the per-version detail.
 
-CRAN currently serves 5.6.6. See NEWS.md for the per-version detail.
-
-* Corrected out-of-bounds accesses, protection-stack errors and uninitialised reads in the C++ layer.
-* Native routines are now registered, so argument counts are checked at call time.
-* Track writes are staged, and a failed or interrupted write no longer leaves a partial track.
-* Ctrl-C now interrupts long conversions and sequence scans.
-* Argument validation across the API, and the vignettes are evaluated at build time.
-
-## Note on portability
-
-The package implements a database that is based on shared memory files and therefore
-includes many unix-specific system calls. In addition, many parallel algorithms used in
-the package rely on the unix forking mechanism, therefore the package is not fully
-portable to Windows.

@@ -623,7 +623,8 @@ void GenomeSeqFetch::read_reference(int chromid, int64_t pos, int64_t n, const G
 		return;
 	read_raw(GInterval(chromid, from, to, 0), chromkey, m_ref_buf);
 	// a per-chromosome sequence file shorter than its chromosome gives fewer bases
-	memcpy(dst + (from - pos), m_ref_buf.data(), std::min<int64_t>((int64_t)m_ref_buf.size(), to - from));
+	if (!m_ref_buf.empty())
+		memcpy(dst + (from - pos), m_ref_buf.data(), std::min<int64_t>((int64_t)m_ref_buf.size(), to - from));
 }
 
 void GenomeSeqFetch::read_interval(const GInterval &interval, const GenomeChromKey &chromkey, vector<char> &result)
