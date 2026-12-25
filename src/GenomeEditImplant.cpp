@@ -2,12 +2,14 @@
  * GenomeEditImplant.cpp
  *
  * C++ fast path for ggenome.implant: read a reference FASTA, apply
- * perturbations (donor sequence replacements), write output FASTA + .fai.
+ * perturbations (donor sequence replacements), write the FASTA at _output and
+ * its index at _fai. On an error both may be partial: the caller removes them.
  *
  * Replaces the pure-R streaming path that was bottlenecked by readLines().
  */
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -41,7 +43,7 @@ struct FaiEntry {
 
 extern "C" {
 
-SEXP C_ggenome_implant(SEXP _genome_fasta, SEXP _output,
+SEXP C_ggenome_implant(SEXP _genome_fasta, SEXP _output, SEXP _fai,
                        SEXP _pert_chrom, SEXP _pert_start, SEXP _pert_end,
                        SEXP _pert_seq, SEXP _line_width)
 {
@@ -53,6 +55,7 @@ SEXP C_ggenome_implant(SEXP _genome_fasta, SEXP _output,
         // --- unpack R arguments ---
         const char *genome_fasta = CHAR(STRING_ELT(_genome_fasta, 0));
         const char *output_path  = CHAR(STRING_ELT(_output, 0));
+        const char *fai_path     = CHAR(STRING_ELT(_fai, 0));
         int n_perts = Rf_length(_pert_chrom);
         int line_width = Rf_asInteger(_line_width);
 
@@ -82,8 +85,9 @@ SEXP C_ggenome_implant(SEXP _genome_fasta, SEXP _output,
 
         FILE *fout = fopen(output_path, "w");
         if (!fout) {
+            int err = errno;
             fclose(fin);
-            verror("Cannot open output file: %s", output_path);
+            verror("Failed to open output file: %s: %s", output_path, strerror(err));
         }
 
         // 4MB I/O buffers
@@ -99,6 +103,8 @@ SEXP C_ggenome_implant(SEXP _genome_fasta, SEXP _output,
         string current_chrom;
         vector<FaiEntry> fai_entries;
         long long byte_offset = 0;
+        bool had_error = false;
+        char error_msg[512] = "";
 
         // Line buffer for fgets
         const size_t LINE_BUF = 65536;
@@ -106,7 +112,7 @@ SEXP C_ggenome_implant(SEXP _genome_fasta, SEXP _output,
 
         // --- helper lambda: flush one chromosome ---
         auto flush_chrom = [&]() {
-            if (current_chrom.empty()) return;
+            if (current_chrom.empty() || had_error) return;
 
             long long seq_len = (long long)seq.size();
 
@@ -115,10 +121,11 @@ SEXP C_ggenome_implant(SEXP _genome_fasta, SEXP _output,
             if (it != pert_map.end()) {
                 for (const auto &p : it->second) {
                     if (p.start < 0 || p.end > seq_len) {
-                        fclose(fin);
-                        fclose(fout);
-                        verror("Interval out of bounds: %s:%d-%d (chromosome length: %lld)",
+                        had_error = true;
+                        snprintf(error_msg, sizeof(error_msg),
+                                 "Interval out of bounds: %s:%d-%d (chromosome length: %lld)",
                                  current_chrom.c_str(), p.start, p.end, seq_len);
+                        return;
                     }
                     int donor_len = p.end - p.start;
                     memcpy(&seq[p.start], p.donor, donor_len);
@@ -162,38 +169,65 @@ SEXP C_ggenome_implant(SEXP _genome_fasta, SEXP _output,
             if (line[0] == '>') {
                 // Flush previous chromosome
                 flush_chrom();
+                if (had_error || ferror(fout)) break;
 
-                // Parse new chromosome name: strip '>' and trailing whitespace/newline
+                // Parse new chromosome name: strip '>', the blanks after it (as samtools and
+                // gdb.create read a header) and trailing whitespace/newline. A record without a
+                // name is an error: its bases went into the record after it.
                 char *name_start = line.data() + 1;
+                while (*name_start == ' ' || *name_start == '\t') name_start++;
                 // Find end: first whitespace or newline
                 char *p = name_start;
                 while (*p && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r') p++;
+                if (p == name_start) {
+                    had_error = true;
+                    snprintf(error_msg, sizeof(error_msg), "A FASTA record of %s has no name", genome_fasta);
+                    break;
+                }
                 current_chrom.assign(name_start, p - name_start);
             } else {
                 // Sequence line: append with inline toupper, strip newline
+                if (current_chrom.empty() && *line.data() && *line.data() != '\n' && *line.data() != '\r') {
+                    had_error = true;
+                    snprintf(error_msg, sizeof(error_msg), "%s has bases before its first record", genome_fasta);
+                    break;
+                }
                 for (char *p = line.data(); *p && *p != '\n' && *p != '\r'; p++) {
                     seq.push_back((char)toupper((unsigned char)*p));
                 }
             }
         }
         // Flush last chromosome
-        flush_chrom();
+        int read_errno = ferror(fin) ? (errno ? errno : EIO) : 0;
+        if (!had_error && !read_errno && !ferror(fout)) flush_chrom();
 
         fclose(fin);
 
+        // the last buffer is written by fclose: a full disk may show only there
+        int write_errno = ferror(fout) ? (errno ? errno : EIO) : 0;
+        if (fclose(fout) && !write_errno)
+            write_errno = errno ? errno : EIO;
+
+        if (had_error)
+            verror("%s", error_msg);
+        if (read_errno)
+            verror("Failed to read %s: %s", genome_fasta, strerror(read_errno));
+        if (write_errno)
+            verror("Failed to write %s: %s", output_path, strerror(write_errno));
+
         // --- write .fai file ---
-        string fai_path = string(output_path) + ".fai";
-        FILE *ffai = fopen(fai_path.c_str(), "w");
-        if (!ffai) {
-            fclose(fout);
-            verror("Cannot open .fai file for writing: %s", fai_path.c_str());
-        }
+        FILE *ffai = fopen(fai_path, "w");
+        if (!ffai)
+            verror("Failed to open .fai file for writing: %s: %s", fai_path, strerror(errno));
         for (const auto &e : fai_entries) {
             fprintf(ffai, "%s\t%lld\t%lld\t%d\t%d\n",
                     e.name.c_str(), e.length, e.offset, e.linebases, e.linewidth);
         }
-        fclose(ffai);
-        fclose(fout);
+        write_errno = ferror(ffai) ? (errno ? errno : EIO) : 0;
+        if (fclose(ffai) && !write_errno)
+            write_errno = errno ? errno : EIO;
+        if (write_errno)
+            verror("Failed to write %s: %s", fai_path, strerror(write_errno));
 
         // --- return .fai as R data frame ---
         int n = (int)fai_entries.size();

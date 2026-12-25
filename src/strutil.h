@@ -14,6 +14,7 @@ using namespace std;
 // split_line_by_space_chars reads and splits the line to fields separated by tab or space chars.
 // Unlike other functions below split_line_by_space_chars eats up consequent space chars without creating empty fields.
 // Returns the number of lines read (including the empty lines).
+// A read error of a BufferedFile, here and in split_line, is raised (TGLException): it is not the end of the file.
 int split_line_by_space_chars(istream &in, vector<string> &fields, int estimated_num_fields = 1);
 int split_line_by_space_chars(BufferedFile &in, vector<string> &fields, int estimated_num_fields = 1);
 int split_line(istream &in, vector<string> &fields, char delim = '\t', int estimated_num_fields = 1);

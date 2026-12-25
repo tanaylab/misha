@@ -180,6 +180,11 @@ gdir.rm <- function(dir = NULL, recursive = FALSE, force = FALSE) {
         stop("Usage: gdir.rm(dir, recursive = FALSE, force = FALSE)", call. = FALSE)
     }
 
+    # "link/" would name the directory that the link leads to, and its files would be removed
+    if (is.character(dir)) {
+        dir <- sub("(.)/+$", "\\1", dir)
+    }
+
     oldwd <- getwd()
     on.exit(setwd(oldwd), add = TRUE)
     setwd(get("GWD", envir = .misha))

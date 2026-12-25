@@ -22,7 +22,7 @@ PWMEditDistanceScorer::PWMEditDistanceScorer(const DnaPSSM& pssm,
                                              Direction direction)
     : GenomeSeqScorer(shared_seqfetch, extend, strand),
       m_pssm(pssm),
-      m_threshold(threshold),
+      m_threshold(edit_search_threshold(pssm, threshold, direction == Direction::BELOW)),
       // no window needs more edits than every column substituted plus the indels
       m_max_edits(std::min(max_edits, static_cast<int>(pssm.length()) + std::max(0, max_indels))),
       m_max_indels(max_indels),
@@ -30,8 +30,8 @@ PWMEditDistanceScorer::PWMEditDistanceScorer(const DnaPSSM& pssm,
       m_direction(direction),
       m_score_min(score_min),
       m_score_max(score_max),
-      m_S_max(0.0f),
-      m_S_min(0.0f)
+      m_S_max(0.0),
+      m_S_min(0.0)
 {
     precompute_tables();
 }
@@ -59,8 +59,8 @@ void PWMEditDistanceScorer::precompute_tables()
     m_col_min_scores.resize(L);
 
     // Compute column maxima, minima, S_max, and S_min
-    m_S_max = 0.0f;
-    m_S_min = 0.0f;
+    m_S_max = 0.0;
+    m_S_min = 0.0;
     for (int i = 0; i < L; i++) {
         float max_score = -std::numeric_limits<float>::infinity();
         float min_score = std::numeric_limits<float>::infinity();
@@ -79,7 +79,7 @@ void PWMEditDistanceScorer::precompute_tables()
 
     // Precompute suffix sums for early-abandon pruning.
     // Uses target_score() which returns col_max for ABOVE, col_min for BELOW.
-    m_max_suffix_score.resize(L + 1, 0.0f);
+    m_max_suffix_score.resize(L + 1, 0.0);
     for (int i = L - 1; i >= 0; i--) {
         m_max_suffix_score[i] = m_max_suffix_score[i + 1] + target_score(i);
     }
@@ -98,7 +98,7 @@ void PWMEditDistanceScorer::precompute_tables()
             m_ic_col_order[i] = col_ics[i].second;
         }
         // Suffix target scores in IC-sorted order
-        m_ic_suffix_target[L] = 0.0f;
+        m_ic_suffix_target[L] = 0.0;
         for (int i = L - 1; i >= 0; i--) {
             m_ic_suffix_target[i] = m_ic_suffix_target[i + 1] + target_score(m_ic_col_order[i]);
         }
@@ -115,7 +115,7 @@ void PWMEditDistanceScorer::precompute_tables()
             col_max_deltas[i] = m_col_max_scores[i] - m_col_min_scores[i];
         }
         std::sort(col_max_deltas.begin(), col_max_deltas.end(), std::greater<float>());
-        m_max_gain_budget.resize(L + 1, 0.0f);
+        m_max_gain_budget.resize(L + 1, 0.0);
         for (int k = 0; k < L; k++) {
             m_max_gain_budget[k + 1] = m_max_gain_budget[k] + col_max_deltas[k];
         }
@@ -261,7 +261,7 @@ void PWMEditDistanceScorer::precompute_tables()
                 blk.avg_ic = total_ic / block_len;
 
                 // Compute sum of col_max for columns outside this block
-                float outside_col_max = 0.0f;
+                double outside_col_max = 0.0;
                 if (score_aware) {
                     std::vector<bool> in_block(L, false);
                     for (int col : blk.columns) in_block[col] = true;
@@ -272,7 +272,7 @@ void PWMEditDistanceScorer::precompute_tables()
 
                 for (int h = 0; h < blk.num_entries; h++) {
                     bool ok = true;
-                    float block_score = 0.0f;
+                    double block_score = 0.0;
                     for (int j = 0; j < block_len && ok; j++) {
                         int base = (h >> (2 * j)) & 3;
                         if (m_mandatory_table[blk.columns[j]][base]) {
@@ -515,7 +515,7 @@ float PWMEditDistanceScorer::compute_heuristic(const int* bidx, bool reverse, in
     // - IC-sorted order (high-IC first) for subs-only: early-abandon kicks in faster
     // - Positional order for indel mode (alignment-dependent)
     const int* col_order = m_use_ic_order ? m_ic_col_order : nullptr;
-    const float* suffix_target = m_use_ic_order ? m_ic_suffix_target : m_max_suffix_score.data();
+    const double* suffix_target = m_use_ic_order ? m_ic_suffix_target : m_max_suffix_score.data();
     const int capped_k = std::min(max_k, kTopDeltas);
     const int extra_k = max_k - capped_k;
 

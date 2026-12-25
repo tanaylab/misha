@@ -352,7 +352,12 @@ SEXP gmapply_multitask(SEXP _intervals, SEXP _fn, SEXP _track_exprs, SEXP _enabl
 				result.insert(result.end(), (double *)ptr, (double *)ptr + res_size);
 			}
 
-			if (result.empty()) 
+			const uint64_t num_intervals = intervals2d.empty() ? intervals1d.size() : intervals2d.size();
+			if (result.size() != num_intervals)
+				verror("The child processes returned %llu results for %llu intervals",
+						(unsigned long long)result.size(), (unsigned long long)num_intervals);
+
+			if (result.empty())
 				rreturn(R_NilValue);
 
 			// pack the answer

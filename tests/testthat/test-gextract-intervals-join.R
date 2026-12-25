@@ -106,7 +106,7 @@ test_that("intervals_join='none' still allows the track-parallel strategy", {
     # also force the option above to ensure the strategy is exercised.
     exprs <- rep("test.fixedbin", 9)
     cn <- paste0("v", seq_along(exprs))
-    res <- gextract(exprs, intervals = intervs, intervals_join = "none", colnames = cn)
+    res <- gextract(exprs, intervals = intervs, iterator = 50, intervals_join = "none", colnames = cn)
     expect_false("intervalID" %in% colnames(res))
     expect_true(all(c("chrom", "start", "end", cn) %in% colnames(res)))
 })
