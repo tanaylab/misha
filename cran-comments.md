@@ -16,3 +16,23 @@
 * The example of gwget(), which downloads a file, does not fail when the server is down.
 * New functions, fixes and speedups: see NEWS.md for the per-version detail.
 
+## Test environments
+
+* local: AlmaLinux 8.10, R 4.4.1, gcc 13.3
+* local containers of R-hub: R-devel (2026-12-24) with clang 23, libc++, ASAN and UBSAN;
+  R-devel (2026-12-23) with gcc 16, ASAN and UBSAN; R-devel with valgrind
+* GitHub Actions: Ubuntu, R-devel, R-release and R-oldrel; macOS (arm64), R-release
+
+## Reverse dependencies
+
+shaman is the one reverse dependency on CRAN. One test of shaman 2.1.1 fails with this
+version: it compares the coordinates in an error message, and misha now cuts the 2D
+intervals at a band one base shorter (a bug fix, see NEWS.md). The functions of shaman are
+not affected. We also maintain shaman; a version whose test accepts both is submitted first.
+
+## Note on portability
+
+The package implements a database that is based on shared memory files and therefore
+includes many unix-specific system calls. In addition, many parallel algorithms used in
+the package rely on the unix forking mechanism, therefore the package is not fully
+portable to Windows.
