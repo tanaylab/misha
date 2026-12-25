@@ -54,10 +54,21 @@ public:
 	virtual bool next_interval() = 0;
 	virtual bool is_end_interval() = 0;
 
-	// Test-only: true makes begin_interval(box) iterate all the objects of the pair. Returns the previous setting.
+	// Test-only: true makes begin_interval(box) iterate all the objects of the pair, and cur_object() return
+	// false, so that every value comes from a query of the quad tree. Returns the previous setting.
 	static bool set_whole_pair(bool whole_pair) { swap(s_whole_pair, whole_pair); return whole_pair; }
 
 	const GInterval2D &cur_interval() const { return m_interval; }
+
+	// The value of the object of cur_interval() and the arena of the leaf it was read from, if the object lies
+	// inside that arena and no other object of the pair intersects it. False otherwise, and for the tracks
+	// whose objects do not hold their values (computed tracks).
+	virtual bool cur_object(float &val, Rectangle &leaf) { return false; }
+
+	// Sets what read_interval(rectangle, band) reads when rectangle is a part of an object that cur_object()
+	// gave, of value val, other than its whole leaf, without a query of the quad tree. Returns false, and
+	// sets nothing, if the functions of the track need the query.
+	virtual bool read_object(const Rectangle &rectangle, const DiagonalBand &band, float val) { return false; }
 
 	void register_function(Functions func) { m_func_mask |= (1u << func); }
 	bool has_function(Functions func) const { return (m_func_mask & (1u << func)) != 0; }

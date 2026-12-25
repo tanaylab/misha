@@ -453,7 +453,7 @@ gintervals.save <- function(intervals.set.out = NULL, intervals = NULL) {
         if (file.exists(fullpath)) {
             stop(sprintf("Intervals set %s already exists", intervals.set), call. = FALSE)
         }
-        if (.gtrack.writer.exists(track_path) || !is.na(match(intervals.set, get("GTRACKS", envir = .misha)))) {
+        if (.gtrack.writer.exists(track_path) || .gtrack_listed(intervals.set)) {
             stop(sprintf("Track %s already exists", intervals.set), call. = FALSE)
         }
         if (!.gtrack.writer.rename(staged, fullpath)) {
