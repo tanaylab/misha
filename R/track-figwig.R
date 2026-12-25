@@ -320,7 +320,7 @@ gtrack.import_figwig <- function(file, binsize = 0, track.prefix = NULL, tracks 
                 )
                 .figwig_restore_attrs(new_tracks[i], info$attrs[[idx[i]]], description, base::names(attrs))
                 if (.gdb.is_indexed()) {
-                    gtrack.convert_to_indexed(new_tracks[i])
+                    .gtrack.convert_to_indexed(new_tracks[i])
                 }
             }
             success <- TRUE

@@ -17,7 +17,7 @@ import_bam_track <- function(file, ...) {
         }
     )
     dir <- file.path(.misha$GROOT, "tracks", paste0(gsub(".", "/", track, fixed = TRUE), ".track"))
-    files <- sort(setdiff(list.files(dir, all.files = TRUE, no.. = TRUE), ".attributes"))
+    files <- sort(setdiff(list.files(dir, all.files = TRUE, no.. = TRUE), c(".attributes", ".data.lock")))
     bytes <- lapply(stats::setNames(files, files), function(f) readBin(file.path(dir, f), "raw", file.size(file.path(dir, f))))
     list(stats = stats, warnings = warns, files = bytes)
 }

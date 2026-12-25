@@ -989,7 +989,7 @@ SEXP gintervals_quantiles(SEXP _intervals, SEXP _expr, SEXP _percentiles, SEXP _
 			}
 
 			// assemble the answer
-			answer = intervals1d->size() ?
+			answer = scanner.get_iterator()->is_1d() ?
 				build_rintervals_quantiles(intervals1d, NULL, percentiles, medians, iu, true) :
 				build_rintervals_quantiles(NULL, intervals2d, percentiles, medians, iu, true);
 
@@ -1255,7 +1255,7 @@ SEXP gintervals_quantiles_multitask(SEXP _intervals, SEXP _expr, SEXP _percentil
 				}
 
 				// finish saving (save skipped scope chromosomes + write meta)
-				if (intervals1d->size()) {
+				if (is_1d_iterator) {
 					for (set<int>::const_iterator ichromid = chroms1d.begin(); ichromid != chroms1d.end(); ++ichromid) {
 						unique_ptr<GIntervalsFetcher1D> out_intervals(intervals1d->create_masked_copy(*ichromid));
 

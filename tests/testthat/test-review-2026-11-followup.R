@@ -29,6 +29,7 @@ in_child <- function(expr) {
 }
 
 test_that("a sequence virtual track next to a sparse track picks the sparse track's iterator", {
+    skip_if_no_test_db()
     skip_on_cran()
     skip_on_os("windows")
     gvtrack.create("followup_kmer", NULL, "kmer.count", kmer = "ACG")

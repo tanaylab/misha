@@ -52,8 +52,8 @@ for (format in c("per-chromosome", "indexed")) {
         gtrack.array.import("imported", "", tsv)
         gtrack.array.create("created", "", intervs, vals)
 
-        files <- setdiff(list.files(gtrack.path("imported"), all.files = TRUE, no.. = TRUE), ".attributes")
-        expect_setequal(setdiff(list.files(gtrack.path("created"), all.files = TRUE, no.. = TRUE), ".attributes"), files)
+        files <- setdiff(list.files(gtrack.path("imported"), all.files = TRUE, no.. = TRUE), c(".attributes", ".data.lock"))
+        expect_setequal(setdiff(list.files(gtrack.path("created"), all.files = TRUE, no.. = TRUE), c(".attributes", ".data.lock")), files)
         for (f in files) {
             expect_identical(
                 readBin(file.path(gtrack.path("created"), f), "raw", 1e6),

@@ -22,7 +22,9 @@ test_that("gsegment with test.computed2d", {
 
 test_that("gsegment with modified test.fixedbin", {
     intervs <- gscreen("test.fixedbin > 0.2", gintervals(c(1, 2), 0, -1))
-    expect_regression(gsegment("test.fixedbin*2", 10000, maxpval = 0.000001, intervals = intervs), "gsegment_fixedbin_mod")
+    res <- gsegment("test.fixedbin*2", 10000, maxpval = 0.000001, intervals = intervs)
+    # no interval is long enough to be divided, and none is extended to the next one
+    expect_equal(res[c("chrom", "start", "end")], intervs[c("chrom", "start", "end")], ignore_attr = TRUE)
 })
 
 test_that("gsegment with data size option and sampling for test.sparse", {

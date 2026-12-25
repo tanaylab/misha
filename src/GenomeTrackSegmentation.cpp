@@ -104,6 +104,7 @@ SEXP C_gsegment(SEXP _expr, SEXP _intervals, SEXP _minsegment, SEXP _maxz, SEXP 
 		int64_t segment_end_coord = 0;
 		int64_t best_end_coord = 0;
 		bool segment_closing = false;
+		bool scope_has_segment = false; // whether a segment of the current scope interval was added
 		double best_z = 1;
 		unsigned best_sample_idx = 0;
 		unsigned winidx = 0;
@@ -130,7 +131,8 @@ SEXP C_gsegment(SEXP _expr, SEXP _intervals, SEXP _minsegment, SEXP _maxz, SEXP 
 					// (We might be just in the middle of closing the last segment in which case we could add the unassigned values
 					// to the new segment. However we have to determine first the boundary of the last segment. Too messy. Let's
 					// make the life easier for the last segment.)
-					if (segments.empty() || segments.back().chromid != cur_chromid) {
+					// A scope interval without a segment of its own is one segment: the last one lies in another scope interval.
+					if (!scope_has_segment) {
 						GInterval interval(cur_chromid, segment_start_coord, cur_coord, 0);
 						gsegment_add_interval2res(interval, segments, intervset_out, chromstats, iu);
 					} else {
@@ -147,6 +149,7 @@ SEXP C_gsegment(SEXP _expr, SEXP _intervals, SEXP _minsegment, SEXP _maxz, SEXP 
 				wilcox.reset();
 				cur_coord = segment_start_coord = segment_end_coord = best_end_coord = scanner.last_interval1d().start;
 				segment_closing = false;
+				scope_has_segment = false;
 				best_z = 1;
 				best_sample_idx = 0;
 				winidx = 0;
@@ -201,6 +204,7 @@ SEXP C_gsegment(SEXP _expr, SEXP _intervals, SEXP _minsegment, SEXP _maxz, SEXP 
 							GInterval interval(cur_chromid, segment_start_coord, best_end_coord, 0);
 							gsegment_add_interval2res(interval, segments, intervset_out, chromstats, iu);
 							segment_closing = false;
+							scope_has_segment = true;
 							segment_start_coord = best_end_coord;
 
 							// reinitiate Wilcoxon algorithm (clear the segment and the window)
