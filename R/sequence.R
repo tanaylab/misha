@@ -166,8 +166,9 @@ gseq.comp <- function(seq) {
 #'   virtual tracks. Pass e.g. \code{c("N", "n", "*")} to score them.
 #' @param neutral_chars_policy character string; how to score the characters listed in
 #'   \code{neutral_chars}. One of \code{"average"} (the column's mean log-probability),
-#'   \code{"log_quarter"} (always \code{log(1/4)}), or \code{"na"} (return NA when one is in the
-#'   scanning window). Has no effect when \code{neutral_chars} is empty.
+#'   \code{"log_quarter"} (always \code{log(1/4)}), or \code{"na"} (return NA for the
+#'   sequence, in every mode, when one stands anywhere in a scanned window, also next to a
+#'   character that is not scored). Has no effect when \code{neutral_chars} is empty.
 #' @param prior numeric; pseudocount added to frequencies (default: 0.01). Set to 0 for no pseudocounts.
 #'
 #' @return Numeric vector (for "lse"/"max"/"count" modes), integer vector (for "pos" mode),

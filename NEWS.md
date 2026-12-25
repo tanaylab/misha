@@ -32,6 +32,7 @@
 * The import, export and `file =` arguments accept paths that start with `~`.
 * `gseq.pwm()` takes an integer `spat.factor`, whose error left Ctrl-C disabled for the rest of the session, and refuses missing, infinite and negative factors.
 * `gseq.pwm()`, `gseq.kmer()` and `gseq.pwm_edits()`: `neutral_chars` and `gap_chars` may be in lower case, `spat.min`, `spat.max` and `extend` near the largest integer do not overflow, empty results have the columns of the others, and intervals named by a chromosome alias are clipped at the chromosome end.
+* **Behavior fix:** `gseq.pwm(neutral_chars_policy = "na")` returns `NA` for a sequence with one of `neutral_chars` anywhere in a scanned window, as documented. After another character that is not scored (`"RAN"` with `neutral_chars = "N"`) the window was left out instead. The other policies and calls without `neutral_chars` do not change.
 * `gvtrack.create()` of a potts function accepts `e =` as an argument.
 * `gseq.kmer.dist()` counts the k-mers of intervals of 2^31 bases or more, and `gintervals.to_mat()` labels coordinates over 2^31.
 * A child process of a multitasked call that is ended by SIGTERM from outside is an error, as one ended by SIGKILL was; `gsummary()`, `gscreen()` and `gdist()` returned wrong results.

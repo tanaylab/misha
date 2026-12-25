@@ -274,6 +274,17 @@ static ScoreResult score_pwm_over_range(
         return na;
     };
 
+    // The score of a window whose character at idx cannot be scored: NaN under the "na" policy when a
+    // neutral character stands after it (one before it has ended the window with NaN already)
+    auto unscorable = [&](const char* window_start, int idx) -> double {
+        if (neutral_chars && neutral_policy == NEUTRAL_POLICY_NA) {
+            for (++idx; idx < w; ++idx)
+                if (neutral_chars->check(window_start[idx]))
+                    return std::numeric_limits<double>::quiet_NaN();
+        }
+        return R_NegInf;
+    };
+
     // Allocation-free window scoring using const char* and O(1) lookup tables
     auto window_log_prob_ptr = [&](const char* window_start, bool reverse) -> double {
         double logp = 0.0;
@@ -290,7 +301,7 @@ static ScoreResult score_pwm_over_range(
                     }
                 } else {
                     int code = DnaLookupTables::BASE_ENCODE[c];
-                    if (code < 0) return R_NegInf;
+                    if (code < 0) return unscorable(window_start, idx);
                     logp += params.pssm[idx].get_log_prob_from_code(code);
                 }
             }
@@ -308,7 +319,7 @@ static ScoreResult score_pwm_over_range(
                     }
                 } else {
                     int code = DnaLookupTables::COMPLEMENT_ENCODE[c];
-                    if (code < 0) return R_NegInf;
+                    if (code < 0) return unscorable(window_start, idx);
                     logp += params.pssm[rev_idx].get_log_prob_from_code(code);
                 }
             }

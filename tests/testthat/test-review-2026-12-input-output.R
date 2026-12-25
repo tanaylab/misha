@@ -290,6 +290,32 @@ test_that("neutral_chars and gap_chars may be given in lower case", {
     }
 })
 
+test_that("a neutral character anywhere in a scanned window gives NA under the policy \"na\"", {
+    seqs <- do.call(paste0, expand.grid(rep(list(c("A", "g", "N", "R")), 4), stringsAsFactors = FALSE)) # two windows each
+    with_n <- grepl("N", seqs)
+    na_policy <- function(seqs, ...) gseq.pwm(seqs, io_pssm, ..., neutral_chars = "N", neutral_chars_policy = "na")
+    for (multitask in c(TRUE, FALSE)) {
+        withr::local_options(gmultitasking = multitask)
+        for (mode in c("lse", "max", "count", "pos")) {
+            for (strand in c(0, 1, -1)) {
+                for (skip_gaps in c(TRUE, FALSE)) {
+                    args <- list(mode = mode, bidirect = strand == 0, strand = strand, skip_gaps = skip_gaps, score.thresh = -5)
+                    res <- do.call(na_policy, c(list(seqs), args))
+                    expect_true(all(is.na(res[with_n])), info = paste(mode, strand, skip_gaps))
+                    expect_identical(res[!with_n], do.call(gseq.pwm, c(list(seqs[!with_n], io_pssm), args)))
+                }
+            }
+        }
+    }
+    expect_true(is.na(na_policy("RA-N", mode = "max")))
+    expect_identical(na_policy("ACGRAN", mode = "count", score.thresh = -5), NA_real_) # one such window is enough
+    # no scanned window holds it
+    expect_identical(na_policy("NACG", mode = "max", start_pos = 2), gseq.pwm("ACG", io_pssm, "max"))
+    for (policy in c("average", "log_quarter")) {
+        expect_identical(gseq.pwm(c("RAN", "NAR"), io_pssm, "max", neutral_chars = "N", neutral_chars_policy = policy), c(-Inf, -Inf))
+    }
+})
+
 test_that("empty results have the shape of the others", {
     for (multitask in c(TRUE, FALSE)) {
         withr::local_options(gmultitasking = multitask)
