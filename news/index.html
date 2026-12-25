@@ -71,6 +71,19 @@
 <div class="section level4">
 <h4 id="fixes-development-version">Fixes<a class="anchor" aria-label="anchor" href="#fixes-development-version"></a></h4>
 <ul><li>
+<strong>Behavior fix:</strong> <code>max.pos.abs</code>, <code>max.pos.relative</code>, <code>min.pos.abs</code> and <code>min.pos.relative</code> virtual tracks with a filter that splits the interval return the right position on indexed tracks; they returned a wrong one or <code>NaN</code>.</li>
+<li>
+<strong>Behavior fix:</strong> <code>nearest</code> virtual tracks of a sparse or array track return the average of an interval that holds the first value of the chromosome also next to another virtual track of the same track; they returned that first value.</li>
+<li>
+<strong>Behavior fix:</strong> <code>quantile</code> virtual tracks with a filter weigh all the unmasked values equally also when they are more than <code>gmax.data.size</code> (10,000 for a data frame source); the result was far off.</li>
+<li>
+<strong>Behavior fix:</strong> <code>quantile</code> virtual tracks of a data frame source are exact up to <code>gmax.data.size</code> values in an interval, as for tracks, not up to 10,000.</li>
+<li>
+<strong>Behavior fix:</strong> a factor column of a data frame source of a virtual track is not taken as its values.</li>
+<li>
+<code>distance.edge</code> virtual tracks accept a data frame source with a numeric column, as <code>distance</code> does.</li>
+<li>Virtual tracks of a data frame source or of sequence that specify <code>dim</code> fail under a 1D iterator, as those of a track do; <code>dim</code> was ignored.</li>
+<li>
 <strong>Wrong windows fixed:</strong> <code><a href="../reference/gextract.windows.html">gextract.windows()</a></code> of a list of interval sets of which some have a <code>strand</code> column and some do not (such as stranded peaks with an unstranded background) read the minus-strand rows as plus strand, in both <code>x</code> and <code>y</code>. It also did when one set gave the strand as numbers and another as labels (<code>"-"</code>). Now each row is read on its own strand. Extract again what such calls gave: models trained on it saw the minus-strand windows unreversed.</li>
 <li>
 <strong>Behavior fix:</strong> <code>pwm.edit_distance</code>, <code>pwm.edit_distance.pos</code> and <code>pwm.max.edit_distance</code> with <code>max_edits</code> of 5 or more count the windows that need 5 or more substitutions; most of them came back as <code>NA</code>. Calls with <code>max_indels</code> were right.</li>
