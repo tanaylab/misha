@@ -166,5 +166,5 @@ test_that("gsynth.sample takes the bins of an interval from its own iterator win
     alone <- gsynth.sample(model, output_format = "vector", intervals = iv1, seed = 1)
     # iv1 is sampled first, so it draws the same random numbers
     with_iv2 <- gsynth.sample(model, output_format = "vector", intervals = rbind(iv2, iv1), seed = 1)
-    expect_identical(with_iv2[1], alone)
+    expect_identical(with_iv2[2], alone)
 })
