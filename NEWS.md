@@ -69,6 +69,7 @@
 
 ### Performance
 
+* `gseq.pwm()` starts only as many processes as its sequences are worth, and one for a small input: scoring up to tens of thousands of sequences, as in a loop over a motif library, is several times faster. Results are unchanged.
 * Calls on dense tracks (`gextract()`, `gsummary()`, `gscreen()` and others) and `gtrack.info()` start 2-5 times faster in a genome with hundreds of contigs, such as hg38 with its 455.
 * `gtrack.exists()`, `gvtrack.create()` and the other functions that take a track name look it up several times faster in a database of many tracks.
 * Writes of track attributes, track variables and the other metadata files are 10-15% faster on a network file system.
