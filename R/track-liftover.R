@@ -207,10 +207,12 @@ gtrack.liftover <- function(track = NULL,
 
     # An indexed source track is keyed by the chrom ids of its own database, which follow
     # chrom_sizes.txt or, in a per-chromosome database, the sorted names (.gdb.chrom_order).
-    # NULL for a per-chromosome track (read by file name), or if no database is found.
-    src_chroms <- NULL
-    if (file.exists(file.path(src.track.dir, "track.idx"))) {
-        src_chroms <- .gtrack.liftover.src_chroms(src.track.dir)
+    # NULL if no database is found. A per-chromosome track is read by file name, and needs them only
+    # to find a file of it where the chain names none: a database they cannot be read from is no error.
+    src_chroms <- if (file.exists(file.path(src.track.dir, "track.idx"))) {
+        .gtrack.liftover.src_chroms(src.track.dir)
+    } else {
+        tryCatch(.gtrack.liftover.src_chroms(src.track.dir), error = function(e) NULL)
     }
 
     .gtrack.create_atomic(trackstr, function() {
@@ -250,7 +252,7 @@ gtrack.liftover <- function(track = NULL,
             if (.gdb.is_indexed()) {
                 track_has_files <- length(list.files(final_dir, pattern = "^[^.]")) > 0
                 if (track_has_files) {
-                    gtrack.convert_to_indexed(trackstr)
+                    .gtrack.convert_to_indexed(trackstr)
                 } else {
                     # Create empty indexed track for empty tracks
                     # This ensures gtrack.info and gextract work correctly

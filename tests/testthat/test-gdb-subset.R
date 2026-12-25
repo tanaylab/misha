@@ -85,8 +85,8 @@ for (format in c("per-chromosome", "indexed")) {
             rel <- paste0(gsub(".", "/", t, fixed = TRUE), ".track")
             src <- file.path(db$root, "tracks", rel)
             dst <- file.path(dest, "tracks", rel)
-            # (the lock of the attributes is not copied)
-            files <- setdiff(list.files(src, all.files = TRUE, no.. = TRUE), ".attributes.lock")
+            # (the lock files are not copied)
+            files <- setdiff(list.files(src, all.files = TRUE, no.. = TRUE), c(".attributes.lock", ".data.lock"))
             expect_setequal(list.files(dst, all.files = TRUE, no.. = TRUE), files)
             for (f in files[!dir.exists(file.path(src, files))]) {
                 expect_equal(tools::md5sum(file.path(dst, f))[[1]], tools::md5sum(file.path(src, f))[[1]])
@@ -152,7 +152,7 @@ test_that("gdb.subset(link = TRUE) hard links the files", {
     db <- make_subset_db("per-chromosome")
     sub <- gdb.subset(file.path(db$base, "sub"), tracks = "dense", link = TRUE, verbose = FALSE)
     src <- file.path(db$root, "tracks", "dense.track")
-    files <- setdiff(list.files(src, all.files = TRUE, no.. = TRUE), ".attributes.lock")
+    files <- setdiff(list.files(src, all.files = TRUE, no.. = TRUE), c(".attributes.lock", ".data.lock"))
     for (f in files[!dir.exists(file.path(src, files))]) {
         expect_equal(inode(file.path(src, f)), inode(file.path(sub, "tracks", "dense.track", f)))
     }

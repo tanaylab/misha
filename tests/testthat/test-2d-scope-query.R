@@ -60,6 +60,7 @@ local_scope_query_db <- function(env = parent.frame()) {
     withr::defer(unlink(db, recursive = TRUE), envir = env)
     suppressMessages(gsetroot(db))
     withr::local_seed(60427)
+    withr::local_options(scipen = 100) # (write.table() writes 1e+05 otherwise)
 
     rects <- rbind(disjoint_rects("chr1", "chr1", 10), disjoint_rects("chr1", "chr2", 9), disjoint_rects("chrX", "chr1", 8))
     rects$value <- round(rnorm(nrow(rects)), 4)

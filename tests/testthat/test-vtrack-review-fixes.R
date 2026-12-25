@@ -141,6 +141,7 @@ test_that("edit distance positions are offset when a filter leaves one part that
 })
 
 test_that("gtrack.array.extract reads columns given in any order", {
+    skip_if_no_test_db()
     asc <- gtrack.array.extract("test.array", c("col1", "col5"), gintervals(c(1, 2)))
     desc <- gtrack.array.extract("test.array", c("col5", "col1"), gintervals(c(1, 2)))
     expect_equal(desc$col1, asc$col1)

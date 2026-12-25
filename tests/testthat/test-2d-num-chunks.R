@@ -28,7 +28,7 @@ test_that("a limit on the chunks in memory does not change the results of 2D sca
     withr::defer(unlink(db, recursive = TRUE))
     suppressMessages(gsetroot(db))
     withr::local_seed(60427)
-    withr::local_options(gmultitasking = FALSE)
+    withr::local_options(gmultitasking = FALSE, scipen = 100) # (write.table() writes 1e+05 otherwise)
 
     cells <- expand.grid(x = seq(0, 399999, 2000), y = seq(0, 399999, 2000))
     contacts <- data.frame(x = sample(400000, 40000, TRUE) - 1, y = sample(400000, 40000, TRUE) - 1)

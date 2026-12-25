@@ -388,6 +388,12 @@ string RdbInitializer::get_alloc_suspend_sem_name()
 	return buf;
 }
 
+bool rdb::can_map_shared_memory(uint64_t size)
+{
+	void *shm = mmap(NULL, max(size, (uint64_t)1), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+	return shm != MAP_FAILED && !munmap(shm, max(size, (uint64_t)1));
+}
+
 void RdbInitializer::prepare4multitasking(uint64_t res_const_size, uint64_t res_var_size, uint64_t max_res_size, uint64_t max_mem_usage, unsigned num_planned_kids, bool res_size_from_ram)
 {
 	if (num_planned_kids > MAX_KIDS) 

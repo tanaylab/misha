@@ -18,6 +18,7 @@ test_that("gintervals.2d.intersect emits nothing unless both dimensions overlap"
 })
 
 test_that("gintervals.2d.intersect only pairs matching chrom-pairs", {
+    skip_if_no_test_db()
     a <- gintervals.2d("chr1", 0, 100, "chr2", 0, 100)
     b <- gintervals.2d("chr1", 0, 100, "chr3", 0, 100) # different chrom2
     res <- gintervals.2d.intersect(a, b)

@@ -12,6 +12,7 @@
 #include <stdio.h>
 
 #include <limits>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -38,11 +39,54 @@ protected:
 	bool m_smooth_nans;
 	int m_counter;
 
+	// An infinite value stays out of the running sums, where it would leave a NaN (inf - inf) behind:
+	// they hold a 0 for it, with its weight, and the infinite values of the window are counted, and their signs summed.
+	vector<signed char> m_inf_signs;   // of the samples of the window, by their index
+	unsigned m_num_infs;
+	int m_sum_inf_signs;
+
+	// The new sample as the sums take it, which replaces the one at left_idx, the leftmost of the window
+	double take_sample(double sample, unsigned left_idx)
+	{
+		return m_num_infs || std::isinf(sample) ? take_sample_infs(sample, left_idx) : sample;
+	}
+
+	// (apart, so that the scan of finite values stays as fast)
+	double __attribute__((noinline)) take_sample_infs(double sample, unsigned left_idx)
+	{
+		signed char &sign = m_inf_signs[left_idx];
+		if (sign) {
+			--m_num_infs;
+			m_sum_inf_signs -= sign;
+		}
+		sign = !std::isinf(sample) ? 0 : sample < 0 ? -1 : 1;
+		if (!sign)
+			return sample;
+		++m_num_infs;
+		m_sum_inf_signs += sign;
+		return 0;
+	}
+
+	// The mean of the window, given that of its sums
+	double window_mean(double mean) const
+	{
+		if (!m_num_infs)
+			return mean;
+		if ((unsigned)abs(m_sum_inf_signs) < m_num_infs)	// of both signs
+			return numeric_limits<double>::quiet_NaN();
+		return m_sum_inf_signs < 0 ? -numeric_limits<double>::infinity() : numeric_limits<double>::infinity();
+	}
+
 public:
-	Smoother(GenomeTrackFixedBin &gtrack, int sample_skip, bool smooth_nans) : m_gtrack(gtrack), m_sample_skip(sample_skip), m_smooth_nans(smooth_nans), m_counter(0) {}
+	Smoother(GenomeTrackFixedBin &gtrack, int sample_skip, bool smooth_nans) : m_gtrack(gtrack), m_sample_skip(sample_skip), m_smooth_nans(smooth_nans), m_counter(0),
+		m_num_infs(0), m_sum_inf_signs(0) {}
 	virtual ~Smoother() {}
 
 	virtual void set_next_sample(double sample) = 0;
+
+	// Writes the samples that are right to the peak, after the last sample of a chromosome. (Not in the
+	// destructor, which cannot report a failed write.)
+	virtual void finish() = 0;
 };
 
 
@@ -72,7 +116,7 @@ class Linear_ramp_smoother : public Smoother {
 
 public:
 	Linear_ramp_smoother(GenomeTrackFixedBin &gtrack, unsigned wnd_size, double weight_thr, int sample_skip, bool smooth_nans, IntervUtils &iu);
-	~Linear_ramp_smoother();
+	virtual void finish();
 
 	virtual void set_next_sample(double sample);
 };
@@ -91,6 +135,7 @@ Linear_ramp_smoother::Linear_ramp_smoother(GenomeTrackFixedBin &gtrack, unsigned
 
 	iu.verify_max_data_size(m_num_samples, "Smoothing window");
 	m_vals.resize(m_num_samples, numeric_limits<double>::quiet_NaN());
+	m_inf_signs.resize(m_num_samples, 0);
 
 	m_left_nans = m_num_samples_aside;
 	m_right_nans = m_num_samples_aside + 1;
@@ -104,9 +149,8 @@ Linear_ramp_smoother::Linear_ramp_smoother(GenomeTrackFixedBin &gtrack, unsigned
 	m_num_read_samples = 0;
 }
 
-Linear_ramp_smoother::~Linear_ramp_smoother()
+void Linear_ramp_smoother::finish()
 {
-	// write down the samples that are right to the peak
 	for (unsigned i = 0; i <= m_num_samples_aside; ++i)
 		set_next_sample(numeric_limits<double>::quiet_NaN());
 }
@@ -120,7 +164,7 @@ void Linear_ramp_smoother::set_next_sample(double sample)
 		if ((!m_smooth_nans && std::isnan(m_vals[m_peak_idx])) || !weight || weight < m_weight_thr)
 			mean = numeric_limits<double>::quiet_NaN();
 		else
-			mean = (m_left_weighted_vals_sum + m_right_weighted_vals_sum) / weight;
+			mean = window_mean((m_left_weighted_vals_sum + m_right_weighted_vals_sum) / weight);
 
 		if (m_counter % m_sample_skip == 0)
     		m_gtrack.write_next_bin(mean);
@@ -159,6 +203,7 @@ void Linear_ramp_smoother::set_next_sample(double sample)
 	m_right_weighted_vals_sum += m_right_vals_sum;
 
 	// add new element at the rightmost position
+	sample = take_sample(sample, m_left_idx);
 	if (std::isnan(sample))
 		m_right_nans++;
 	else {
@@ -225,7 +270,7 @@ class Mean_smoother : public Smoother {
 
 public:
 	Mean_smoother(GenomeTrackFixedBin &gtrack, unsigned wnd_size, double weight_thr, int sample_skip, bool smooth_nans, IntervUtils &iu);
-	~Mean_smoother();
+	virtual void finish();
 
 	virtual void set_next_sample(double sample);
 };
@@ -243,6 +288,7 @@ Mean_smoother::Mean_smoother(GenomeTrackFixedBin &gtrack, unsigned wnd_size, dou
 
 	iu.verify_max_data_size(m_num_samples, "Smoothing window");
 	m_vals.resize(m_num_samples, numeric_limits<double>::quiet_NaN());
+	m_inf_signs.resize(m_num_samples, 0);
 
 	m_weights_sum = 0;
 	m_vals_sum = 0;
@@ -253,9 +299,8 @@ Mean_smoother::Mean_smoother(GenomeTrackFixedBin &gtrack, unsigned wnd_size, dou
 	m_num_read_samples = 0;
 }
 
-Mean_smoother::~Mean_smoother()
+void Mean_smoother::finish()
 {
-	// write down the samples that are right to the peak
 	for (unsigned i = 0; i <= m_num_samples_aside; ++i)
 		set_next_sample(numeric_limits<double>::quiet_NaN());
 }
@@ -263,7 +308,7 @@ Mean_smoother::~Mean_smoother()
 void Mean_smoother::set_next_sample(double sample)
 {
 	if (m_num_read_samples > m_num_samples_aside) {
-		float mean = (!m_smooth_nans && std::isnan(m_vals[m_peak_idx])) || !m_weights_sum || m_weights_sum < m_weight_thr ? numeric_limits<double>::quiet_NaN() : m_vals_sum / m_weights_sum;
+		float mean = (!m_smooth_nans && std::isnan(m_vals[m_peak_idx])) || !m_weights_sum || m_weights_sum < m_weight_thr ? numeric_limits<double>::quiet_NaN() : window_mean(m_vals_sum / m_weights_sum);
 
 		if (m_counter % m_sample_skip == 0)
     		m_gtrack.write_next_bin(mean);
@@ -272,6 +317,7 @@ void Mean_smoother::set_next_sample(double sample)
 	} else
 		m_num_read_samples++;
 
+	sample = take_sample(sample, m_left_idx);
 	if (!std::isnan(m_vals[m_left_idx])) {
 		m_weights_sum--;
 		m_vals_sum -= m_vals[m_left_idx];
@@ -376,7 +422,7 @@ SEXP gsmooth(SEXP _track, SEXP _expr, SEXP _winsize, SEXP _weight_thr, SEXP _smo
 
 		if (!multitask || iu.distribute_task(0, 0)) {  // worker process
 			GIntervalsFetcher1D &scanner_intervals1d = multitask ? *iu.get_kid_intervals1d() : all_genome_intervs;
-			Smoother *smoother = NULL;
+			unique_ptr<Smoother> smoother;
 
 			// Constructed AFTER the fork: TrackExprScanner opens the genome sequence eagerly on an
 			// indexed database, and forked processes share the file offset of an inherited
@@ -394,23 +440,24 @@ SEXP gsmooth(SEXP _track, SEXP _expr, SEXP _winsize, SEXP _weight_thr, SEXP _smo
 				if (cur_scope_idx != scanner.last_scope_idx()) {
 					cur_scope_idx = scanner.last_scope_idx();
 
-					// smoother must be deleted before gtrack.init_write() is called
-					delete smoother;
-					smoother = NULL;
+					// the previous chromosome's last bins, before gtrack.init_write() moves to the next one
+					if (smoother)
+						smoother->finish();
 
 					snprintf(filename, sizeof(filename), "%s/%s", dirname.c_str(), iu.id2chrom(scanner.last_interval1d().chromid).c_str());
 					gtrack.init_write(filename, bin_size, scanner.last_interval1d().chromid);
 
 					if (smooth_type == LINEAR_RAMP)
-						smoother = new Linear_ramp_smoother(gtrack, (unsigned)winsize, weight_thr, 1, smooth_nans, iu);
+						smoother.reset(new Linear_ramp_smoother(gtrack, (unsigned)winsize, weight_thr, 1, smooth_nans, iu));
 					else if (smooth_type == MEAN)
-						smoother = new Mean_smoother(gtrack, (unsigned)winsize, weight_thr, 1, smooth_nans, iu);
+						smoother.reset(new Mean_smoother(gtrack, (unsigned)winsize, weight_thr, 1, smooth_nans, iu));
 				}
 
 				smoother->set_next_sample(scanner.last_real(0));
 			}
 
-			delete smoother; // destructor of smoother should be protected by try/catch (it flushes data to file)
+			if (smoother)
+				smoother->finish();
 		}
 	} catch (TGLException &e) {
 		rerror("%s", e.msg());

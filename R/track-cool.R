@@ -759,7 +759,7 @@ gtrack.2d.import_cool <- function(track, description, file, binsize = NULL, bala
 
             # If database is indexed, automatically convert the 2D track to indexed format
             if (.gdb.is_indexed()) {
-                gtrack.2d.convert_to_indexed(trackstr, remove.old = TRUE)
+                .gtrack.2d.convert_to_indexed(trackstr, remove.old = TRUE)
             }
             success <- TRUE
         },

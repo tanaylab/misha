@@ -97,7 +97,7 @@ gtrack.convert <- function(src.track = NULL, tgt.track = NULL) {
                 } else {
                     tgt.trackstr
                 }
-                gtrack.convert_to_indexed(indexed_target)
+                .gtrack.convert_to_indexed(indexed_target)
             }
             success <- TRUE
         },
