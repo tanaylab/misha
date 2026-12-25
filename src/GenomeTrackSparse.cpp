@@ -34,6 +34,17 @@ void GenomeTrackSparse::sync_master_state_from_dependent()
 	}
 }
 
+GenomeTrack1D &GenomeTrackSparse::values_reader()
+{
+	if (!m_master_obj)
+		return *this;
+	if (!m_master_synced) {
+		sync_master_state_from_dependent();
+		m_master_synced = true;
+	}
+	return *m_master_obj;
+}
+
 void GenomeTrackSparse::copy_state_from_master()
 {
 	if (!m_master_obj)
@@ -261,11 +272,7 @@ void GenomeTrackSparse::read_file_into_mem()
 void GenomeTrackSparse::read_interval(const GInterval &interval)
 {
 	if (m_master_obj) {
-		if (!m_master_synced) {
-			sync_master_state_from_dependent();
-			m_master_synced = true;
-		}
-		m_master_obj->read_interval(interval);
+		values_reader().read_interval(interval);
 		copy_state_from_master();
 		return;
 	}
@@ -296,7 +303,7 @@ void GenomeTrackSparse::read_interval(const GInterval &interval)
 	if (has_function(WEIGHTED_SUM))
 		m_last_weighted_sum = numeric_limits<double>::quiet_NaN();
 
-	if (m_use_quantile)
+	if (m_use_quantile && !m_merging_parts)
 		m_sp.reset();
 
 	read_file_into_mem();
@@ -357,9 +364,8 @@ void GenomeTrackSparse::read_interval(const GInterval &interval)
 				calc_vals_avg_nearest_only(interval);
 			else
 				calc_vals(interval);
-		}
-
-		if (iend_interval - istart_interval == 1)
+		} else if (iend_interval - istart_interval == 1)
+			// no overlap: with one, nearest is the average, which calc_vals has set
 			m_last_nearest = iend_interval == m_intervals.end() || interval.dist2interv(*istart_interval) <= interval.dist2interv(*iend_interval) ?
 					m_vals[istart_interval - m_intervals.begin()] : m_vals[iend_interval - m_intervals.begin()];
 	}

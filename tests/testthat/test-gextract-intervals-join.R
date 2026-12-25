@@ -143,3 +143,15 @@ test_that("intervals_join validates allowed values", {
     intervs <- gscreen("test.fixedbin > 0.2", gintervals(c(1, 2)))
     expect_error(gextract("test.fixedbin", intervs, intervals_join = "bogus"))
 })
+
+test_that("intervals_join='intervals' keeps the class of the columns", {
+    intervs <- gintervals(1, c(0, 1000), c(500, 1500))
+    intervs$day <- as.Date("2026-01-01") + 0:1
+    intervs$time <- as.POSIXct("2026-01-01", tz = "UTC") + 0:1
+    intervs$kind <- factor(c("b", "a"), levels = c("b", "a"))
+    res <- gextract("test.fixedbin", intervs, iterator = 250, intervals_join = "intervals")
+    ids <- rep(1:2, each = 2)
+    expect_identical(res$day, intervs$day[ids])
+    expect_identical(res$time, intervs$time[ids])
+    expect_identical(res$kind, intervs$kind[ids])
+})
