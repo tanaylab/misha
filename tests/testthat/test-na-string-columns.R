@@ -20,6 +20,7 @@ test_that("NA in a character column survives gintervals.rbind and gintervals.nei
 })
 
 test_that("a track expression that parses to NULL errors instead of crashing a worker", {
+    skip_if_no_test_db()
     # m_eval_exprs uses R_NilValue as "this expression needs no R evaluation",
     # so an expression that PARSES to NULL looked like that sentinel, was never
     # evaluated, and the first read of its buffer segfaulted. Under multitasking

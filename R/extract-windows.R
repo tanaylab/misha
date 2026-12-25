@@ -143,6 +143,26 @@ gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "doub
     neg %in% TRUE
 }
 
+# The sets of a list of intervals with their strands in one form, so that rbind keeps them: a set
+# without a strand column gets no strand (0, or "." among labels) when another has one, and labels
+# become numbers when some sets have numbers.
+.gwindows_set_strands <- function(sets) {
+    has <- vapply(sets, function(iv) "strand" %in% names(iv), logical(1))
+    numeric <- vapply(sets[has], function(iv) is.numeric(iv$strand), logical(1))
+    if (!any(has) || (all(has) && length(unique(numeric)) == 1)) {
+        return(sets)
+    }
+    lapply(sets, function(iv) {
+        if (!("strand" %in% names(iv))) {
+            iv$strand <- rep(if (any(numeric)) 0 else ".", nrow(iv))
+        } else if (any(numeric) && !is.numeric(iv$strand)) {
+            label <- as.character(iv$strand)
+            iv$strand <- ifelse(label == "-", -1, ifelse(label == "+", 1, 0))
+        }
+        iv
+    })
+}
+
 #' Fixed-width windows as arrays for machine learning
 #'
 #' Extracts fixed-width windows around a set of loci and returns their DNA as a
@@ -196,7 +216,9 @@ gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "doub
 #' @param intervals the loci: 1D intervals (a data frame or the name of an
 #' intervals set), or a list of such, e.g. \code{list(pos = peaks, neg =
 #' background)}, whose rows are concatenated and labelled by a 'set' column
-#' (the names of the list, or their indices)
+#' (the names of the list, or their indices). When only some of them have a
+#' 'strand' column, the rows of the others get no strand (0, or "." among
+#' labels). Of the other columns, only those of every set are returned.
 #' @param tracks track expressions (a character vector) for 'y', or NULL for
 #' sequence only. Its names, if any, name the second dimension of 'y'.
 #' @param width width of the sequence window
@@ -323,6 +345,7 @@ gextract.windows <- function(intervals = NULL,
         sets <- lapply(intervals, load1)
         labels <- if (is.null(names(sets))) seq_along(sets) else names(sets)
         set <- rep(labels, vapply(sets, nrow, integer(1)))
+        sets <- .gwindows_set_strands(sets)
         cols <- Reduce(intersect, lapply(sets, names))
         intervals <- do.call(rbind, lapply(sets, function(iv) as.data.frame(iv)[, cols, drop = FALSE]))
         rownames(intervals) <- NULL

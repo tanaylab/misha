@@ -101,7 +101,7 @@ test_that("ADV H7-colnames: track-parallel preserves explicit colnames in reques
     scope <- gintervals(1, 0, 100000)
     res <- withr::with_options(
         list(gmultitasking = TRUE, gmultitasking.strategy = "tracks", gmax.processes = 3),
-        gextract(exprs, scope, colnames = cn)
+        gextract(exprs, scope, iterator = 50, colnames = cn)
     )
     val_names <- setdiff(names(res), c("chrom", "start", "end", "intervalID"))
     expect_identical(val_names, cn) # custom names, in requested order

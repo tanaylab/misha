@@ -39,7 +39,11 @@ the output FASTA using \code{gdb.create}.}
 \item{line_width}{Integer. Number of bases per FASTA line. Default: 80.}
 
 \item{overwrite}{Logical. If \code{TRUE}, overwrite existing output file
-and replace an existing \code{trackdb_path}. Default: \code{FALSE}.}
+and replace an existing \code{trackdb_path}. Default: \code{FALSE}. Both
+are replaced only once the new ones are complete, so a call that fails
+leaves them as they were. An \code{output} that is \code{genome_fasta},
+\code{donor} or a file of the current database (or whose \code{.fai}
+is), also through a link, is an error.}
 }
 \value{
 Invisibly returns the output FASTA path.
