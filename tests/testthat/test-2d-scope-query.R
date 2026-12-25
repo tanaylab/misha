@@ -238,3 +238,48 @@ test_that("a rectangle across the edge of a scope that is a quad keeps its place
     expect_equal(rows$quad_edge, c(3, 2))
     expect_identical(rows, whole_pair(gextract("quad_edge", gintervals.2d("chr1", 0, 250000, "chr1", 0, 250000))))
 })
+
+test_that("the values of the iterated 2D track taken from its objects are those of queries of the tree", {
+    local_scope_query_db()
+    withr::local_options(gmultitasking = FALSE)
+    withr::local_seed(60427)
+    # Values that are NaN, and a rectangle that fills the NW quad of the root: 20 small rectangles in the
+    # other quads split the root, so this one is alone in a leaf whose arena it covers
+    x <- 260000 + 1000 * 0:19
+    nan_rects <- rbind(
+        gintervals.2d("chr1", 0, 250000, "chr1", 250000, 500000),
+        gintervals.2d("chr1", x, x + c(10, 500), "chr1", x - 255000, x - 255000 + c(700, 20))
+    )
+    gtrack.2d.create("rects_nan", "", nan_rects, c(1.5, rep(c(2, NaN, -3.25, 7), 5)))
+    expect_equal(sum(is.nan(gextract("rects_nan", gintervals.2d("chr1"))$rects_nan)), 5)
+
+    bands <- list(NULL, NULL, NULL, c(-50000, 50000), c(-200000, -1000), c(1000, 400000), c(-3, 7))
+    tracks <- c("rects", "rects_sub", "points_sub", "points", "rects_nan")
+    for (track in tracks) {
+        for (func in c("area", "weighted.sum", "min", "max", "avg")) gvtrack.create(paste0("v_", func), track, func)
+        gvtrack.create("v_shift", track, "weighted.sum")
+        gvtrack.iterator.2d("v_shift", sshift1 = -3000, eshift1 = 2000, sshift2 = -500, eshift2 = 4000)
+        gvtrack.create("v_exists", track, "exists")
+        gvtrack.create("v_other", sample(setdiff(tracks, track), 1), "max")
+        rows <- 0
+        for (k in 1:40) {
+            scope <- if (track == "rects_nan" && k %% 2) gintervals.2d("chr1") else random_scope()
+            band <- bands[[sample(length(bands), 1)]]
+            calls <- list(
+                function() gextract(track, "v_area", "v_weighted.sum", "v_min", "v_max", "v_avg", scope, iterator = track, band = band),
+                function() gextract(paste0(track, " + v_shift"), "v_other", scope, iterator = track, band = band, colnames = c("a", "b")),
+                function() gextract("v_avg", "v_exists", scope, iterator = track, band = band),
+                function() gsummary("v_weighted.sum", scope, iterator = track, band = band),
+                function() gquantiles(track, c(0.2, 0.5, 0.9), scope, band = band)
+            )
+            for (i in seq_along(calls)) {
+                from_objects <- calls[[i]]()
+                if (!identical(from_objects, whole_pair(calls[[i]]()))) {
+                    fail(sprintf("%s, scope %d, call %d: the values differ from those of the queries", track, k, i))
+                }
+                if (i == 1) rows <- rows + NROW(from_objects)
+            }
+        }
+        expect_gte(rows, if (track == "rects_nan") 100 else 300)
+    }
+})
