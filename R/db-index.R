@@ -616,7 +616,7 @@ gdb.convert_to_indexed <- function(groot = NULL, remove_old_files = FALSE, force
                     i, if (is.na(expected[i])) "none" else expected[i], if (is.na(imported[i])) "nothing" else imported[i]
                 ), call. = FALSE)
             }
-            seq_bytes <- as.numeric(file.info(genome_seq_path)$size)
+            seq_bytes <- as.numeric(file.info(genome_seq_path, extra_cols = FALSE)$size)
             if (!identical(seq_bytes, sum(as.numeric(chrom_sizes$size)))) {
                 stop(sprintf(
                     "genome.seq has %.0f bytes, not the %.0f of chrom_sizes.txt",

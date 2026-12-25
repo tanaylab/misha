@@ -47,11 +47,20 @@ protected:
 
 private:
     std::string m_kmer;
+    std::string m_kmer_reversed;
     CountMode m_mode;
 
-    // Helper method to count kmers in an interval with a specific strand
+    // A base in upper case, and its complement in upper case, as the sequence is compared with the kmer
+    unsigned char m_upper[256];
+    unsigned char m_rc_upper[256];
+    void init_tables();
+
+    // The sequence of the interval being counted
+    std::vector<char> m_seq;
+
+    // Counts the kmers of an interval on the strands asked for
     void count_in_interval(const GInterval &fetch_interval, const GenomeChromKey &chromkey,
-                            const GInterval &original_interval, size_t &count);
+                            const GInterval &original_interval, bool forward, bool reverse, size_t &count);
 };
 
 #endif // KMER_COUNTER_H_

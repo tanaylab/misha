@@ -1,10 +1,144 @@
+#include <algorithm>
+#include <atomic>
 #include <cstdint>
-#include <fts.h>
+#include <dirent.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
 
 #include "rdbutils.h"
+#include "WorkerThreads.h"
 
 using namespace std;
 using namespace rdb;
+
+namespace {
+
+// A directory of the scan: its path, the directory it was found in (-1 for the root of the scan), and its
+// device and inode, by which a link that leads back to one of the directories above it is found
+struct ScanDir {
+	string path;
+	int    parent;
+	dev_t  dev;
+	ino_t  ino;
+};
+
+// What a directory holds: the tracks and interval sets (paths), the entries that are directories to be
+// scanned, and the entries that may be such directories (links, and all entries where the listing gives no
+// types), which stat() tells
+struct ScanListing {
+	vector<string> tracks;
+	vector<string> intervs;
+	vector<string> dirs;
+	vector<string> unknown;
+};
+
+bool has_ext(const char *name, size_t len, const string &ext)
+{
+	return len > ext.size() && !strcmp(name + len - ext.size(), ext.c_str());
+}
+
+// Calls work(i) for each i below n, by up to 16 threads when n is over one
+template <class Work> void for_each_in_threads(size_t n, const Work &work)
+{
+	atomic<size_t> next{0};
+	run_in_threads((unsigned)min<size_t>(16, n), [&]() {
+		for (size_t i = next.fetch_add(1); i < n; i = next.fetch_add(1))
+			work(i);
+	});
+}
+
+// The tracks and the interval sets under dir, as paths. An entry named *.track or *.interv is a track or an
+// interval set unless the rest of its name has a dot, and is not looked into; any other entry with a dot in
+// its name is passed over; the rest are scanned if they are directories, links to directories included,
+// unless a link leads back to a directory above it. A directory that cannot be read is passed over.
+// The directories of one depth are listed by several threads, and so are the entries that have to be looked
+// at with stat(): on a network file system each listing and each stat() waits for the server, and a large
+// database has thousands of directories. The threads call nothing of R.
+void scan_tracks_n_intervals(const char *root, vector<string> &tracks, vector<string> &intervs)
+{
+	vector<ScanDir> dirs;
+	dirs.push_back({ root, -1, 0, 0 });
+
+	for (size_t level_start = 0; level_start < dirs.size(); ) {
+		size_t level_end = dirs.size();
+		vector<ScanListing> listings(level_end - level_start);
+
+		for_each_in_threads(listings.size(), [&](size_t i) {
+			ScanDir &dir = dirs[level_start + i];
+			ScanListing &listing = listings[i];
+			DIR *d = opendir(dir.path.c_str());
+			struct stat st;
+
+			if (!d)
+				return;
+			if (fstat(dirfd(d), &st)) {
+				closedir(d);
+				return;
+			}
+			dir.dev = st.st_dev;
+			dir.ino = st.st_ino;
+			// (the directories above this one were listed before its depth was started)
+			for (int iup = dir.parent; iup >= 0; iup = dirs[iup].parent) {
+				if (dirs[iup].dev == dir.dev && dirs[iup].ino == dir.ino) {
+					closedir(d);
+					return;
+				}
+			}
+
+			while (struct dirent *entry = readdir(d)) {
+				const char *name = entry->d_name;
+				size_t len = strlen(name);
+
+				if (!strcmp(name, ".") || !strcmp(name, ".."))
+					continue;
+
+				bool is_track = has_ext(name, len, rdb::TRACK_FILE_EXT);
+				if (is_track || has_ext(name, len, rdb::INTERV_FILE_EXT)) {
+					size_t stem = len - (is_track ? rdb::TRACK_FILE_EXT : rdb::INTERV_FILE_EXT).size();
+					if (find(name, name + stem, '.') == name + stem)
+						(is_track ? listing.tracks : listing.intervs).push_back(dir.path + "/" + name);
+					continue;
+				}
+
+				// skip directories that have "." in their names (if not skipped these names will make a mess while trying to resolve a track/interv name)
+				if (find(name, name + len, '.') != name + len)
+					continue;
+
+				if (entry->d_type == DT_DIR)
+					listing.dirs.push_back(dir.path + "/" + name);
+				else if (entry->d_type == DT_LNK || entry->d_type == DT_UNKNOWN)
+					listing.unknown.push_back(dir.path + "/" + name);
+			}
+			closedir(d);
+		});
+
+		vector<pair<size_t, const string *>> unknown;
+		for (size_t i = 0; i < listings.size(); ++i) {
+			for (const string &path : listings[i].unknown)
+				unknown.push_back({ i, &path });
+		}
+		vector<char> is_dir(unknown.size(), 0);
+		for_each_in_threads(unknown.size(), [&](size_t i) {
+			struct stat st;
+			is_dir[i] = !stat(unknown[i].second->c_str(), &st) && S_ISDIR(st.st_mode);
+		});
+		for (size_t i = 0; i < unknown.size(); ++i) {
+			if (is_dir[i])
+				listings[unknown[i].first].dirs.push_back(*unknown[i].second);
+		}
+
+		for (size_t i = 0; i < listings.size(); ++i) {
+			tracks.insert(tracks.end(), listings[i].tracks.begin(), listings[i].tracks.end());
+			intervs.insert(intervs.end(), listings[i].intervs.begin(), listings[i].intervs.end());
+			for (const string &path : listings[i].dirs)
+				dirs.push_back({ path, (int)(level_start + i), 0, 0 });
+		}
+		level_start = level_end;
+	}
+}
+
+}
 
 extern "C" {
 
@@ -23,41 +157,7 @@ SEXP gfind_tracks_n_intervals(SEXP _dir, SEXP _envir)
         vector<string> tracks;
         vector<string> intervs;
 
-        FTS *tree;
-        FTSENT *f;
-        char *dirs[] = { (char *)dir, NULL };
-
-        tree = fts_open(dirs, FTS_LOGICAL | FTS_NOSTAT, NULL);
-        if (tree == NULL)
-            verror("Opening %s: %s", dir, strerror(errno));
-
-        while ((f = fts_read(tree))) {
-            if (f->fts_info == FTS_DP)   // skip directories in post order
-                continue;
-
-            short len_wo_track_ext = f->fts_namelen - rdb::TRACK_FILE_EXT.size();
-            if (f->fts_namelen > rdb::TRACK_FILE_EXT.size() && !strcmp(f->fts_name + len_wo_track_ext, rdb::TRACK_FILE_EXT.c_str())) {
-                if (find(f->fts_name, f->fts_name + len_wo_track_ext, '.') == f->fts_name + len_wo_track_ext)
-                    tracks.push_back(f->fts_path);
-                fts_set(tree, f, FTS_SKIP);
-                continue;
-            }
-
-            short len_wo_interv_ext = f->fts_namelen - rdb::INTERV_FILE_EXT.size();
-            if (f->fts_namelen > rdb::INTERV_FILE_EXT.size() && !strcmp(f->fts_name + f->fts_namelen - rdb::INTERV_FILE_EXT.size(), rdb::INTERV_FILE_EXT.c_str())) {
-                if (find(f->fts_name, f->fts_name + len_wo_interv_ext, '.') == f->fts_name + len_wo_interv_ext)
-                    intervs.push_back(f->fts_path);
-                fts_set(tree, f, FTS_SKIP);
-                continue;
-            }
-            
-            // skip directories that have "." in their names (if not skipped these names will make a mess while trying to resolve a track/interv name)
-            if (find(f->fts_name, f->fts_name + f->fts_namelen, '.') != f->fts_name + f->fts_namelen) {
-                fts_set(tree, f, FTS_SKIP);
-                continue;
-            }
-        }
-        fts_close(tree);
+        scan_tracks_n_intervals(dir, tracks, intervs);
 
 		SEXP answer;
 		SEXP rtracks;

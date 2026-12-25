@@ -8,6 +8,7 @@
 #include <string>
 #include <fcntl.h>
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <dirent.h>
 #include <errno.h>
@@ -22,6 +23,7 @@
 #include "GenomeTrack.h"
 #include "TrackIndex.h"
 #include "TrackIndex2D.h"
+#include "WorkerThreads.h"
 #include "ReplaceFile.h"
 #include "TGLException.h"
 
@@ -377,6 +379,49 @@ bool GenomeTrack::ChromFiles::exists(int chromid) const
 bool GenomeTrack::ChromFiles::exists(int chromid1, int chromid2) const
 {
 	return find(m_pair2file, m_conflict2d, pair_key(chromid1, chromid2)) != NULL;
+}
+
+int64_t GenomeTrack::ChromFiles::size(int chromid) const
+{
+	auto isize = m_sizes.find(chromid);
+	if (isize == m_sizes.end()) {
+		read_sizes(vector<int>(1, chromid));
+		isize = m_sizes.find(chromid);
+	}
+	return isize->second;
+}
+
+void GenomeTrack::ChromFiles::read_sizes(const vector<int> &chromids) const
+{
+	vector<int> asked;
+	vector<string> paths;
+	vector<int64_t> sizes;
+
+	for (int chromid : chromids) {
+		if (m_sizes.find(chromid) == m_sizes.end()) {
+			asked.push_back(chromid);
+			paths.push_back(path(chromid));
+		}
+	}
+	file_sizes(paths, sizes);
+	for (size_t i = 0; i < asked.size(); ++i)
+		m_sizes[asked[i]] = sizes[i];
+}
+
+void GenomeTrack::file_sizes(const vector<string> &paths, vector<int64_t> &sizes)
+{
+	static const size_t FILES_PER_THREAD = 16;
+	static const size_t MAX_THREADS = 16;
+	std::atomic<size_t> next{0};
+
+	sizes.assign(paths.size(), 0);
+	// (the threads call nothing of R, and each writes the elements of its own files)
+	run_in_threads((unsigned)min(MAX_THREADS, paths.size() / FILES_PER_THREAD), [&]() {
+		for (size_t i = next.fetch_add(1); i < paths.size(); i = next.fetch_add(1)) {
+			struct stat st;
+			sizes[i] = stat(paths[i].c_str(), &st) ? -(int64_t)errno : (int64_t)st.st_size;
+		}
+	});
 }
 
 vector<int> GenomeTrack::ChromFiles::chromids() const
