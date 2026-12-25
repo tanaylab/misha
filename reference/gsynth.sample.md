@@ -165,7 +165,9 @@ gsynth.sample(
 When output_format is "misha" or "fasta", returns invisible NULL and
 writes the synthetic genome to output_path. When output_format is
 "vector", returns a character vector of sequences (length = n_intervals
-\* n_samples).
+\* n_samples): the n_samples sequences of the first row of `intervals`,
+then those of the second row and so on, in the order of the rows. The
+files are in genome order.
 
 ## Details
 
@@ -253,5 +255,5 @@ gsynth.sample(model, synthetic_genome_file,
 #> Extracting track values for sampling...
 #> Warning: 18 sparse bins (with < 1000 observations) will be used during sampling.
 #> These bins will use uniform base distribution. Consider using bin_merge to merge them.
-#> Synthetic genome written to: /tmp/RtmpdMaFKs/synthetic_genome.fa
+#> Synthetic genome written to: /tmp/RtmpDwwgJl/synthetic_genome.fa
 ```

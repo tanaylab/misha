@@ -60,6 +60,34 @@
 
 #### Fixes
 
+- **Behavior fix:**
+  [`gsynth.random()`](https://tanaylab.github.io/misha/reference/gsynth.random.md),
+  [`gsynth.sample()`](https://tanaylab.github.io/misha/reference/gsynth.sample.md)
+  and
+  [`gsynth.replace_kmer()`](https://tanaylab.github.io/misha/reference/gsynth.replace_kmer.md)
+  with `output_format = "vector"` return the sequences in the order of
+  the rows of `intervals`. Intervals not sorted by chromosome and start
+  gave them in genome order
+  ([`gsynth.random()`](https://tanaylab.github.io/misha/reference/gsynth.random.md)
+  and
+  [`gsynth.replace_kmer()`](https://tanaylab.github.io/misha/reference/gsynth.replace_kmer.md)
+  over more than 1e9 bases excepted). Each interval gets the same
+  sequence as before. Check earlier results that paired these sequences
+  with the rows of unsorted intervals.
+- **Behavior fix:**
+  [`gsynth.random()`](https://tanaylab.github.io/misha/reference/gsynth.random.md)
+  and
+  [`gsynth.sample()`](https://tanaylab.github.io/misha/reference/gsynth.sample.md)
+  do not draw a base of probability 0. The last base, T, was drawn about
+  once in 3e7 bases whatever its probability; only these bases change
+  for a given seed, with the few that follow them in
+  [`gsynth.sample()`](https://tanaylab.github.io/misha/reference/gsynth.sample.md).
+- [`gsynth.random()`](https://tanaylab.github.io/misha/reference/gsynth.random.md)
+  and
+  [`gsynth.replace_kmer()`](https://tanaylab.github.io/misha/reference/gsynth.replace_kmer.md)
+  with `output_format = "vector"` over more than 1e9 bases stop when a
+  process fails; the text of the error was returned as a sequence, or a
+  sequence was left out.
 - The help of
   [`ggenome.implant()`](https://tanaylab.github.io/misha/reference/ggenome.implant.md)
   and

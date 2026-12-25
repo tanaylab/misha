@@ -57,7 +57,8 @@ gsynth.replace_kmer(
 
 When output_format is "misha" or "fasta", returns invisible NULL and
 writes to output_path. When output_format is "vector", returns a
-character vector of modified sequences.
+character vector of modified sequences, one for each row of `intervals`,
+in the order of the rows.
 
 ## Details
 

@@ -201,7 +201,10 @@ of the chunks are drawn.</p></dd>
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>When output_format is "misha" or "fasta", returns invisible NULL and
         writes the synthetic genome to output_path. When output_format is "vector",
-        returns a character vector of sequences (length = n_intervals * n_samples).</p>
+        returns a character vector of sequences (length = n_intervals * n_samples):
+        the n_samples sequences of the first row of <code>intervals</code>, then those of
+        the second row and so on, in the order of the rows. The files are in genome
+        order.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
@@ -283,7 +286,7 @@ Consider using <code>bin_merge</code> to redirect sparse bins to well-populated 
 <span class="r-msg co"><span class="r-pr">#&gt;</span> Extracting track values for sampling...</span>
 <span class="r-wrn co"><span class="r-pr">#&gt;</span> <span class="warning">Warning: </span>18 sparse bins (with &lt; 1000 observations) will be used during sampling.</span>
 <span class="r-wrn co"><span class="r-pr">#&gt;</span> These bins will use uniform base distribution. Consider using bin_merge to merge them.</span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> Synthetic genome written to: /tmp/RtmpdMaFKs/synthetic_genome.fa</span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> Synthetic genome written to: /tmp/RtmpDwwgJl/synthetic_genome.fa</span>
 <span class="r-in"><span></span></span>
 </code></pre></div>
     </div>

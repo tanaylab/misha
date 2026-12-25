@@ -84,7 +84,8 @@ gsynth.random(
 When output_format is "misha" or "fasta", returns invisible NULL and
 writes the random sequences to output_path. When output_format is
 "vector", returns a character vector of sequences (length = n_intervals
-\* n_samples).
+\* n_samples): the n_samples sequences of the first row of `intervals`,
+then those of the second row and so on, in the order of the rows.
 
 ## Details
 

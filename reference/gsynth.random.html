@@ -122,7 +122,9 @@ Kept for compatibility.</p></dd>
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>When output_format is "misha" or "fasta", returns invisible NULL and
         writes the random sequences to output_path. When output_format is "vector",
-        returns a character vector of sequences (length = n_intervals * n_samples).</p>
+        returns a character vector of sequences (length = n_intervals * n_samples):
+        the n_samples sequences of the first row of <code>intervals</code>, then those of
+        the second row and so on, in the order of the rows.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
