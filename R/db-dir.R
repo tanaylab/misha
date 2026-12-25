@@ -192,7 +192,7 @@ gdir.rm <- function(dir = NULL, recursive = FALSE, force = FALSE) {
                 stop(sprintf("Directory %s does not exist", dir), call. = FALSE)
             }
 
-            r <- file.info(dir)
+            r <- file.info(dir, extra_cols = FALSE)
             if (r[names(r) == "isdir"] != 1) {
                 stop(sprintf("%s is not a directory", dir), call. = FALSE)
             }

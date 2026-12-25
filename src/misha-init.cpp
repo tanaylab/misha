@@ -179,6 +179,7 @@ extern "C" {
     extern SEXP C_test_2d_whole_pair(SEXP);
     extern SEXP C_take_write_error(SEXP);
     extern SEXP C_gfile_ids(SEXP);
+    extern SEXP C_gtrack_listed(SEXP, SEXP);
     extern SEXP C_gfile_nlinks(SEXP);
     extern SEXP C_gexpr_vtracks(SEXP, SEXP);
     extern SEXP C_greplace_file(SEXP, SEXP);
@@ -361,6 +362,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_test_2d_whole_pair", (DL_FUNC)&C_test_2d_whole_pair, 1},
     {"C_take_write_error", (DL_FUNC)&C_take_write_error, 1},
     {"C_gfile_ids", (DL_FUNC)&C_gfile_ids, 1},
+    {"C_gtrack_listed", (DL_FUNC)&C_gtrack_listed, 2},
     {"C_gexpr_vtracks", (DL_FUNC)&C_gexpr_vtracks, 2},
     {"C_greplace_file", (DL_FUNC)&C_greplace_file, 2},
     {"C_gattributes_lock_path", (DL_FUNC)&C_gattributes_lock_path, 1},

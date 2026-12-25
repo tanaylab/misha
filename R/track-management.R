@@ -1,5 +1,20 @@
 # Track management functions (exists, path, ls, info, rm)
 
+# Whether each of `names` is in the session's list of tracks: names %in% GTRACKS. %in% compares
+# one name with every name of the list, 0.5 ms in a database of 68,000 tracks, and most functions
+# that take a track name ask at least once. One name is looked up in the index of GTRACKS that
+# track expressions are parsed with (C_gtrack_listed, which answers NULL when %in% is to be asked).
+.gtrack_listed <- function(names) {
+    gtracks <- get("GTRACKS", envir = .misha)
+    if (is.character(names) && length(names) == 1L && is.character(gtracks)) {
+        listed <- .Call("C_gtrack_listed", names, gtracks, PACKAGE = "misha")
+        if (!is.null(listed)) {
+            return(listed)
+        }
+    }
+    names %in% gtracks
+}
+
 #' Tests for a track existence
 #'
 #' Tests for a track existence.
@@ -27,7 +42,7 @@ gtrack.exists <- function(track = NULL) {
     .gcheckroot()
 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
-    !is.na(match(trackstr, get("GTRACKS", envir = .misha)))
+    .gtrack_listed(trackstr)
 }
 
 
@@ -437,12 +452,12 @@ gtrack.mv <- function(src = NULL, dest = NULL) {
     }
 
     # Check source exists
-    if (!(srcname %in% get("GTRACKS", envir = .misha))) {
+    if (!.gtrack_listed(srcname)) {
         stop(.with_unlisted_hint(sprintf("Track %s does not exist", srcname), srcname), call. = FALSE)
     }
 
     # Check destination doesn't exist
-    if (destname %in% get("GTRACKS", envir = .misha)) {
+    if (.gtrack_listed(destname)) {
         stop(sprintf("Track %s already exists", destname), call. = FALSE)
     }
     # (as .gconfirmtrackcreate(): a track and an interval set of one name make the database unloadable)
@@ -653,7 +668,7 @@ gtrack.copy <- function(src = NULL, dest = NULL, db = NULL, overwrite = FALSE) {
 # Copy a single track. Returns the destination track name on success.
 .gtrack.copy.one <- function(srcname, destname, dest_info, overwrite) {
     dest_db <- dest_info$db
-    if (!(srcname %in% get("GTRACKS", envir = .misha))) {
+    if (!.gtrack_listed(srcname)) {
         stop(.with_unlisted_hint(sprintf("Track %s does not exist", srcname), srcname), call. = FALSE)
     }
 
@@ -1193,7 +1208,7 @@ gtrack.rm <- function(track = NULL, force = FALSE, db = NULL) {
     dirname <- .track_dir(trackname, db)
 
     # check whether track appears among GTRACKS
-    if (!(trackname %in% get("GTRACKS", envir = .misha))) {
+    if (!.gtrack_listed(trackname)) {
         if (force) {
             existed <- dir.exists(dirname)
             trashed <- .gdb.trash(dirname)
