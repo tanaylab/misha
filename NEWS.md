@@ -21,6 +21,9 @@
 
 ### Fixes
 
+* **Behavior fix:** `gsynth.random()`, `gsynth.sample()` and `gsynth.replace_kmer()` with `output_format = "vector"` return the sequences in the order of the rows of `intervals`. Intervals not sorted by chromosome and start gave them in genome order (`gsynth.random()` and `gsynth.replace_kmer()` over more than 1e9 bases excepted). Each interval gets the same sequence as before. Check earlier results that paired these sequences with the rows of unsorted intervals.
+* **Behavior fix:** `gsynth.random()` and `gsynth.sample()` do not draw a base of probability 0. The last base, T, was drawn about once in 3e7 bases whatever its probability; only these bases change for a given seed, with the few that follow them in `gsynth.sample()`.
+* `gsynth.random()` and `gsynth.replace_kmer()` with `output_format = "vector"` over more than 1e9 bases stop when a process fails; the text of the error was returned as a sequence, or a sequence was left out.
 * `gintervals.import_gff()` reads GFF3 files with strand `?` (loaded as 0) and with sequences after a `##FASTA` line; both were errors.
 * **Behavior fix:** intervals with chromosome aliases (`1` for `chr1`) are no longer left out, without an error, where a function goes over a big intervals set or writes one (`gintervals.intersect()`, `gintervals.diff()`, `gintervals.neighbors()`, `intervals.set.out`).
 * `gintervals.load()` of an updated indexed big set of a loaded dataset returns the updated rows; it returned the old ones.

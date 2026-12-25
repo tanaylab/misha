@@ -128,7 +128,10 @@ of the chunks are drawn.}
 \value{
 When output_format is "misha" or "fasta", returns invisible NULL and
         writes the synthetic genome to output_path. When output_format is "vector",
-        returns a character vector of sequences (length = n_intervals * n_samples).
+        returns a character vector of sequences (length = n_intervals * n_samples):
+        the n_samples sequences of the first row of \code{intervals}, then those of
+        the second row and so on, in the order of the rows. The files are in genome
+        order.
 }
 \description{
 Generates a synthetic genome by sampling from a trained stratified Markov
