@@ -141,7 +141,6 @@
 * `gtrack.smooth()` reports a disk that fills while the last bins of a chromosome are written; it ended the R session.
 * `gtrack.copy()` reports an error of the file system that shows only when the copy is closed; it could leave a copy with wrong values.
 * `gtrack.copy()` without `overwrite = TRUE` is an error when another session creates the destination track during the copy; it replaced that track.
-* `gtrack.array.extract(file = )`, and `gextract(file = )` of a small result, report a failed write.
 * A damaged count in the file of an array track is an error; it could end the R session.
 * **Behavior fix:** virtual tracks of one indexed dense or sparse track projected with `gvtrack.iterator(dim = 1)` and `dim = 2` keep to their own chromosomes; a 2D scan over several chromosome pairs could read one of them from the wrong chromosome.
 * `gextract(file = )` and `gtrack.array.extract(file = )` report a failed write, as on a full disk, also for a small file; it was lost.
