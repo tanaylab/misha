@@ -123,7 +123,7 @@
         return(invisible(0L))
     }
     cutoff <- Sys.time() - as.difftime(max_age_hours, units = "hours")
-    info <- file.info(entries)
+    info <- file.info(entries, extra_cols = FALSE)
     # NA mtimes (typically permission-denied stat) are intentionally treated as
     # "not stale" so we don't loop on entries we can't even inspect.
     stale <- !is.na(info$mtime) & info$mtime < cutoff

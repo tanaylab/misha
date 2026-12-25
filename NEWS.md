@@ -69,6 +69,7 @@
 
 ### Performance
 
+* Functions that take a named interval set (`gintervals.load()`, the set operations, `gextract()` and others) no longer look up the names of the owner and the group of its file, which took about 0.5 ms per call where users are listed on a network server.
 * `gseq.kmer.dist()` is several times faster (the whole human genome at `k = 6` in 5 s instead of 37 s); results are unchanged.
 * `gseq.pwm()` starts only as many processes as its sequences are worth, and one for a small input: scoring up to tens of thousands of sequences, as in a loop over a motif library, is several times faster. Results are unchanged.
 * Calls on dense tracks (`gextract()`, `gsummary()`, `gscreen()` and others) and `gtrack.info()` start 2-5 times faster in a genome with hundreds of contigs, such as hg38 with its 455.
