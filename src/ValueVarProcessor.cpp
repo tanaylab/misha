@@ -250,7 +250,7 @@ void ValueVarProcessor::process_single_value_var(
 					var.var[idx] = agg.total_size > 0 ? agg.total_sum / agg.total_size : numeric_limits<double>::quiet_NaN();
 					break;
 				case TrackExpressionVars::Value_var::QUANTILE:
-					var.var[idx] = TrackVarProcessor::aggregate_quantile_with_filter(*var.track, eval_intervals, var.percentile, m_iu);
+					var.var[idx] = var.track->parts_quantile(eval_intervals, var.percentile);
 					break;
 				default:
 					var.var[idx] = numeric_limits<double>::quiet_NaN();

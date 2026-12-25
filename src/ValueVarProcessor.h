@@ -8,8 +8,6 @@
 
 class ValueVarProcessor {
 public:
-	ValueVarProcessor(rdb::IntervUtils &iu) : m_iu(iu) {}
-
 	void process_value_vars(
 		TrackExpressionVars::Value_vars &value_vars,
 		const GInterval &interval,
@@ -17,8 +15,6 @@ public:
 	);
 
 private:
-	rdb::IntervUtils &m_iu;
-
 	void process_single_value_var(
 		TrackExpressionVars::Value_var &var,
 		const GInterval &interval,

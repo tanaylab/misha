@@ -738,3 +738,51 @@ test_that("value-based positions with a filter read every part; stddev with a fi
     # each part's mean reaches the merge as a float, so agreement is to about 1e-4 (it was off by 1000x)
     expect_equal(r$v_sd, sd(vals), tolerance = 1e-3)
 })
+
+test_that("the value column of a data frame source is the first numeric column that is not a factor", {
+    local_db_state()
+    gdb.init_examples()
+    src <- data.frame(chrom = "chr1", start = c(100, 1000), end = c(200, 1100), name = factor(c("b", "a")), score = c(50, 70))
+    iv <- src[, 1:3]
+    gvtrack.create("vt", src, "avg")
+    expect_equal(gextract("vt", iv, iterator = iv)$vt, c(50, 70))
+    expect_error(gvtrack.create("vt", src[, 1:4], "avg"), "used with intervals")
+})
+
+test_that("distance.edge takes a data frame source with a numeric column", {
+    local_db_state()
+    gdb.init_examples()
+    src <- data.frame(chrom = "chr1", start = c(100, 1000), end = c(200, 1100), score = c(5, 7))
+    iv <- data.frame(chrom = "chr1", start = c(0, 300), end = c(50, 400))
+    gvtrack.create("vt", src, "distance.edge")
+    gvtrack.create("vt_intervals", src[, 1:3], "distance.edge")
+    got <- gextract(c("vt", "vt_intervals"), iv, iterator = iv)
+    expect_equal(got$vt, c(50, 100))
+    expect_equal(got$vt_intervals, got$vt)
+})
+
+test_that("a virtual track with dim fails under a 1D iterator whatever its source", {
+    local_db_state()
+    gdb.init_examples()
+    src <- data.frame(chrom = "chr1", start = c(100, 1000), end = c(200, 1100), score = c(5, 7))
+    iv <- src[, 1:3]
+    create <- list(
+        track = function(dim) gvtrack.create("vt", "sparse_track", "avg", dim = dim),
+        intervals = function(dim) gvtrack.create("vt", iv, "distance", dim = dim),
+        values = function(dim) gvtrack.create("vt", src, "avg", dim = dim),
+        sequence = function(dim) gvtrack.create("vt", NULL, "kmer.count", kmer = "A", dim = dim)
+    )
+    for (source in names(create)) {
+        create[[source]](1)
+        expect_error(gextract("vt", iv, iterator = iv), "specifies dimension projection", info = source)
+        create[[source]](NULL)
+        expect_equal(nrow(gextract("vt", iv, iterator = iv)), 2, info = source)
+    }
+    # a 2D iterator projects each of them
+    iv2 <- gintervals.2d("chr1", 100, 200, "chr1", 1000, 1100)
+    create$values(2)
+    expect_equal(gextract("vt", iv2, iterator = iv2)$vt, 7)
+    gvtrack.create("vt_1d", NULL, "kmer.count", kmer = "A")
+    create$sequence(2)
+    expect_equal(gextract("vt", iv2, iterator = iv2)$vt, gextract("vt_1d", iv[2, ], iterator = iv[2, ])$vt_1d)
+})
