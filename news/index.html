@@ -155,6 +155,18 @@
 <strong>Behavior fix:</strong> with zeros in the PSSM and <code>prior = 0</code>, <code>gseq.pwm_edits(direction = "below")</code> counts one substitution to a base of probability 0 as enough; it returned too many edits or no row.</li>
 <li>
 <strong>Behavior fix:</strong> <code>pwm.n_mutations</code>, <code>pwm.edit_distance.lse</code> and <code>pwm.edit_distance.lse.pos</code> virtual tracks are right for such PSSMs too, in both directions.</li>
+<li>
+<strong>Behavior fix:</strong> virtual tracks of one indexed dense or sparse track projected with <code>gvtrack.iterator(dim = 1)</code> and <code>dim = 2</code> keep to their own chromosomes; a 2D scan over several chromosome pairs could read one of them from the wrong chromosome.</li>
+<li>
+<code>gextract(file = )</code> and <code>gtrack.array.extract(file = )</code> report a failed write, as on a full disk, also for a small file; it was lost.</li>
+<li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gextract.html">gextract()</a></code> of the intervals of a 2D track with an iterator of rectangles returns in several processes the <code>intervalID</code> it returns in one; it counted from 1 in each process.</li>
+<li>
+<code><a href="../reference/gextract.html">gextract()</a></code> with an iterator of rectangles and a <code>band</code> no longer runs forever when the scope is a 2D track or a big intervals set whose last interval is outside the band.</li>
+<li>
+<code>gextract(intervals_join = "intervals")</code> keeps the class of <code>Date</code>, <code>POSIXct</code> and other such columns.</li>
+<li>
+<strong>Behavior fix:</strong> a track expression that holds more than one R expression (<code>"a; b"</code>) is an error; only the first was evaluated.</li>
 </ul></div>
 <div class="section level4">
 <h4 id="performance-development-version">Performance<a class="anchor" aria-label="anchor" href="#performance-development-version"></a></h4>
