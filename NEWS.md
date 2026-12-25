@@ -21,7 +21,7 @@
 
 ### Fixes
 
-* **Behavior fix:** a value equal to a break is always counted in the bin that ends at it, `(x1, x2]`. With evenly spaced breaks that have fractional steps or a fractional first break (`seq(0.1, 1, by = 0.1)`), `gdist()`, `gpartition()`, `glookup()`, `gtrack.lookup()`, `gbins.summary()`, `gbins.quantiles()`, `gcis_decay()` and `global.percentile` virtual tracks could count it in the next bin. Other values, whole-number breaks and unevenly spaced breaks were right.
+* **Behavior fix:** a value equal to a break is always counted in the bin that ends at it, `(x1, x2]`. With evenly spaced breaks that have fractional steps or a fractional first break (`seq(0.1, 1, by = 0.1)`), `gdist()`, `gpartition()`, `glookup()`, `gtrack.lookup()`, `gbins.summary()`, `gbins.quantiles()`, `gcis_decay()` and `global.percentile` virtual tracks could count it in the next bin. With far outer breaks at equal distances (-1e9, 0.1, 1e9) a value next to a break, such as 0.1 as a track stores it, could be counted on the wrong side of it. Other values, whole-number breaks and unevenly spaced breaks were right.
 * Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.
 * **Behavior fix:** the 2D intervals cut to a `band` no longer include one base past its `d2` diagonal. Shifted 2D virtual tracks change slightly.
 * `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.

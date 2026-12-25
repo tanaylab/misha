@@ -38,6 +38,7 @@ bin_edge_breaks <- function() {
         across_zero = seq(-0.7, 1.1, length.out = 19),
         uneven = c(0.1, 0.2, 0.35, 0.7, 5),
         nearly_even = c(0, 1, 2.2, 2.9, 4.1, 5),
+        far_outer = c(-1e9, 0.1, 1e9),
         infinite = c(-Inf, 0, 0.3, Inf),
         # steps equal as float (0 or infinity), but not equal
         tiny_uneven = c(0, 1e-60, 5e-60, 6e-60),
