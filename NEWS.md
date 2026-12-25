@@ -34,6 +34,10 @@
 * `gseq.pwm()`, `gseq.kmer()` and `gseq.pwm_edits()`: `neutral_chars` and `gap_chars` may be in lower case, `spat.min`, `spat.max` and `extend` near the largest integer do not overflow, empty results have the columns of the others, and intervals named by a chromosome alias are clipped at the chromosome end.
 * `gvtrack.create()` of a potts function accepts `e =` as an argument.
 * `gseq.kmer.dist()` counts the k-mers of intervals of 2^31 bases or more, and `gintervals.to_mat()` labels coordinates over 2^31.
+* A child process of a multitasked call that is ended by SIGTERM from outside is an error, as one ended by SIGKILL was; `gsummary()`, `gscreen()` and `gdist()` returned wrong results.
+* A misha call that finds no rows, made by a function in a track expression or by the function of `gintervals.mapply()`, no longer ends the child process that makes it, which lost that process's results.
+* The `sum` virtual track of a Dense track is right after a value over 10^12 times larger than the others has left a sliding window; it stayed wrong to the end of the chromosome.
+* `gextract()` with `options(gmultitasking.strategy = "tracks")` and no iterator takes the iterator from all the expressions; values could land on the wrong rows.
 * **Behavior fix:** `max.pos.abs`, `max.pos.relative`, `min.pos.abs` and `min.pos.relative` virtual tracks with a filter that splits the interval return the right position on indexed tracks; they returned a wrong one or `NaN`.
 * **Behavior fix:** `nearest` virtual tracks of a sparse or array track return the average of an interval that holds the first value of the chromosome also next to another virtual track of the same track; they returned that first value.
 * **Behavior fix:** `quantile` virtual tracks with a filter weigh all the unmasked values equally also when they are more than `gmax.data.size` (10,000 for a data frame source); the result was far off.

@@ -75,7 +75,7 @@ test_that("H7: track-parallel gextract returns value columns in requested track 
         "test.fixedbin", "test.fixedbin+10", "test.fixedbin+20",
         "test.fixedbin+30", "test.fixedbin+40", "test.fixedbin+50"
     )
-    res <- gextract(exprs, gintervals(1, 0, 50000))
+    res <- gextract(exprs, gintervals(1, 0, 50000), iterator = 50)
     expect_false(is.null(res))
 
     val_names <- setdiff(names(res), c("chrom", "start", "end", "intervalID"))
