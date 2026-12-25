@@ -23,7 +23,8 @@ PWMEditDistanceScorer::PWMEditDistanceScorer(const DnaPSSM& pssm,
     : GenomeSeqScorer(shared_seqfetch, extend, strand),
       m_pssm(pssm),
       m_threshold(threshold),
-      m_max_edits(max_edits),
+      // no window needs more edits than every column substituted plus the indels
+      m_max_edits(std::min(max_edits, static_cast<int>(pssm.length()) + std::max(0, max_indels))),
       m_max_indels(max_indels),
       m_mode(mode),
       m_direction(direction),
@@ -127,8 +128,6 @@ void PWMEditDistanceScorer::precompute_tables()
     m_bin_index.resize(L);
 
     for (int i = 0; i < L; i++) {
-        m_bin_index[i].resize(5);  // 5 to handle unknown bases (index 4)
-
         for (int b = 0; b < 4; b++) {
             float score = m_pssm[i].get_log_prob_from_code(b);
             unique_deltas.insert(compute_position_delta(score, i));
@@ -155,7 +154,7 @@ void PWMEditDistanceScorer::precompute_tables()
             float delta = compute_position_delta(score, i);
             auto it = std::lower_bound(m_gain_values.begin(), m_gain_values.end(),
                                       delta, std::greater<float>());
-            m_bin_index[i][b] = static_cast<uint8_t>(std::distance(m_gain_values.begin(), it));
+            m_bin_index[i][b] = static_cast<int>(std::distance(m_gain_values.begin(), it));
         }
     }
 
@@ -505,11 +504,11 @@ float PWMEditDistanceScorer::compute_heuristic(const int* bidx, bool reverse, in
     double adjusted_score = 0.0;
     m_heur_deltas.clear();
 
-    // Flat top-K delta tracker: for K <= 3, a sorted array of K floats is faster
-    // than std::push_heap/pop_heap. For larger K, falls back to insertion sort
-    // which is still efficient for small K.
+    // The largest deltas so far, sorted: at most kTopDeltas of them, whatever max_k is. Each of the
+    // extra_k other substitutions allowed changes the score by no more than the smallest one kept.
+    constexpr int kTopDeltas = 4;
     double top_deltas_sum = 0.0;
-    float top_k[4] = {};  // up to K=4 supported; stack-allocated, no heap
+    float top_k[kTopDeltas] = {};
     int n_top_k = 0;
 
     // Choose column processing order and matching suffix table:
@@ -517,7 +516,8 @@ float PWMEditDistanceScorer::compute_heuristic(const int* bidx, bool reverse, in
     // - Positional order for indel mode (alignment-dependent)
     const int* col_order = m_use_ic_order ? m_ic_col_order : nullptr;
     const float* suffix_target = m_use_ic_order ? m_ic_suffix_target : m_max_suffix_score.data();
-    const int capped_k = std::min(max_k, 4);
+    const int capped_k = std::min(max_k, kTopDeltas);
+    const int extra_k = max_k - capped_k;
 
     for (int i = 0; i < L; i++) {
         int col = col_order ? col_order[i] : i;
@@ -563,13 +563,17 @@ float PWMEditDistanceScorer::compute_heuristic(const int* bidx, bool reverse, in
         // Column-by-column suffix-bound early-abandon:
         // ABOVE: adjusted_score + top_k_gains + suffix_max < threshold → unreachable
         // BELOW: adjusted_score - top_k_losses + suffix_min > threshold → unreachable
+        double max_delta = top_deltas_sum;  // most that max_k substitutions of the columns so far can give
+        if (extra_k > 0 && n_top_k == kTopDeltas) {
+            max_delta += static_cast<double>(extra_k) * static_cast<double>(top_k[kTopDeltas - 1]);
+        }
         if (below) {
-            if (adjusted_score - top_deltas_sum + static_cast<double>(suffix_target[i + 1])
+            if (adjusted_score - max_delta + static_cast<double>(suffix_target[i + 1])
                 > static_cast<double>(m_threshold)) {
                 return std::numeric_limits<float>::quiet_NaN();
             }
         } else {
-            if (adjusted_score + top_deltas_sum + static_cast<double>(suffix_target[i + 1])
+            if (adjusted_score + max_delta + static_cast<double>(suffix_target[i + 1])
                 < static_cast<double>(m_threshold)) {
                 return std::numeric_limits<float>::quiet_NaN();
             }
