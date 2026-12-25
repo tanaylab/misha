@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "BinFinder.h"
+#include "GdbFsync.h"
 #include "GenomeTrackFixedBin.h"
 #include "TrackIndex.h"
 
@@ -116,74 +117,9 @@ private:
 	{
 		if (!m_staged.insert(name).second)
 			return;
-		copy_file(m_track_dir + "/" + name, m_stage_dir + "/" + name);
+		copy_file(m_track_dir + "/" + name, m_stage_dir + "/" + name, 07777, false);   // commit() syncs it
 		if (committable)
 			m_committable.push_back(name);
-	}
-
-	static void copy_file(const string &src, const string &dst)
-	{
-		int in = ::open(src.c_str(), O_RDONLY);
-		if (in < 0)
-			verror("Cannot open %s: %s", src.c_str(), strerror(errno));
-
-		int out = ::open(dst.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
-		if (out < 0) {
-			int err = errno;
-			::close(in);
-			verror("Cannot create %s: %s", dst.c_str(), strerror(err));
-		}
-
-		// The staged file is renamed over the original, so it must carry the
-		// original's permissions rather than whatever the umask happens to be.
-		struct stat st;
-		if (!::fstat(in, &st))
-			(void)::fchmod(out, st.st_mode & 07777);
-
-		vector<char> buf(1 << 20);
-		while (1) {
-			ssize_t nread = ::read(in, &buf[0], buf.size());
-			if (nread < 0) {
-				if (errno == EINTR)
-					continue;
-				int err = errno;
-				::close(in);
-				::close(out);
-				verror("Reading %s: %s", src.c_str(), strerror(err));
-			}
-			if (!nread)
-				break;
-
-			ssize_t written = 0;
-			while (written < nread) {
-				ssize_t n = ::write(out, &buf[written], nread - written);
-				if (n < 0) {
-					if (errno == EINTR)
-						continue;
-					int err = errno;
-					::close(in);
-					::close(out);
-					verror("Writing %s: %s", dst.c_str(), strerror(err));
-				}
-				written += n;
-			}
-
-			// A multi-GB track.dat must stay interruptible. check_interrupt()
-			// throws TGLException, which unwinds through the guards below and
-			// leaves the staging directory for R to remove.
-			try {
-				check_interrupt();
-			} catch (...) {
-				::close(in);
-				::close(out);
-				throw;
-			}
-		}
-
-		::close(in);
-		// close() is where a deferred ENOSPC/EDQUOT surfaces on some filesystems.
-		if (::close(out))
-			verror("Writing %s: %s", dst.c_str(), strerror(errno));
 	}
 };
 

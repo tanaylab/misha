@@ -66,6 +66,14 @@
 * **Behavior fix:** for data frame sources `min` of infinite values is `Inf` and `max` of `-Inf` values is `-Inf`, not `NaN`.
 * **Behavior fix:** with zeros in the PSSM and `prior = 0`, `gseq.pwm_edits(direction = "below")` counts one substitution to a base of probability 0 as enough; it returned too many edits or no row.
 * **Behavior fix:** `pwm.n_mutations`, `pwm.edit_distance.lse` and `pwm.edit_distance.lse.pos` virtual tracks are right for such PSSMs too, in both directions.
+* **Behavior fix:** `gtrack.modify()` calls of several processes on one track are all kept: a call waits for the one before it. In an indexed database modifications of different chromosomes were lost, in the per-chromosome format those of one chromosome.
+* Two processes that convert one track to the indexed format at once no longer destroy it: the second waits for the first.
+* **Behavior fix:** `gtrack.smooth()` of an expression with an infinite value, such as `log2()` of 0, changes only the bins whose window holds it; many bins outside the window were `NaN` too.
+* `gtrack.smooth()` reports a disk that fills while the last bins of a chromosome are written; it ended the R session.
+* `gtrack.copy()` reports an error of the file system that shows only when the copy is closed; it could leave a copy with wrong values.
+* `gtrack.copy()` without `overwrite = TRUE` is an error when another session creates the destination track during the copy; it replaced that track.
+* `gtrack.array.extract(file = )`, and `gextract(file = )` of a small result, report a failed write.
+* A damaged count in the file of an array track is an error; it could end the R session.
 
 ### Performance
 

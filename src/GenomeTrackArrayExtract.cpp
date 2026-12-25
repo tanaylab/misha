@@ -196,6 +196,12 @@ SEXP garrayextract(SEXP _track, SEXP _slice, SEXP _colnames, SEXP _file, SEXP _i
 
 		progress.report_last();
 
+		if (filename) {
+			outfile.close();
+			if (outfile.fail())
+				verror("Failed to write to file %s: %s\n", filename, strerror(errno));
+		}
+
 		if (intervset_out.empty()) {
 			if (out_intervals.empty())
 				return R_NilValue;

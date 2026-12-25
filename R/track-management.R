@@ -831,6 +831,12 @@ gtrack.copy <- function(src = NULL, dest = NULL, db = NULL, overwrite = FALSE) {
     # whether this call's copy is at the real name: only then is what is there this call's to move away
     placed <- FALSE
     if (dir.exists(dest_dir)) {
+        if (!overwrite) { # another session created it while this one copied
+            stop(sprintf(
+                "Track %s already exists in %s; use overwrite=TRUE to replace.",
+                destname, dest_db
+            ), call. = FALSE)
+        }
         # The existing track is set aside until the copy is in place and has succeeded, and comes
         # back if any step fails (bypassing gtrack.rm, which insists the database is loaded). Its name
         # is a hidden one no cleanup removes (not a staging or trash name): if the copy is killed
@@ -1097,28 +1103,27 @@ gtrack.copy <- function(src = NULL, dest = NULL, db = NULL, overwrite = FALSE) {
     if (!.gwith_umask(dir.create(dest_dir, showWarnings = FALSE)) && !dir.exists(dest_dir)) {
         stop(sprintf("Failed to create %s", dest_dir), call. = FALSE)
     }
-    contents <- list.files(src_dir, full.names = TRUE, all.files = TRUE, no.. = TRUE)
-    contents <- contents[!.gdb.is_writer_file(contents)]
-    for (item in contents) {
-        if (!.gwith_umask(file.copy(item, dest_dir, recursive = TRUE, copy.mode = TRUE))) {
+    dirs <- setdiff(list.dirs(src_dir, full.names = FALSE, recursive = TRUE), "")
+    files <- list.files(src_dir, all.files = TRUE, no.. = TRUE, recursive = TRUE)
+    files <- files[!.gdb.is_writer_file(files)]
+    # copied in C++, which reports an error that shows only when the copy is synced or closed (a full disk, a
+    # quota); file.copy() does not
+    tryCatch(
+        .gwith_umask({
+            for (dir in dirs) {
+                if (!dir.create(file.path(dest_dir, dir), showWarnings = FALSE)) {
+                    stop(sprintf("Failed to create %s", file.path(dest_dir, dir)), call. = FALSE)
+                }
+                Sys.chmod(file.path(dest_dir, dir), file.mode(file.path(src_dir, dir)))
+            }
+            .gcall("gdb_copy_files", file.path(src_dir, files), file.path(dest_dir, files), .misha_env())
+        }),
+        error = function(e) {
             unlink(dest_dir, recursive = TRUE)
             .gdb.invalidate_dir_cache(dest_dir)
-            stop(sprintf("Failed to copy %s into %s", item, dest_dir), call. = FALSE)
+            stop(sprintf("Failed to copy %s into %s: %s", src_dir, dest_dir, conditionMessage(e)), call. = FALSE)
         }
-    }
-    # file.copy() does not report an error that shows only when the copy is closed (a full disk):
-    # every file of the copy has the size of its source
-    src_files <- list.files(src_dir, all.files = TRUE, no.. = TRUE, recursive = TRUE)
-    writer_files <- .gdb.is_writer_file(src_files)
-    unlink(file.path(dest_dir, src_files[writer_files])) # (those of vars/ were copied with it)
-    src_files <- src_files[!writer_files]
-    differ <- src_files[file.size(file.path(src_dir, src_files)) != file.size(file.path(dest_dir, src_files)) |
-        is.na(file.size(file.path(dest_dir, src_files)))]
-    if (length(differ)) {
-        unlink(dest_dir, recursive = TRUE)
-        .gdb.invalidate_dir_cache(dest_dir)
-        stop(sprintf("Failed to copy %s into %s: the copy of %s is incomplete", src_dir, dest_dir, differ[1]), call. = FALSE)
-    }
+    )
     # dest_dir's layout is whatever we just copied in; a cache entry left
     # over from a previous track at this path would misroute reads.
     .gdb.invalidate_dir_cache(dest_dir)

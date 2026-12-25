@@ -100,6 +100,34 @@
 # the directory leaves them out.
 .gdb.attributes_lock_names <- c(".attributes.lock", ".iattr.lock")
 
+# The lock file, in a track's directory, of the calls that change its data files in place. PyMisha locks
+# the same file.
+.gdb.track_data_lock_name <- ".data.lock"
+
+# Evaluates `expr`, which copies, changes and renames back the data files of the track at `track_dir`
+# (gtrack.modify), or converts them, under the lock of these files: a second such call, which would replace
+# the files of the first with its own, waits, and works on what the first one wrote. The wait has no limit,
+# since a call holds the lock as long as it reads and writes the track; the lock of a process that ends is
+# released. After .gdb.publish_wait seconds a message says what is waited for. Under a lock this process
+# holds already `expr` is just evaluated.
+.gdb.with_track_data_lock <- function(track_dir, expr) {
+    handle <- new.env(parent = emptyenv())
+    handle$token <- sprintf("%d%s", Sys.getpid(), basename(tempfile("")))
+    handle$locks <- file.path(normalizePath(track_dir), .gdb.track_data_lock_name)
+    on.exit(.gdb.publish_unlock(handle))
+    said_at <- Sys.time() + .gdb.publish_wait
+    while (.gdb.publish_trylock(handle$locks, handle$token) == 0) {
+        if (Sys.time() > said_at) {
+            message(sprintf("Waiting for another process that changes the track at %s", dirname(handle$locks)))
+            said_at <- Inf
+        }
+        Sys.sleep(0.1)
+    }
+    # what was kept of the files is as they were before the last holder of the lock changed them
+    .gdb.invalidate_dir_cache(track_dir)
+    expr
+}
+
 # Evaluates `expr`, which reads, changes and writes the attributes file at `path`, under the lock of that
 # file (attributes_lock_path() in src/GdbPublishLock.h): it waits for another process up to
 # .gdb.publish_wait seconds. Under a lock this process holds already `expr` is just evaluated. The

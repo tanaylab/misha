@@ -905,6 +905,7 @@ static void write_text(TrackExprScanner &scanner, IntervUtils &iu, const char *f
 	if (p > buffer.data())
 		outfile.write(buffer.data(), p - buffer.data());
 
+	outfile.close();
 	if (outfile.fail())
 		verror("Failed to write to file %s: %s\n", filename, strerror(errno));
 }

@@ -78,7 +78,7 @@
 # writers, which a copy of the directory leaves out
 .gdb.is_writer_file <- function(files) {
     names <- basename(files)
-    names %in% .gdb.attributes_lock_names | grepl(.gdb.staging_pattern, names)
+    names %in% c(.gdb.attributes_lock_names, .gdb.track_data_lock_name) | grepl(.gdb.staging_pattern, names)
 }
 
 # TRUE when a staging directory's owning process is provably gone: same host,

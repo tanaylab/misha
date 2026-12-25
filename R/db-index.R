@@ -1209,23 +1209,23 @@ gtrack.convert_to_indexed <- function(track = NULL) {
     }
 
     # Call C++ function to perform the conversion (always remove old files)
-    success <- FALSE
-    tryCatch(
-        {
-            .gcall("gtrack_convert_to_indexed_format", trackstr, TRUE, .misha_env())
-            success <- TRUE
-        },
-        error = function(e) {
-            # Clean up temporary files on error
-            if (file.exists(paste0(dat_path, ".tmp"))) {
-                unlink(paste0(dat_path, ".tmp"))
+    .gdb.with_track_data_lock(trackdir, if (!file.exists(idx_path)) { # (another process may have converted it meanwhile)
+        tryCatch(
+            {
+                .gcall("gtrack_convert_to_indexed_format", trackstr, TRUE, .misha_env())
+            },
+            error = function(e) {
+                # Clean up temporary files on error
+                if (file.exists(paste0(dat_path, ".tmp"))) {
+                    unlink(paste0(dat_path, ".tmp"))
+                }
+                if (file.exists(paste0(idx_path, ".tmp"))) {
+                    unlink(paste0(idx_path, ".tmp"))
+                }
+                stop(sprintf("Failed to convert track %s: %s", trackstr, e$message), call. = FALSE)
             }
-            if (file.exists(paste0(idx_path, ".tmp"))) {
-                unlink(paste0(idx_path, ".tmp"))
-            }
-            stop(sprintf("Failed to convert track %s: %s", trackstr, e$message), call. = FALSE)
-        }
-    )
+        )
+    })
 
     # Track layout flipped per-chrom -> indexed; any prior cache entry
     # (nullptr from the per-chrom era) is now wrong.
@@ -1458,21 +1458,23 @@ gtrack.2d.convert_to_indexed <- function(track = NULL, remove.old = FALSE, force
     }
 
     # Call C++ function to perform the conversion
-    tryCatch(
-        {
-            .gcall("gtrack2d_convert_to_indexed", trackstr, remove.old, .misha_env())
-        },
-        error = function(e) {
-            # Clean up temporary files on error
-            if (file.exists(paste0(dat_path, ".tmp"))) {
-                unlink(paste0(dat_path, ".tmp"))
+    .gdb.with_track_data_lock(trackdir, if (!file.exists(idx_path) || force) { # (another process may have converted it meanwhile)
+        tryCatch(
+            {
+                .gcall("gtrack2d_convert_to_indexed", trackstr, remove.old, .misha_env())
+            },
+            error = function(e) {
+                # Clean up temporary files on error
+                if (file.exists(paste0(dat_path, ".tmp"))) {
+                    unlink(paste0(dat_path, ".tmp"))
+                }
+                if (file.exists(paste0(idx_path, ".tmp"))) {
+                    unlink(paste0(idx_path, ".tmp"))
+                }
+                stop(sprintf("Failed to convert 2D track %s: %s", trackstr, e$message), call. = FALSE)
             }
-            if (file.exists(paste0(idx_path, ".tmp"))) {
-                unlink(paste0(idx_path, ".tmp"))
-            }
-            stop(sprintf("Failed to convert 2D track %s: %s", trackstr, e$message), call. = FALSE)
-        }
-    )
+        )
+    })
 
     # 2D layout flipped per-pair -> indexed; drop any cached TrackIndex2D
     # for this dir. (The C++ already calls TrackIndex2D::clear_cache() as
