@@ -255,6 +255,18 @@ load_test_db <- function() {
     invisible(root)
 }
 
+#' Root the calling test at the sequence of a genome database of the lab
+#'
+#' The session gets a private database without tracks whose sequence is that of `source_db`, until the
+#' test ends. Skips the test where the database is not mounted.
+local_lab_genome <- function(source_db, env = parent.frame()) {
+    skip_if_not(dir.exists(source_db), paste("no", source_db))
+    restore_groot_on_exit(env)
+    path <- withr::local_tempdir(.local_envir = env)
+    build_test_db_overlay(path, source_db, top_level = c("chrom_sizes.txt", "seq", "chrom_aliases.tsv"))
+    gsetroot(path)
+}
+
 #' Save and restore the current database state
 #'
 #' This is useful for tests that temporarily switch to a different database.

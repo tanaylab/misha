@@ -90,3 +90,20 @@ test_that("an iterator coarser than the bins and windows that grow and shrink at
         gvtrack.rm("slide_v")
     }
 })
+
+test_that("a window of an indexed track does not continue the last one of the chromosome before", {
+    local_db_state()
+    gdb.init_examples()
+    # only an indexed track keeps its reader from chromosome to chromosome
+    suppressMessages(gdb.convert_to_indexed(validate = FALSE, convert_tracks = TRUE, convert_intervals = FALSE))
+    withr::local_options(gmultitasking = FALSE)
+    # the last window of chr1 is next to the first of chr2
+    iv <- gintervals(c(1, 1, 2, 2), c(100000, 100050, 100100, 100150), c(100050, 100100, 100150, 100200))
+    withr::defer(gvtrack.rm("v"))
+    for (func in c("avg", "sum", "min", "max", "nearest")) {
+        gvtrack.create("v", "dense_track", func)
+        gvtrack.iterator("v", sshift = -2000, eshift = 2000)
+        alone <- vapply(1:4, function(i) gextract("v", iv[i, ], iterator = iv[i, ])$v, numeric(1))
+        expect_identical(gextract("v", iv, iterator = iv)$v, alone, info = func)
+    }
+})
