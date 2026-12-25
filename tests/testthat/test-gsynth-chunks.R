@@ -143,7 +143,8 @@ test_that("each chunk of gsynth.sample draws from its own seed, drawn from seed"
     model <- quiet(gsynth.train(dim_d, intervals = many_intervals(), iterator = 100, k = 3))
     iv <- many_intervals()
     chrom_order <- match(as.character(iv$chrom), as.character(gintervals.all()$chrom))
-    ordered <- iv[order(chrom_order, iv$start, method = "radix"), ]
+    row_order <- order(chrom_order, iv$start, method = "radix")
+    ordered <- iv[row_order, ]
     chunks <- .gsynth_chunk_rows(.gsynth_row_bases(ordered, 100), 30000)
     expect_gt(length(chunks), 5)
 
@@ -153,9 +154,10 @@ test_that("each chunk of gsynth.sample draws from its own seed, drawn from seed"
     alone <- unlist(lapply(seq_along(chunks), function(i) {
         quiet(gsynth.sample(model, intervals = ordered[chunks[[i]], ], seed = chunk_seeds[i], output_format = "vector"))
     }))
-    expect_identical(seqs, alone)
+    # drawn in genome order, returned in the order of the rows
+    expect_identical(seqs[row_order], alone)
     # one chunk draws from seed as is
-    expect_false(identical(seqs, quiet(gsynth.sample(model, intervals = ordered, seed = 5, output_format = "vector"))))
+    expect_false(identical(alone, quiet(gsynth.sample(model, intervals = ordered, seed = 5, output_format = "vector"))))
 })
 
 test_that("gsynth.sample in chunks writes FASTA and misha files", {
