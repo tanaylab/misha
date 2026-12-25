@@ -86,9 +86,11 @@
 * Calls that do little work (set operations on a few intervals, `gvtrack.create()`, `gtrack.info()`) have less fixed overhead.
 * Scattered intervals of dense tracks and of the sequence (`gextract()`, `gextract.windows()`, `gseq.extract()`, `gseq.onehot()`) read several times faster when their files are not in the page cache, as on a network file system.
 * A region of a 2D track is read without reading the rest of its chromosome pair, so extracting it takes less time and memory.
+* `gextract()` and the other scans of a 2D track over scattered 2D intervals read only the contacts the intervals reach, and are many times faster.
 * Scans of a rectangles or points 2D track over its own contacts (`gextract()`, `gquantiles()`, `gsummary()`, `gcis_decay()`) are several times faster.
 * A 2D track read at the contacts of another 2D track, or through shifted 2D virtual tracks, takes up to a fifth less time.
 * `gtrack.import()` reads, unzips and writes a file a block at a time: its memory no longer grows with the file, and compressed text is not unzipped to disk first.
+* `gvtrack.filter()` with the name of an intervals set reads the set once per session, not at every call, while its file is unchanged.
 * `pwm.edit_distance.lse` and `pwm.edit_distance.lse.pos` virtual tracks are several times faster; the values are unchanged.
 * `kmer.count`, `kmer.frac`, `masked.count` and `masked.frac` virtual tracks are 1.3 to 6 times faster; the values are unchanged.
 * A single `avg`, `nearest`, `min` or `max` virtual track of a dense track with `sshift`/`eshift` wider than the iterator's step is computed from the previous window instead of reading each window whole: 7 to 11 times faster for a 10 kb window over 20 bp bins; the values are unchanged.

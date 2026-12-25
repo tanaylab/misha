@@ -1255,3 +1255,34 @@ test_that("with a filter, sample advances .Random.seed like an R draw", {
     }
     expect_equal(repeats, 0)
 })
+
+test_that("gvtrack.filter with the name of an intervals set gives the same mask at every call and follows a set saved again", {
+    set <- "test.filter_mask_set"
+    gintervals.save(set, gintervals(1, c(1000, 5000), c(2000, 6000)))
+    withr::defer(gintervals.rm(set, force = TRUE))
+    iv <- gintervals(1, 0, 10000)
+
+    gvtrack.create("fm1", "test.fixedbin", "size")
+    gvtrack.create("fm2", "test.fixedbin", "size")
+    gvtrack.create("fm_df", "test.fixedbin", "size")
+    withr::defer(for (v in c("fm1", "fm2", "fm_df")) gvtrack.rm(v))
+    gvtrack.filter("fm1", set)
+    gvtrack.filter("fm2", set)
+    gvtrack.filter("fm_df", gintervals.load(set))
+    expect_identical(gvtrack.info("fm1")$filter, gvtrack.info("fm2")$filter)
+    expect_identical(gvtrack.info("fm1")$filter, gvtrack.info("fm_df")$filter)
+    r <- gextract(c("fm1", "fm2", "fm_df"), iv, iterator = iv)
+    expect_identical(r$fm1, r$fm_df)
+    expect_identical(r$fm2, r$fm_df)
+
+    # the set saved again with other intervals: the next call masks those
+    gintervals.rm(set, force = TRUE)
+    gintervals.save(set, gintervals(1, 0, 9000))
+    gvtrack.filter("fm2", set)
+    gvtrack.filter("fm_df", gintervals.load(set))
+    expect_false(identical(gvtrack.info("fm2")$filter, gvtrack.info("fm1")$filter))
+    r2 <- gextract(c("fm1", "fm2", "fm_df"), iv, iterator = iv)
+    expect_identical(r2$fm1, r$fm1)
+    expect_identical(r2$fm2, r2$fm_df)
+    expect_false(identical(r2$fm2, r$fm2))
+})
