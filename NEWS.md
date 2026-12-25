@@ -21,6 +21,7 @@
 
 ### Fixes
 
+* **Wrong windows fixed:** `gextract.windows()` of a list of interval sets of which some have a `strand` column and some do not (such as stranded peaks with an unstranded background) read the minus-strand rows as plus strand, in both `x` and `y`. It also did when one set gave the strand as numbers and another as labels (`"-"`). Now each row is read on its own strand. Extract again what such calls gave: models trained on it saw the minus-strand windows unreversed.
 * **Behavior fix:** `pwm.edit_distance`, `pwm.edit_distance.pos` and `pwm.max.edit_distance` with `max_edits` of 5 or more count the windows that need 5 or more substitutions; most of them came back as `NA`. Calls with `max_indels` were right.
 * **Behavior fix:** `pwm.edit_distance`, `pwm.edit_distance.pos` and `pwm.max.edit_distance` without `max_edits` are right for motifs of about 85 columns and more; their counts were too small.
 * A very large `max_edits` in these virtual tracks (such as `.Machine$integer.max`) means no limit; it ended the R session.

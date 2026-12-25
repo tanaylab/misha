@@ -221,6 +221,44 @@ test_that("gextract.windows labels the sets of a list and keeps their order", {
     expect_identical(gextract.windows(list(pos, neg), width = 100)$intervals$set, c(1L, 1L, 2L, 2L))
 })
 
+test_that("gextract.windows keeps the strand of a set when other sets have none, or in another form", {
+    pos <- data.frame(chrom = "chr1", start = c(1000, 2000, 3000), end = c(1001, 2001, 3001))
+    neg <- data.frame(chrom = "chr2", start = c(5000, 7000), end = c(5001, 7001))
+    read <- function(iv, ...) gextract.windows(iv, tracks = "dense_track", width = 100, binsize = 10, ...)
+    strand <- c(-1, 1, -1)
+    label <- c("-", "+", "-")
+    p <- read(cbind(pos, strand = strand))
+    n <- read(neg)
+    plus <- read(pos)
+    expect_false(identical(p$x, plus$x))
+    expect_false(identical(p$y, plus$y))
+    for (s in list(strand, label, factor(label))) {
+        for (first in c(TRUE, FALSE)) {
+            sets <- list(pos = cbind(pos, strand = s), neg = neg)
+            w <- read(if (first) sets else rev(sets))
+            i <- w$intervals$set == "pos"
+            expect_identical(w$x[i, , ], p$x[, , ])
+            expect_identical(w$y[i, , ], p$y[, , ])
+            expect_identical(w$x[!i, , ], n$x[, , ])
+            expect_identical(w$y[!i, , ], n$y[, , ])
+            expect_identical(as.character(w$intervals$strand[!i]), rep(if (is.numeric(s)) "0" else ".", 2))
+        }
+        w <- read(list(pos = cbind(pos, strand = s), neg = neg), use_strand = FALSE)
+        expect_identical(w$x[1:3, , ], plus$x[, , ])
+        expect_identical(w$y[1:3, , ], plus$y[, , ])
+    }
+    # numbers in one set and labels in another
+    both <- read(list(cbind(pos, strand = strand), cbind(pos, strand = label), cbind(pos, strand = factor(label))))
+    for (k in 0:2) {
+        expect_identical(both$x[3 * k + 1:3, , ], p$x[, , ])
+        expect_identical(both$y[3 * k + 1:3, , ], p$y[, , ])
+    }
+    expect_identical(both$intervals$strand, rep(strand, 3))
+    # sets without a strand give no strand column, and other columns are kept only when every set has them
+    expect_null(read(list(pos, neg))$intervals$strand)
+    expect_null(read(list(cbind(pos, score = 1), neg))$intervals$score)
+})
+
 test_that("gextract.windows checks its arguments and handles no windows", {
     iv <- gintervals(1, 1000, 1001)
     expect_error(gextract.windows(iv), "Usage")
