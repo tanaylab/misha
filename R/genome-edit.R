@@ -15,15 +15,21 @@
 #'         row, those literal sequences are used directly.
 #'   \item If \code{donor} is a single string pointing to an existing directory,
 #'         it is treated as a misha database root. Sequences are extracted from
-#'         that database at the same coordinates as \code{intervals}.
+#'         that database at the same coordinates as \code{intervals}. When
+#'         \code{intervals} has a \code{strand} column, the sequence of a row
+#'         with strand -1 is reverse complemented, as \code{gseq.extract} gives
+#'         it; the sequence of any other row is that of the forward strand.
 #' }
+#' The sequences are written on the forward strand of the output as they are:
+#' the \code{strand} column has no effect on literal sequences.
 #'
 #' Perturbations are applied in reverse coordinate order within each chromosome
 #' so that earlier coordinates remain valid when later ones are replaced.
 #'
 #' @param intervals A data.frame with \code{chrom}, \code{start}, \code{end}
 #'   columns specifying the regions to replace. Coordinates are 0-based,
-#'   half-open (standard misha convention).
+#'   half-open (standard misha convention). An optional \code{strand} column
+#'   applies when \code{donor} is a database, see Details.
 #' @param donor Either a character vector of DNA sequences (one per interval
 #'   row), or a single string path to a misha database root from which
 #'   sequences will be extracted at the same intervals.
@@ -316,7 +322,8 @@ ggenome.implant <- function(intervals, donor, output, genome_fasta = NULL,
 #' \code{genome_fasta = target_genome}.
 #'
 #' @param intervals A data.frame with \code{chrom}, \code{start}, \code{end}
-#'   columns specifying the regions to transplant.
+#'   columns specifying the regions to transplant. The sequence of a row with
+#'   -1 in an optional \code{strand} column is implanted reverse complemented.
 #' @param source_genome Path to the misha database root containing the donor
 #'   sequences.
 #' @param target_genome Path to the target reference FASTA file. If

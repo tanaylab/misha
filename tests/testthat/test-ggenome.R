@@ -430,6 +430,30 @@ test_that("ggenome.transplant works as sugar for implant", {
     expect_equal(seqs[["chrA"]], "GGGGAAAA")
 })
 
+test_that("the strand of the intervals applies to a donor database, not to literal sequences", {
+    local_db_state()
+    dir <- withr::local_tempdir()
+    ref_fasta <- file.path(dir, "ref.fa")
+    donor_fasta <- file.path(dir, "donor.fa")
+    donor_db <- file.path(dir, "donor")
+    cat(">chrA\nAAAAAAAAAAAA\n", file = ref_fasta)
+    cat(">chrA\nACCTGGGTCATC\n", file = donor_fasta)
+    suppressMessages(gdb.create(groot = donor_db, fasta = donor_fasta, verbose = FALSE))
+    intervals <- data.frame(chrom = "chrA", start = c(0, 4, 8), end = c(4, 8, 12))
+    stranded <- cbind(intervals, strand = c(1, -1, 0))
+
+    implant <- function(intervals, donor, fun = ggenome.implant, ...) {
+        out <- file.path(dir, "out.fa")
+        fun(intervals, donor, output = out, create_trackdb = FALSE, overwrite = TRUE, ...)
+        read_fasta(out)[["chrA"]]
+    }
+    expect_equal(implant(intervals, donor_db, genome_fasta = ref_fasta), "ACCTGGGTCATC")
+    # GGGT of the row with strand -1 is implanted as ACCC
+    expect_equal(implant(stranded, donor_db, genome_fasta = ref_fasta), "ACCTACCCCATC")
+    expect_equal(implant(stranded, donor_db, ggenome.transplant, target_genome = ref_fasta), "ACCTACCCCATC")
+    expect_equal(implant(stranded, c("ACCT", "GGGT", "CATC"), genome_fasta = ref_fasta), "ACCTGGGTCATC")
+})
+
 test_that("ggenome.implant overwrite guard works", {
     local_db_state()
 

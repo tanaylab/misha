@@ -21,6 +21,7 @@
 
 ### Fixes
 
+* The help of `ggenome.implant()` and `ggenome.transplant()` describes the `strand` column of the intervals: with a donor database, the sequence of a row with strand -1 is implanted reverse complemented.
 * `gintervals.import_gff()` reads GFF3 files with strand `?` (loaded as 0) and with sequences after a `##FASTA` line; both were errors.
 * **Behavior fix:** intervals with chromosome aliases (`1` for `chr1`) are no longer left out, without an error, where a function goes over a big intervals set or writes one (`gintervals.intersect()`, `gintervals.diff()`, `gintervals.neighbors()`, `intervals.set.out`).
 * `gintervals.load()` of an updated indexed big set of a loaded dataset returns the updated rows; it returned the old ones.
