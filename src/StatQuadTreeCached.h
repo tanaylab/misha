@@ -14,6 +14,7 @@
 
 #include <list>
 #include <memory>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -230,6 +231,32 @@ private:
 
 	Obj *get_objs(NodeBase *node_base) { return (Obj *)((char *)node_base + sizeof(Leaf)); }
 
+	// Whether no two of the objects of a leaf intersect. False for a leaf of many objects: a leaf holds up to 20
+	// unless its arena is a few cells wide or the tree 20 deep.
+	static bool leaves_objs_disjoint(const Obj *objs, unsigned num_objs) {
+		if (num_objs > 64)
+			return false;
+		for (unsigned i = 1; i < num_objs; ++i) {
+			const T &obj = objs[i].obj;
+			const Rectangle rect(obj.get_x1(), obj.get_y1(), obj.get_x2(), obj.get_y2());
+			for (unsigned j = 0; j < i; ++j) {
+				if (objs[j].obj.do_intersect(rect))
+					return false;
+			}
+		}
+		return true;
+	}
+
+	// The arena of a quad of a node: the writers split an arena at its middle (StatQuadTree::insert,
+	// StatQuadTreeCachedSerializer::serialize_top_tree)
+	static Rectangle quad_arena(const Rectangle &arena, int iquad) {
+		const int64_t x = (arena.x1 + arena.x2) / 2;
+		const int64_t y = (arena.y1 + arena.y2) / 2;
+		return iquad == NW ? Rectangle(arena.x1, y, x, arena.y2) :
+			   iquad == NE ? Rectangle(x, y, arena.x2, arena.y2) :
+			   iquad == SE ? Rectangle(x, arena.y1, arena.x2, y) : Rectangle(arena.x1, arena.y1, x, y);
+	}
+
 	// analyzes subtree and serializes it if needed; returns unserialized subtree size in bytes
 	int64_t analyze_n_serialize_subtree(BufferedFile &file, const StatQuadTree<T, Size> &qtree, const typename StatQuadTree<T, Size>::Node &node, vector<int64_t> &chunks_fpos);
 
@@ -313,6 +340,114 @@ public:
 		Iterator(const Iterator &) {}
 		Iterator &operator=(const Iterator &) { return *this; }
 		bool operator==(const Iterator &) { return false; }
+	};
+
+	// Gives the objects that intersect a region - the cells of a set of rectangles (the scope) that lie in a band - each
+	// once and in the order in which Iterator gives all the objects, reading only the leaves that hold them. It gives
+	// some objects that do not intersect the region too. Like Iterator it can be neither copied nor compared.
+	//
+	// The leaves come in the order of Iterator: depth first, the quads of a node in order. Every writer (StatQuadTree::insert,
+	// StatQuadTreeCachedSerializer) splits the arena of a node at its middle into four quads that partition it and
+	// stores an object in exactly the leaves whose arenas it intersects. So the first leaf of that order that holds an
+	// object O, first(O), where Iterator gives O, is known from arenas alone: a leaf is first(O) if O intersects none
+	// of the quads that come before the path of the leaf (is_first). An object that lies inside the arena of a leaf is
+	// held by that leaf only, as every point is. No set of the objects met is kept.
+	//
+	// The walk visits the leaves whose arenas intersect the region and also first(O) of each object O that intersects
+	// the region: O is given at first(O) even when that leaf lies off the region. Such leaves are found ahead, by a walk
+	// along the edges of the region: O holds a cell a of the region and a cell b of first(O), which is not in the region;
+	// on a path of adjacent cells of O from a to b, the last cell in the region has a neighbour outside of it, so its leaf
+	// is not one whose cells and their neighbours all lie in one rectangle of the scope and in the band. Only the other
+	// leaves of the region are walked for it (is_inner).
+	//
+	// The arena of a quad that is not visited is computed from the arena of its node, not read: the quad can be in
+	// another chunk. A visited quad whose arena is not the computed one is an error.
+	class ObjectWalk {
+	public:
+		ObjectWalk(StatQuadTreeCached<T, Size> *parent) : m_parent(parent) {}
+		~ObjectWalk() { clear(); }
+
+		// scope: rectangles inside the arena of the tree. band: of an empty area for none. Returns true if end is not reached yet.
+		bool begin(const Rectangles &scope, const DiagonalBand &band);
+
+		bool next();  // returns true if end is not reached yet
+		bool is_end() const { return !m_leaf; }
+
+		T &operator*() { return cur_obj(); }
+		const T &operator*() const { return cur_obj(); }
+
+		T *operator->() { return &cur_obj(); }
+		const T *operator->() const { return &cur_obj(); }
+
+		const Rectangle &containing_quad() const { return m_leaf->quad()->arena; }
+
+		// As Iterator::is_alone()
+		bool is_alone();
+
+		// The index of the rectangle of the scope that contains the arena of the leaf of the current object, if no
+		// other rectangle of the scope intersects that arena. -1 otherwise.
+		int64_t containing_scope() const { return m_leaf_inside; }
+
+		// True if the band contains the arena of the leaf of the current object, or there is no band
+		bool is_in_band() const { return m_leaf_in_band; }
+
+	private:
+		struct Cell {
+			int64_t x, y;
+			bool operator<(const Cell &o) const { return x < o.x || (x == o.x && y < o.y); }
+			bool operator==(const Cell &o) const { return x == o.x && y == o.y; }
+		};
+
+		// A node on the path from the root to the current leaf
+		struct Frame {
+			QuadRetriever *qr;
+			size_t         idx_begin, idx_end;      // of m_idx: the rectangles of the scope that intersect its arena
+			size_t         cells_begin, cells_end;  // of m_cells: the cells in its arena
+			int64_t        inside;                  // as containing_scope()
+			bool           in_band;                 // as is_in_band()
+			unsigned       kids;                    // a bit for each quad to visit
+			int            quad;                    // the quad visited last
+
+			const Node *node() const { return (const Node *)qr->quad(); }
+		};
+
+		StatQuadTreeCached<T, Size> *m_parent;
+		Rectangles                   m_scope;
+		DiagonalBand                 m_band;
+		bool                         m_use_band{false};
+		bool                         m_edges{false};    // the walk along the edges of the region
+		bool                         m_at_root{false};
+		vector<Frame>                m_path;
+		vector<uint32_t>             m_idx;
+		vector<Cell>                 m_cells;           // a cell of each leaf to visit off the region
+		QuadRetriever               *m_leaf{NULL};      // the current leaf
+		size_t                       m_leaf_scope{0};   // m_idx from here on: the rectangles of the scope that intersect the leaf
+		int64_t                      m_leaf_inside{-1};
+		bool                         m_leaf_in_band{false};
+		bool                         m_leaf_checked{false};  // m_leaf_disjoint is set
+		bool                         m_leaf_disjoint{false}; // no two objects of the leaf intersect
+		int                          m_cur_obj_idx{-1};
+
+		static Rectangle rect_of(const T &obj) { return Rectangle(obj.get_x1(), obj.get_y1(), obj.get_x2(), obj.get_y2()); }
+
+		T &cur_obj() { return m_parent->get_objs(m_leaf->quad())[m_cur_obj_idx].obj; }
+		const T &cur_obj() const { return m_parent->get_objs(m_leaf->quad())[m_cur_obj_idx].obj; }
+
+		void clear();
+		void start(vector<Cell> &cells, bool edges);
+		bool in_region(const Rectangle &arena, size_t idx_begin, size_t idx_end) const;
+		bool is_inner(const Rectangle &arena, size_t idx_begin, size_t idx_end) const;
+		bool to_visit(const Rectangle &arena, const Frame &parent) const;
+		QuadRetriever *retrieve(const Chunk &chunk, const Node *node, int iquad) const;
+		bool visit(QuadRetriever *qr, const Frame *parent);
+		bool next_leaf();
+		bool is_first(const Rectangle &obj) const;
+		void find_first_leaf(const Rectangle &obj, vector<Cell> &cells, Rectangle &last_arena) const;
+
+		// block copy constructor and default operators
+		ObjectWalk(const ObjectWalk &) {}
+		ObjectWalk &operator=(const ObjectWalk &) { return *this; }
+		bool operator==(const ObjectWalk &) { return false; }
 	};
 
 	// This iterator traces the tree and returns the leaves. Unlike standard STL iterators you can't copy this iterator nor compare it to another one.
@@ -417,18 +552,7 @@ bool StatQuadTreeCached<T, Size>::Iterator::is_alone()
 
 	if (m_checked_leaf != quad) {
 		m_checked_leaf = quad;
-		// a leaf holds up to 20 objects unless its arena is a few cells wide or the tree 20 deep
-		m_leaf_disjoint = leaf->num_objs <= 64;
-		for (unsigned i = 1; m_leaf_disjoint && i < leaf->num_objs; ++i) {
-			const T &obj = objs[i].obj;
-			const Rectangle rect(obj.get_x1(), obj.get_y1(), obj.get_x2(), obj.get_y2());
-			for (unsigned j = 0; j < i; ++j) {
-				if (objs[j].obj.do_intersect(rect)) {
-					m_leaf_disjoint = false;
-					break;
-				}
-			}
-		}
+		m_leaf_disjoint = leaves_objs_disjoint(objs, leaf->num_objs);
 	}
 	return m_leaf_disjoint && objs[m_cur_obj_idx].obj.is_inside(leaf->arena);
 }
@@ -512,6 +636,295 @@ bool StatQuadTreeCached<T, Size>::Iterator::next()
 		} else      // trace down the first kid
 			m_call_stack.push_back(new QuadRetriever(m_parent, qr->chunk(), node->kid_ptr[0]));
 	}
+}
+
+//================= ObjectWalk ==================
+
+template <class T, class Size>
+void StatQuadTreeCached<T, Size>::ObjectWalk::clear()
+{
+	delete m_leaf;
+	m_leaf = NULL;
+	for (typename vector<Frame>::reverse_iterator iframe = m_path.rbegin(); iframe != m_path.rend(); ++iframe)
+		delete iframe->qr;
+	m_path.clear();
+}
+
+template <class T, class Size>
+bool StatQuadTreeCached<T, Size>::ObjectWalk::begin(const Rectangles &scope, const DiagonalBand &band)
+{
+	if (scope.size() > numeric_limits<uint32_t>::max())
+		TGLError< StatQuadTreeCached<T, Size> >("Too many 2D scope intervals: %zu", scope.size());
+
+	clear();
+	m_scope = scope;
+	m_band = band;
+	m_use_band = band.is_non_empty_area();
+
+	vector<Cell> cells;
+
+	// a point is held by one leaf
+	if (!m_parent->empty() && !std::is_base_of<Point, T>::value) {
+		Rectangle last_arena(0, 0, 0, 0);
+
+		start(cells, true);
+		while (next_leaf()) {
+			const Leaf *leaf = (const Leaf *)m_leaf->quad();
+			const Obj *objs = m_parent->get_objs(m_leaf->quad());
+
+			for (unsigned i = 0; i < leaf->num_objs; ++i) {
+				const Rectangle obj = rect_of(objs[i].obj);
+				if (!obj.is_inside(leaf->arena) && in_region(obj, m_leaf_scope, m_idx.size()) && !is_first(obj))
+					find_first_leaf(obj, cells, last_arena);
+			}
+		}
+		sort(cells.begin(), cells.end());
+		cells.erase(unique(cells.begin(), cells.end()), cells.end());
+	}
+
+	start(cells, false);
+	return next();
+}
+
+template <class T, class Size>
+void StatQuadTreeCached<T, Size>::ObjectWalk::start(vector<Cell> &cells, bool edges)
+{
+	m_edges = edges;
+	m_cells.swap(cells);
+	m_idx.resize(m_scope.size());
+	for (size_t i = 0; i < m_idx.size(); ++i)
+		m_idx[i] = (uint32_t)i;
+	m_at_root = !m_parent->empty();
+	m_cur_obj_idx = -1;
+}
+
+// Whether a cell of arena lies in the region. [idx_begin, idx_end): the rectangles of the scope to look at.
+template <class T, class Size>
+bool StatQuadTreeCached<T, Size>::ObjectWalk::in_region(const Rectangle &arena, size_t idx_begin, size_t idx_end) const
+{
+	for (size_t i = idx_begin; i < idx_end; ++i) {
+		const Rectangle r = arena.intersect(m_scope[m_idx[i]]);
+		if (r.is_non_empty_area() && (!m_use_band || m_band.do_intersect(r)))
+			return true;
+	}
+	return false;
+}
+
+// Whether the cells of arena and their neighbours in the arena of the tree all lie in one rectangle of the scope and in the band
+template <class T, class Size>
+bool StatQuadTreeCached<T, Size>::ObjectWalk::is_inner(const Rectangle &arena, size_t idx_begin, size_t idx_end) const
+{
+	const Rectangle r = Rectangle(arena.x1 - 1, arena.y1 - 1, arena.x2 + 1, arena.y2 + 1).intersect(m_parent->get_arena());
+
+	if (m_use_band && !m_band.do_contain(r))
+		return false;
+	for (size_t i = idx_begin; i < idx_end; ++i) {
+		if (r.is_inside(m_scope[m_idx[i]]))
+			return true;
+	}
+	return false;
+}
+
+template <class T, class Size>
+bool StatQuadTreeCached<T, Size>::ObjectWalk::to_visit(const Rectangle &arena, const Frame &parent) const
+{
+	if (parent.inside >= 0 && parent.in_band && !m_edges)
+		return true;
+	if (in_region(arena, parent.idx_begin, parent.idx_end))
+		return !m_edges || !is_inner(arena, parent.idx_begin, parent.idx_end);
+	for (size_t i = parent.cells_begin; i < parent.cells_end; ++i) {
+		const Cell &cell = m_cells[i];
+		if (cell.x >= arena.x1 && cell.x < arena.x2 && cell.y >= arena.y1 && cell.y < arena.y2)
+			return true;
+	}
+	return false;
+}
+
+// Retrieves quad iquad of a node of a chunk
+template <class T, class Size>
+typename StatQuadTreeCached<T, Size>::QuadRetriever *StatQuadTreeCached<T, Size>::ObjectWalk::retrieve(const Chunk &chunk, const Node *node, int iquad) const
+{
+	std::unique_ptr<QuadRetriever> qr(new QuadRetriever(m_parent, chunk, node->kid_ptr[iquad]));
+
+	if (!(qr->quad()->arena == quad_arena(node->arena, iquad)))
+		TGLError< StatQuadTreeCached<T, Size> >("Invalid format of file %s: a quad that does not split the arena of its node at the middle",
+												m_parent->m_bfile->file_name().c_str());
+	return qr.release();
+}
+
+// Makes a quad (the root for parent NULL) the current leaf or the last frame of the path, and owns its retriever.
+// Returns true for a leaf that holds objects.
+template <class T, class Size>
+bool StatQuadTreeCached<T, Size>::ObjectWalk::visit(QuadRetriever *_qr, const Frame *parent)
+{
+	std::unique_ptr<QuadRetriever> qr(_qr);
+	const Rectangle &arena = qr->quad()->arena;
+
+	// the rectangles of the scope and the cells of the leaves to visit that lie in the arena
+	size_t idx_begin = 0, idx_end = m_idx.size(), cells_begin = 0, cells_end = m_cells.size();
+	int64_t inside = parent ? parent->inside : -1;
+	bool in_band = parent ? parent->in_band : !m_use_band;
+
+	if (!in_band)
+		in_band = m_band.do_contain(arena);
+	if (parent) {
+		idx_begin = m_idx.size();
+		cells_begin = m_cells.size();
+		for (size_t i = parent->idx_begin; i < parent->idx_end; ++i) {
+			const uint32_t idx = m_idx[i];
+			if (arena.do_intersect(m_scope[idx]))
+				m_idx.push_back(idx);
+		}
+		idx_end = m_idx.size();
+		for (size_t i = parent->cells_begin; i < parent->cells_end; ++i) {
+			const Cell cell = m_cells[i];
+			if (cell.x >= arena.x1 && cell.x < arena.x2 && cell.y >= arena.y1 && cell.y < arena.y2)
+				m_cells.push_back(cell);
+		}
+		cells_end = m_cells.size();
+	}
+	if (inside < 0 && idx_end - idx_begin == 1 && arena.is_inside(m_scope[m_idx[idx_begin]]))
+		inside = m_idx[idx_begin];
+
+	if (qr->quad()->is_leaf) {
+		if (!((const Leaf *)qr->quad())->num_objs)
+			return false;
+		m_leaf = qr.release();
+		m_leaf_scope = idx_begin;
+		m_leaf_inside = inside;
+		m_leaf_in_band = in_band;
+		m_leaf_checked = false;
+		m_cur_obj_idx = -1;
+		return true;
+	}
+
+	Frame frame = { qr.get(), idx_begin, idx_end, cells_begin, cells_end, inside, in_band, 0, -1 };
+	for (int iquad = 0; iquad < NUM_QUADS; ++iquad) {
+		if (to_visit(quad_arena(arena, iquad), frame))
+			frame.kids |= 1u << iquad;
+	}
+	m_path.push_back(frame);
+	qr.release();
+	return false;
+}
+
+// Moves to the next leaf that holds objects; false if none is left
+template <class T, class Size>
+bool StatQuadTreeCached<T, Size>::ObjectWalk::next_leaf()
+{
+	delete m_leaf;
+	m_leaf = NULL;
+
+	if (m_at_root) {
+		m_at_root = false;
+		if (!in_region(m_parent->get_arena(), 0, m_idx.size()))
+			return false;
+		if (visit(new QuadRetriever(m_parent, m_parent->m_root_chunk, m_parent->m_root_chunk.fpos), NULL))
+			return true;
+	}
+
+	while (!m_path.empty()) {
+		Frame &frame = m_path.back();
+
+		m_idx.resize(frame.idx_end);
+		m_cells.resize(frame.cells_end);
+		if (++frame.quad == NUM_QUADS) {
+			delete frame.qr;
+			m_path.pop_back();
+			continue;
+		}
+		if (!(frame.kids >> frame.quad & 1))
+			continue;
+
+		const Frame parent = frame;     // visit() can move the frames
+		if (visit(retrieve(parent.qr->chunk(), parent.node(), parent.quad), &parent))
+			return true;
+	}
+	return false;
+}
+
+template <class T, class Size>
+bool StatQuadTreeCached<T, Size>::ObjectWalk::next()
+{
+	while (1) {
+		if (m_leaf) {
+			const Leaf *leaf = (const Leaf *)m_leaf->quad();
+			const Obj *objs = m_parent->get_objs(m_leaf->quad());
+
+			while ((unsigned)++m_cur_obj_idx < leaf->num_objs) {
+				const T &obj = objs[m_cur_obj_idx].obj;
+				if (obj.is_inside(leaf->arena) || is_first(rect_of(obj)))
+					return true;
+			}
+		}
+		if (!next_leaf())
+			return false;
+	}
+}
+
+// Whether the current leaf is the first one that holds obj, an object of it
+template <class T, class Size>
+bool StatQuadTreeCached<T, Size>::ObjectWalk::is_first(const Rectangle &obj) const
+{
+	for (size_t i = m_path.size(); i-- > 0;) {
+		const Frame &frame = m_path[i];
+		for (int iquad = 0; iquad < frame.quad; ++iquad) {
+			if (quad_arena(frame.node()->arena, iquad).do_intersect(obj))
+				return false;
+		}
+	}
+	return true;
+}
+
+// Adds a cell of the first leaf that holds obj, an object of the current leaf, to cells, unless the leaf intersects the
+// region: the walk visits it then. last_arena: the arena of the last leaf found.
+template <class T, class Size>
+void StatQuadTreeCached<T, Size>::ObjectWalk::find_first_leaf(const Rectangle &obj, vector<Cell> &cells, Rectangle &last_arena) const
+{
+	for (typename vector<Frame>::const_iterator iframe = m_path.begin(); iframe != m_path.end(); ++iframe) {
+		for (int iquad = 0; iquad < iframe->quad; ++iquad) {
+			if (!quad_arena(iframe->node()->arena, iquad).do_intersect(obj))
+				continue;
+
+			// the chunks on the way down stay in memory while their retrievers live
+			vector< std::unique_ptr<QuadRetriever> > qrs;
+			const QuadRetriever *qr = iframe->qr;
+
+			while (1) {
+				qrs.emplace_back(retrieve(qr->chunk(), (const Node *)qr->quad(), iquad));
+				qr = qrs.back().get();
+
+				const Rectangle &arena = qr->quad()->arena;
+
+				if (qr->quad()->is_leaf) {
+					if (arena == last_arena)
+						return;
+					last_arena = arena;
+					if (!in_region(arena, iframe->idx_begin, iframe->idx_end))
+						cells.push_back(Cell{arena.x1, arena.y1});
+					return;
+				}
+				iquad = 0;
+				while (iquad < NUM_QUADS && !quad_arena(arena, iquad).do_intersect(obj))
+					++iquad;
+				if (iquad == NUM_QUADS)
+					return;     // not a tree a writer builds
+			}
+		}
+	}
+}
+
+template <class T, class Size>
+bool StatQuadTreeCached<T, Size>::ObjectWalk::is_alone()
+{
+	const Leaf *leaf = (const Leaf *)m_leaf->quad();
+	const Obj *objs = m_parent->get_objs(m_leaf->quad());
+
+	if (!m_leaf_checked) {
+		m_leaf_checked = true;
+		m_leaf_disjoint = leaves_objs_disjoint(objs, leaf->num_objs);
+	}
+	return m_leaf_disjoint && objs[m_cur_obj_idx].obj.is_inside(leaf->arena);
 }
 
 //================= DensityIterator ==================
