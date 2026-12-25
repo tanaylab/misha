@@ -31,8 +31,8 @@ N files (one per chromosome) to just 2 files.
 
 The conversion process:
 \enumerate{
-  \item Creates temporary intervals.dat.tmp and intervals.idx.tmp files
-  \item Concatenates all per-chromosome files into intervals.dat.tmp
+  \item Writes intervals.dat and intervals.idx under temporary names
+  \item Concatenates all per-chromosome files into intervals.dat
   \item Builds index with offsets and checksums
   \item Atomically renames temporary files to final names
   \item Optionally removes old per-chromosome files

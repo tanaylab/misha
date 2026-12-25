@@ -78,8 +78,7 @@
 # Removes the directories from dir up to top, which .redb_make_dir() made, that are empty
 .redb_remove_dir <- function(dir, top) {
     repeat {
-        if (length(list.files(dir, all.files = TRUE, no.. = TRUE))) break
-        unlink(dir, recursive = TRUE)
+        if (length(list.files(dir, all.files = TRUE, no.. = TRUE)) || !suppressWarnings(file.remove(dir))) break
         if (dir == top) break
         dir <- dirname(dir)
     }

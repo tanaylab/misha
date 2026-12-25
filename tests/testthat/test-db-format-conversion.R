@@ -480,7 +480,7 @@ for (.kill_at in c("import", "rename")) {
         unlink(setdiff(list.files(tempdir(), pattern = "\\.fasta$", full.names = TRUE), fastas))
 
         # the child got as far as the import; genome.idx is not in place, the stale one included
-        expect_true(all(c("genome.seq", "genome.idx.tmp") %in% list.files(seq_dir)))
+        expect_true(any(startsWith(list.files(seq_dir, all.files = TRUE), ".genome.idx.tmp.")))
         expect_false(file.exists(file.path(seq_dir, "genome.idx")))
         chrom_sizes <- readLines(file.path(db, "chrom_sizes.txt"))
         if (kill_at == "import") {
@@ -492,7 +492,7 @@ for (.kill_at in c("import", "rename")) {
 
         suppressMessages(gdb.convert_to_indexed(groot = db, force = TRUE, validate = FALSE))
         expect_true(file.exists(file.path(seq_dir, "genome.idx")))
-        expect_false(file.exists(file.path(seq_dir, "genome.idx.tmp")))
+        expect_false(any(grepl(".tmp.", list.files(seq_dir, all.files = TRUE), fixed = TRUE)))
         gsetroot(db)
         expect_equal(first_bases(), unsorted_db_bases)
     })
@@ -607,7 +607,7 @@ test_that("gdb.convert_to_indexed stops on a failed write, leaving the database 
     db <- create_db_with_unsorted_chrom_sizes(file.path(td, "db"))
     cs <- file.path(db, "chrom_sizes.txt")
     before <- list(chrom_sizes = readBin(cs, "raw", 10000), seq = sort(list.files(file.path(db, "seq"))))
-    # writing genome.idx.tmp fails as on a full disk; only closing it shows it, and validate = FALSE
+    # writing genome.idx fails as on a full disk; only closing it shows it, and validate = FALSE
     # reads nothing back
     gcall <- misha:::.gcall
     local_mocked_bindings(.gcall = function(...) {
@@ -618,7 +618,7 @@ test_that("gdb.convert_to_indexed stops on a failed write, leaving the database 
     }, .package = "misha")
     expect_error(
         suppressMessages(gdb.convert_to_indexed(groot = db, force = TRUE, validate = FALSE)),
-        "genome.idx.tmp: No space left on device"
+        "genome.idx.tmp.*: No space left on device"
     )
     expect_identical(list(chrom_sizes = readBin(cs, "raw", 10000), seq = sort(list.files(file.path(db, "seq")))), before)
 })
@@ -721,14 +721,13 @@ test_that("gdb.convert_to_indexed stops when genome.seq is not the size of chrom
         res <- gcall(...)
         if (identical(..1, "gseq_multifasta_import")) {
             # genome.seq cut short after the import
-            genome_seq <- file.path(db, "seq", "genome.seq")
-            writeBin(readBin(genome_seq, "raw", 100), genome_seq)
+            writeBin(readBin(..3, "raw", 100), ..3)
         }
         res
     }, .package = "misha")
     expect_error(suppressMessages(gdb.convert_to_indexed(groot = db, force = TRUE, validate = FALSE)), "genome.seq has 100 bytes")
     expect_identical(readBin(cs, "raw", 10000), before)
-    expect_false(any(c("genome.seq", "genome.idx", "genome.idx.tmp") %in% list.files(file.path(db, "seq"))))
+    expect_false(any(grepl("genome.", list.files(file.path(db, "seq"), all.files = TRUE), fixed = TRUE)))
 })
 
 for (.backup in c("hard link", "copy")) {

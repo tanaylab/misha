@@ -123,17 +123,17 @@ test_that(".gdb.staging_name embeds this host and pid", {
     expect_match(n, sprintf("\\.tmp\\.%s-%d\\.", .gdb.host_tag(), Sys.getpid()))
 })
 
-test_that(".gdb.staging_owner_gone only judges this host's dead pids", {
+test_that(".gdb.staging_owner only judges this host's dead pids", {
     skip_if_not(dir.exists("/proc"), "a pid is judged through /proc")
     host <- .gdb.host_tag()
     # a pid that cannot be running: the kernel's own pid 1 is alive, and our
     # own pid is alive, so use a pid taken from a process that has exited
     dead <- 4194303L # above the default pid_max; never allocated
-    expect_true(.gdb.staging_owner_gone(sprintf(".t.track.tmp.%s-%d.abc", host, dead)))
-    expect_false(.gdb.staging_owner_gone(sprintf(".t.track.tmp.%s-%d.abc", host, Sys.getpid())))
-    expect_false(.gdb.staging_owner_gone(sprintf(".t.track.tmp.%s-%d.abc", "someotherhost", dead)))
+    expect_equal(.gdb.staging_owner(sprintf(".t.track.tmp.%s-%d.abc", host, dead)), "gone")
+    expect_equal(.gdb.staging_owner(sprintf(".t.track.tmp.%s-%d.abc", host, Sys.getpid())), "alive")
+    expect_equal(.gdb.staging_owner(sprintf(".t.track.tmp.%s-%d.abc", "someotherhost", dead)), "unknown")
     # pre-5.11.22 names carry no host tag and are left to the age rule
-    expect_false(.gdb.staging_owner_gone(sprintf(".t.track.tmp.%d.abc", dead)))
+    expect_equal(.gdb.staging_owner(sprintf(".t.track.tmp.%d.abc", dead)), "unknown")
 })
 
 test_that(".gdb.trash_sweep_old removes staging dirs whose owner is gone, keeps live ones", {
