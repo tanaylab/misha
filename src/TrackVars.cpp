@@ -53,7 +53,9 @@ static void update_track_attrs(SEXP _attrs, SEXP _attr_names, int itrack, const 
 
 	for (int iattr = 0; iattr < Rf_length(_attr_names); ++iattr) {
 		const char *attrname = CHAR(STRING_ELT(_attr_names, iattr));
-		const char *val = CHAR(STRING_ELT(VECTOR_ELT(_attrs, iattr), itrack));
+		SEXP rval = STRING_ELT(VECTOR_ELT(_attrs, iattr), itrack);
+		// a missing value removes the attribute, as an empty one does
+		const char *val = rval == NA_STRING ? "" : CHAR(rval);
 
 		if (read_only_attrs.find(attrname) != read_only_attrs.end()) {
 			GenomeTrack::TrackAttrs::const_iterator itrack_attr = track_attrs.find(attrname);

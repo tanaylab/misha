@@ -259,7 +259,7 @@ void GenomeTrackArrays::read_interval(const GInterval &interval)
 		(*itrack)->m_last_first_pos = (*itrack)->m_last_last_pos = (*itrack)->m_last_sample_pos = numeric_limits<double>::quiet_NaN();
 		(*itrack)->m_last_weighted_sum = numeric_limits<double>::quiet_NaN();
 
-		if ((*itrack)->m_use_quantile)
+		if ((*itrack)->m_use_quantile && !(*itrack)->m_merging_parts)
 			(*itrack)->m_sp.reset();
 	}
 
@@ -314,9 +314,8 @@ void GenomeTrackArrays::read_interval(const GInterval &interval)
 		if (iend_interval - istart_interval == 1 && check_first_overlap(istart_interval, interval)) {
 			m_icur_interval = istart_interval;
 			calc_vals(interval);
-		}
-
-		if (iend_interval - istart_interval == 1) {
+		} else if (iend_interval - istart_interval == 1) {
+			// no overlap: with one, nearest is the average, which calc_vals has set
 			for (vector<GenomeTrackArrays *>::iterator itrack = m_dependent_objs.begin(); itrack != m_dependent_objs.end(); ++itrack) {
 				if ((*itrack)->has_function(NEAREST))
 					(*itrack)->m_last_nearest = iend_interval == m_intervals.end() || interval.dist2interv(*istart_interval) <= interval.dist2interv(*iend_interval) ?

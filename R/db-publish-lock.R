@@ -105,8 +105,9 @@
 .gdb.track_data_lock_name <- ".data.lock"
 
 # Evaluates `expr`, which copies, changes and renames back the data files of the track at `track_dir`
-# (gtrack.modify), or converts them, under the lock of these files: a second such call, which would replace
-# the files of the first with its own, waits, and works on what the first one wrote. The wait has no limit,
+# (gtrack.modify), or converts them to the indexed format, under the lock of these files: a second such call,
+# which would replace the files of the first with its own, waits, and works on what the first one wrote (a
+# conversion has to look again whether the track is converted). The wait has no limit,
 # since a call holds the lock as long as it reads and writes the track; the lock of a process that ends is
 # released. After .gdb.publish_wait seconds a message says what is waited for. Under a lock this process
 # holds already `expr` is just evaluated.
@@ -125,6 +126,8 @@
     }
     # what was kept of the files is as they were before the last holder of the lock changed them
     .gdb.invalidate_dir_cache(track_dir)
+    # the temporary files of a conversion that was killed
+    try(.gdb.trash_sweep_old(track_dir), silent = TRUE)
     expr
 }
 
@@ -132,17 +135,66 @@
 # file (attributes_lock_path() in src/GdbPublishLock.h): it waits for another process up to
 # .gdb.publish_wait seconds. Under a lock this process holds already `expr` is just evaluated. The
 # attributes of tracks are locked where they are written, in C++ (gset_tracks_attrs).
+# The conversion of a big interval set to the indexed format holds these locks too (.gdb.with_conversion_lock).
 .gdb.with_attributes_lock <- function(path, expr) {
+    .gdb.with_lock_file(.Call("C_gattributes_lock_path", path, PACKAGE = "misha"), "Another process keeps the lock of the attributes", expr)
+}
+
+# Evaluates `expr`, which converts the big interval set at `set_dir` to the indexed format, under the locks
+# that gintervals.update() takes, in its order: that of the attributes of the small sets of the parent
+# directory, then that of the set's own attributes, inside it. PyMisha takes the same two. `expr` has to look
+# again whether the set is converted: another process may have done it before the locks were obtained. The
+# temporary files of conversions that were killed are removed first. A user who may not write the first
+# lock, or the parent directory where there is none yet, converts under the second alone.
+.gdb.with_conversion_lock <- function(set_dir, expr) {
+    convert <- function() {
+        .gdb.with_attributes_lock(file.path(set_dir, ".iattr"), {
+            try(.gdb.trash_sweep_old(set_dir), silent = TRUE)
+            expr
+        })
+    }
+    parent <- sub("\\.interv$", ".iattr", set_dir)
+    if (.gdb.may_lock(.Call("C_gattributes_lock_path", parent, PACKAGE = "misha"))) {
+        .gdb.with_attributes_lock(parent, convert())
+    } else {
+        convert()
+    }
+}
+
+# Whether this user has the permissions to take the lock file `lock` (tried, since a file system may or may
+# not lock a file that can only be read)
+.gdb.may_lock <- function(lock) {
+    token <- sprintf("%d%s", Sys.getpid(), basename(tempfile("")))
+    on.exit(.Call("C_gpublish_unlock", lock, token, PACKAGE = "misha"))
+    tryCatch(
+        {
+            .gdb.publish_trylock(lock, token)
+            TRUE
+        },
+        error = function(e) file.access(if (file.exists(lock)) lock else dirname(lock), 2) == 0
+    )
+}
+
+# Evaluates `expr`, which converts the sequence of the database at `groot` to the indexed format, under
+# the lock of its seq/ (where a link leads): the publication lock file, in seq/ itself. PyMisha locks
+# the same file.
+.gdb.with_genome_lock <- function(groot, expr) {
+    lock <- file.path(normalizePath(file.path(groot, "seq"), mustWork = TRUE), .gdb.publish_lock_name)
+    .gdb.with_lock_file(lock, "Another process is converting the genome to the indexed format", expr)
+}
+
+# Evaluates `expr` under the lock file `lock`; `busy` says what another process does while it holds it
+.gdb.with_lock_file <- function(lock, busy, expr) {
     handle <- new.env(parent = emptyenv())
     handle$token <- sprintf("%d%s", Sys.getpid(), basename(tempfile("")))
-    handle$locks <- .Call("C_gattributes_lock_path", path, PACKAGE = "misha")
+    handle$locks <- lock
     on.exit(.gdb.publish_unlock(handle))
     deadline <- Sys.time() + .gdb.publish_wait
     while (.gdb.publish_trylock(handle$locks, handle$token) == 0) {
         if (Sys.time() > deadline) {
             stop(sprintf(
-                "Another process keeps the lock of the attributes at %s: waited %s seconds for it",
-                dirname(handle$locks), format(.gdb.publish_wait)
+                "%s at %s: waited %s seconds for it",
+                busy, dirname(handle$locks), format(.gdb.publish_wait)
             ), call. = FALSE)
         }
         Sys.sleep((5 + Sys.getpid() %% 26) / 1000)

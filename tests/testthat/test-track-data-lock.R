@@ -23,7 +23,7 @@ for (format in c("indexed", "per-chromosome")) {
             "part <- gintervals(c('chr1', 'chr1', 'chr2', 'chr2')[me], c(0, 1e5, 0, 1e5)[me], c(1e5, 2e5, 1e5, 2e5)[me])",
             "for (i in 1:5) gtrack.modify('t', sprintf('t * 0 + %d', 10 * i + me), part)"
         ))
-        expect_false(any(startsWith(wait_for_line(outs, "done"), "Error")))
+        expect_false(any(startsWith(wait_for_line(outs, "done"), "error")))
         means <- gintervals.summary("t", gintervals(c("chr1", "chr1", "chr2", "chr2"), c(0, 1e5, 0, 1e5), c(1e5, 2e5, 1e5, 2e5)))$Mean
         expect_equal(means, 51:54)
         expect_length(gregexpr("gtrack.modify(", gtrack.attr.get("t", "created.by"), fixed = TRUE)[[1]], 20)

@@ -287,3 +287,14 @@ test_that("track-parallel gextract fails when a worker dies instead of dropping 
         "1 of 3 worker processes ended without returning a result"
     )
 })
+
+test_that("without an iterator the strategy is tiles, whose iterator comes from all the expressions", {
+    gvtrack.create("cov", gintervals(1, 0, 1000), "coverage")
+    withr::defer(gvtrack.rm("cov"))
+    withr::local_options(list(gmax.processes = 2))
+    scope <- gintervals(1, c(0, 50000), c(20000, 70000))
+    exprs <- c("test.sparse", "cov")
+    ref <- withr::with_options(list(gmultitasking = FALSE), gextract(exprs, scope))
+    expect_equal(with_strategy("tracks", gextract(exprs, scope)), ref)
+    expect_error(with_strategy("tracks", gextract(c("test.sparse", "test.fixedbin"), scope)))
+})

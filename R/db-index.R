@@ -220,9 +220,15 @@ gdb.convert_to_indexed <- function(groot = NULL, remove_old_files = FALSE, force
     }
 
     if (!setup_info$already_indexed) {
-        # Convert genome sequences
-        .gdb.convert_to_indexed.genome(setup_info, validate, remove_old_files, verbose = verbose, chunk_size = chunk_size)
-        changed <- TRUE
+        # Convert genome sequences, one process at a time: the database is looked at again under the
+        # lock, as another process may have converted it since
+        .gdb.with_genome_lock(setup_info$groot, {
+            setup_info <- .gdb.convert_to_indexed.validate_and_setup(setup_info$groot, verbose)
+            if (!setup_info$already_indexed) {
+                .gdb.convert_to_indexed.genome(setup_info, validate, remove_old_files, verbose = verbose, chunk_size = chunk_size)
+                changed <- TRUE
+            }
+        })
     }
 
 
@@ -479,7 +485,7 @@ gdb.convert_to_indexed <- function(groot = NULL, remove_old_files = FALSE, force
     return(TRUE)
 }
 
-# Helper function to convert genome sequences to indexed format
+# Helper function to convert genome sequences to indexed format, under .gdb.with_genome_lock()
 .gdb.convert_to_indexed.genome <- function(setup_info, validate = TRUE, remove_old_files = FALSE, verbose = FALSE, chunk_size = 104857600) {
     groot <- setup_info$groot
     chrom_sizes <- setup_info$chrom_sizes
@@ -492,7 +498,11 @@ gdb.convert_to_indexed <- function(groot = NULL, remove_old_files = FALSE, force
     # chrom_sizes.txt holds the new order: a database with genome.idx counts as converted (and the
     # sequence readers use the index), so a conversion stopped before that point leaves a
     # consistent per-chromosome database that the next run converts again.
-    index_path_tmp <- paste0(index_path, ".tmp")
+    # genome.seq too is written under a temporary name: a conversion that fails removes only files of
+    # its own.
+    index_path_tmp <- file.path(dirname(index_path), .gdb.staging_name(basename(index_path)))
+    genome_seq_tmp <- file.path(dirname(genome_seq_path), .gdb.staging_name(basename(genome_seq_path)))
+    seq_replaced <- FALSE
     # chrom_sizes.txt is replaced through a temporary file next to it, and the original is kept, to
     # put back if the conversion fails after replacing it: a hard link, or where that is refused (a
     # file of another user under fs.protected_hardlinks), a copy with its group, mode and bytes. Both
@@ -508,7 +518,7 @@ gdb.convert_to_indexed <- function(groot = NULL, remove_old_files = FALSE, force
     # original back failed (the error names it) and when stopped between the two renames.
     on.exit(
         {
-            unlink(chrom_sizes_tmp)
+            unlink(c(chrom_sizes_tmp, index_path_tmp, genome_seq_tmp))
             if (!chrom_sizes_replaced || file.exists(index_path)) unlink(chrom_sizes_orig)
         },
         add = TRUE
@@ -543,10 +553,10 @@ gdb.convert_to_indexed <- function(groot = NULL, remove_old_files = FALSE, force
 
     tryCatch(
         {
-            # Files of an interrupted conversion: a genome.idx left next to the genome.seq written
-            # below would be read with it, so it goes first (an index alone counts as indexed)
-            unlink(c(index_path, index_path_tmp))
-            unlink(genome_seq_path)
+            # Files of an interrupted conversion: its temporary files, and a genome.idx, which would be
+            # read with the genome.seq written below (an index alone counts as indexed)
+            try(.gdb.trash_sweep_old(dirname(genome_seq_path)), silent = TRUE)
+            unlink(index_path)
 
             # Write multi-FASTA file
             if (verbose) message("Creating temporary multi-FASTA file...")
@@ -589,7 +599,7 @@ gdb.convert_to_indexed <- function(groot = NULL, remove_old_files = FALSE, force
             contig_info <- .gcall(
                 "gseq_multifasta_import",
                 temp_fasta,
-                genome_seq_path,
+                genome_seq_tmp,
                 index_path_tmp,
                 FALSE, # sort=FALSE: keep the chrom id order
                 .misha_env()
@@ -616,7 +626,7 @@ gdb.convert_to_indexed <- function(groot = NULL, remove_old_files = FALSE, force
                     i, if (is.na(expected[i])) "none" else expected[i], if (is.na(imported[i])) "nothing" else imported[i]
                 ), call. = FALSE)
             }
-            seq_bytes <- as.numeric(file.info(genome_seq_path, extra_cols = FALSE)$size)
+            seq_bytes <- as.numeric(file.info(genome_seq_tmp, extra_cols = FALSE)$size)
             if (!identical(seq_bytes, sum(as.numeric(chrom_sizes$size)))) {
                 stop(sprintf(
                     "genome.seq has %.0f bytes, not the %.0f of chrom_sizes.txt",
@@ -643,6 +653,10 @@ gdb.convert_to_indexed <- function(groot = NULL, remove_old_files = FALSE, force
                 suppressWarnings(system2("chgrp", c(original$gid, shQuote(chrom_sizes_tmp)), stdout = FALSE, stderr = FALSE))
             }
             suppressWarnings(Sys.chmod(chrom_sizes_tmp, original$mode, use_umask = FALSE))
+            seq_replaced <- TRUE
+            if (!file.rename(genome_seq_tmp, genome_seq_path)) {
+                stop(sprintf("Failed to move %s into place", genome_seq_path), call. = FALSE)
+            }
             if (!file.rename(chrom_sizes_tmp, chrom_sizes_target)) {
                 stop(sprintf("Failed to replace %s", chrom_sizes_target), call. = FALSE)
             }
@@ -709,8 +723,10 @@ gdb.convert_to_indexed <- function(groot = NULL, remove_old_files = FALSE, force
         error = function(e) {
             # Clean up partial files on error: genome.idx before genome.seq, since an index alone
             # counts as indexed, and the original chrom_sizes.txt back if it was replaced
-            unlink(c(index_path, index_path_tmp))
-            unlink(genome_seq_path)
+            if (seq_replaced) {
+                unlink(index_path)
+                unlink(genome_seq_path)
+            }
             if (chrom_sizes_replaced && !file.rename(chrom_sizes_orig, chrom_sizes_target)) {
                 stop(sprintf(
                     "Conversion failed: %s; and putting back chrom_sizes.txt failed too: the original is %s",
@@ -1167,12 +1183,11 @@ gtrack.convert_to_indexed <- function(track = NULL) {
     .gcheckroot()
 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
-    .gtrack.convert_to_indexed(trackstr, lock = TRUE)
+    .gtrack.convert_to_indexed(trackstr)
 }
 
-# gtrack.convert_to_indexed() of a track by its name. The calls that convert a track they have just
-# created do it without the lock of its data.
-.gtrack.convert_to_indexed <- function(trackstr, lock = FALSE) {
+# gtrack.convert_to_indexed() of a track by its name
+.gtrack.convert_to_indexed <- function(trackstr) {
     if (!.gtrack_listed(trackstr)) {
         stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
@@ -1184,7 +1199,6 @@ gtrack.convert_to_indexed <- function(track = NULL) {
 
     trackdir <- .track_dir(trackstr)
     idx_path <- file.path(trackdir, "track.idx")
-    dat_path <- file.path(trackdir, "track.dat")
 
     # Check if already converted
     if (file.exists(idx_path)) {
@@ -1206,7 +1220,7 @@ gtrack.convert_to_indexed <- function(track = NULL) {
     # Dispatch based on track type
     if (track_type %in% c("rectangles", "points")) {
         # 2D tracks: delegate to gtrack.2d.convert_to_indexed
-        .gtrack.2d.convert_to_indexed(trackstr, remove.old = TRUE, lock = lock)
+        .gtrack.2d.convert_to_indexed(trackstr, remove.old = TRUE)
         return(invisible(0))
     }
 
@@ -1214,30 +1228,18 @@ gtrack.convert_to_indexed <- function(track = NULL) {
         stop(sprintf("Cannot convert track %s: unsupported type '%s'", trackstr, track_type), call. = FALSE)
     }
 
-    # Call C++ function to perform the conversion (always remove old files)
+    # Call C++ function to perform the conversion (always remove old files), one process at a time: one
+    # that waited for another to convert the track finds it converted (it would pack the files that the
+    # other one is removing)
     convert <- function() {
         tryCatch(
-            {
-                .gcall("gtrack_convert_to_indexed_format", trackstr, TRUE, .misha_env())
-            },
+            .gcall("gtrack_convert_to_indexed_format", trackstr, TRUE, .misha_env()),
             error = function(e) {
-                # Clean up temporary files on error
-                if (file.exists(paste0(dat_path, ".tmp"))) {
-                    unlink(paste0(dat_path, ".tmp"))
-                }
-                if (file.exists(paste0(idx_path, ".tmp"))) {
-                    unlink(paste0(idx_path, ".tmp"))
-                }
                 stop(sprintf("Failed to convert track %s: %s", trackstr, e$message), call. = FALSE)
             }
         )
     }
-    if (lock) {
-        # (another process may have converted it meanwhile)
-        .gdb.with_track_data_lock(trackdir, if (!file.exists(idx_path)) convert())
-    } else {
-        convert()
-    }
+    .gdb.with_track_data_lock(trackdir, if (!file.exists(idx_path)) convert())
 
     # Track layout flipped per-chrom -> indexed; any prior cache entry
     # (nullptr from the per-chrom era) is now wrong.
@@ -1295,6 +1297,15 @@ gtrack.convert_to_indexed <- function(track = NULL) {
     invisible()
 }
 
+# Stops the conversion of a set that has intervals by its .meta when it has no file of them: its index
+# would be of an empty set
+.gintervals.check_has_files <- function(set.name, intervset_path, is_2d) {
+    if (!nrow(.gchrom_files(intervset_path, is_2d)) && sum(.gintervals.big.meta(set.name)$stats$size) > 0) {
+        stop(sprintf("Interval set %s has no per-chromosome files to convert. Nothing was changed.", set.name), call. = FALSE)
+    }
+    invisible()
+}
+
 #' Convert 1D interval set to indexed format
 #'
 #' Converts a per-chromosome interval set to indexed format
@@ -1311,8 +1322,8 @@ gtrack.convert_to_indexed <- function(track = NULL) {
 #'
 #' The conversion process:
 #' \enumerate{
-#'   \item Creates temporary intervals.dat.tmp and intervals.idx.tmp files
-#'   \item Concatenates all per-chromosome files into intervals.dat.tmp
+#'   \item Writes intervals.dat and intervals.idx under temporary names
+#'   \item Concatenates all per-chromosome files into intervals.dat
 #'   \item Builds index with offsets and checksums
 #'   \item Atomically renames temporary files to final names
 #'   \item Optionally removes old per-chromosome files
@@ -1361,7 +1372,6 @@ gintervals.convert_to_indexed <- function(set.name = NULL, remove.old = FALSE, f
 
     # Check if already converted (check index file instead of directory for robustness)
     idx_path <- file.path(intervset_path, "intervals.idx")
-    dat_path <- file.path(intervset_path, "intervals.dat")
 
     if (file.exists(idx_path) && !force) {
         message(sprintf("Interval set %s is already in indexed format. Use force=TRUE to re-convert.", set.name))
@@ -1374,24 +1384,23 @@ gintervals.convert_to_indexed <- function(set.name = NULL, remove.old = FALSE, f
         stop(sprintf("Interval set %s is in a database that may number the chromosomes differently from this session; convert it with gsetroot() on that database.", set.name), call. = FALSE)
     }
 
-    if (file.exists(idx_path)) {
-        .gintervals.check_reconvert(set.name, intervset_path, is_2d = FALSE)
+    # Call C++ function to perform the conversion, one process at a time (see gtrack.convert_to_indexed)
+    convert <- function() {
+        tryCatch(
+            .gcall("ginterv_convert", set.name, remove.old, .misha_env()),
+            error = function(e) {
+                stop(sprintf("Failed to convert interval set %s: %s", set.name, e$message), call. = FALSE)
+            }
+        )
     }
-
-    # Call C++ function to perform the conversion
-    tryCatch(
-        {
-            .gcall("ginterv_convert", set.name, remove.old, .misha_env())
-        },
-        error = function(e) {
-            # Clean up temporary files on error
-            tmp_dat <- paste0(dat_path, ".tmp")
-            tmp_idx <- paste0(idx_path, ".tmp")
-            if (file.exists(tmp_dat)) unlink(tmp_dat)
-            if (file.exists(tmp_idx)) unlink(tmp_idx)
-            stop(sprintf("Failed to convert interval set %s: %s", set.name, e$message), call. = FALSE)
+    .gdb.with_conversion_lock(intervset_path, if (force || !file.exists(idx_path)) {
+        if (file.exists(idx_path)) {
+            .gintervals.check_reconvert(set.name, intervset_path, is_2d = FALSE)
+        } else {
+            .gintervals.check_has_files(set.name, intervset_path, is_2d = FALSE)
         }
-    )
+        convert()
+    })
 
     # Layout flipped per-chrom -> indexed; drop any cached IntervalsIndex1D
     # entry for this dir.
@@ -1434,12 +1443,11 @@ gtrack.2d.convert_to_indexed <- function(track = NULL, remove.old = FALSE, force
     .gcheckroot()
 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
-    .gtrack.2d.convert_to_indexed(trackstr, remove.old, force, lock = TRUE)
+    .gtrack.2d.convert_to_indexed(trackstr, remove.old, force)
 }
 
-# gtrack.2d.convert_to_indexed() of a track by its name. The calls that convert a track they have just
-# created do it without the lock of its data.
-.gtrack.2d.convert_to_indexed <- function(trackstr, remove.old = FALSE, force = FALSE, lock = FALSE) {
+# gtrack.2d.convert_to_indexed() of a track by its name
+.gtrack.2d.convert_to_indexed <- function(trackstr, remove.old = FALSE, force = FALSE) {
     if (!.gtrack_listed(trackstr)) {
         stop(.with_unlisted_hint(sprintf("Track %s does not exist", trackstr), trackstr), call. = FALSE)
     }
@@ -1451,7 +1459,6 @@ gtrack.2d.convert_to_indexed <- function(track = NULL, remove.old = FALSE, force
 
     trackdir <- .track_dir(trackstr)
     idx_path <- file.path(trackdir, "track.idx")
-    dat_path <- file.path(trackdir, "track.dat")
 
     # Check if already converted
     if (file.exists(idx_path) && !force) {
@@ -1475,30 +1482,18 @@ gtrack.2d.convert_to_indexed <- function(track = NULL, remove.old = FALSE, force
         stop(sprintf("Cannot convert track %s: only 2D tracks (rectangles, points) can be converted with this function", trackstr), call. = FALSE)
     }
 
-    # Call C++ function to perform the conversion
+    # Call C++ function to perform the conversion, one process at a time (see gtrack.convert_to_indexed)
     convert <- function() {
         tryCatch(
             {
                 .gcall("gtrack2d_convert_to_indexed", trackstr, remove.old, .misha_env())
             },
             error = function(e) {
-                # Clean up temporary files on error
-                if (file.exists(paste0(dat_path, ".tmp"))) {
-                    unlink(paste0(dat_path, ".tmp"))
-                }
-                if (file.exists(paste0(idx_path, ".tmp"))) {
-                    unlink(paste0(idx_path, ".tmp"))
-                }
                 stop(sprintf("Failed to convert 2D track %s: %s", trackstr, e$message), call. = FALSE)
             }
         )
     }
-    if (lock) {
-        # (another process may have converted it meanwhile)
-        .gdb.with_track_data_lock(trackdir, if (!file.exists(idx_path) || force) convert())
-    } else {
-        convert()
-    }
+    .gdb.with_track_data_lock(trackdir, if (force || !file.exists(idx_path)) convert())
 
     # 2D layout flipped per-pair -> indexed; drop any cached TrackIndex2D
     # for this dir. (The C++ already calls TrackIndex2D::clear_cache() as
@@ -1528,8 +1523,8 @@ gtrack.2d.convert_to_indexed <- function(track = NULL, remove.old = FALSE, force
 #' The conversion process:
 #' \enumerate{
 #'   \item Scans directory for existing per-pair files
-#'   \item Creates temporary intervals2d.dat.tmp and intervals2d.idx.tmp files
-#'   \item Concatenates all per-pair files into intervals2d.dat.tmp
+#'   \item Writes intervals2d.dat and intervals2d.idx under temporary names
+#'   \item Concatenates all per-pair files into intervals2d.dat
 #'   \item Builds index with pair offsets and checksums
 #'   \item Atomically renames temporary files to final names
 #'   \item Optionally removes old per-pair files
@@ -1578,7 +1573,6 @@ gintervals.2d.convert_to_indexed <- function(set.name = NULL, remove.old = FALSE
 
     # Check if already converted (check index file instead of directory for robustness)
     idx_path <- file.path(intervset_path, "intervals2d.idx")
-    dat_path <- file.path(intervset_path, "intervals2d.dat")
 
     if (file.exists(idx_path) && !force) {
         message(sprintf("2D interval set %s is already in indexed format. Use force=TRUE to re-convert.", set.name))
@@ -1591,24 +1585,23 @@ gintervals.2d.convert_to_indexed <- function(set.name = NULL, remove.old = FALSE
         stop(sprintf("Interval set %s is in a database that may number the chromosomes differently from this session; convert it with gsetroot() on that database.", set.name), call. = FALSE)
     }
 
-    if (file.exists(idx_path)) {
-        .gintervals.check_reconvert(set.name, intervset_path, is_2d = TRUE)
+    # Call C++ function to perform the conversion, one process at a time (see gtrack.convert_to_indexed)
+    convert <- function() {
+        tryCatch(
+            .gcall("ginterv2d_convert", set.name, remove.old, .misha_env()),
+            error = function(e) {
+                stop(sprintf("Failed to convert 2D interval set %s: %s", set.name, e$message), call. = FALSE)
+            }
+        )
     }
-
-    # Call C++ function to perform the conversion
-    tryCatch(
-        {
-            .gcall("ginterv2d_convert", set.name, remove.old, .misha_env())
-        },
-        error = function(e) {
-            # Clean up temporary files on error
-            tmp_dat <- paste0(dat_path, ".tmp")
-            tmp_idx <- paste0(idx_path, ".tmp")
-            if (file.exists(tmp_dat)) unlink(tmp_dat)
-            if (file.exists(tmp_idx)) unlink(tmp_idx)
-            stop(sprintf("Failed to convert 2D interval set %s: %s", set.name, e$message), call. = FALSE)
+    .gdb.with_conversion_lock(intervset_path, if (force || !file.exists(idx_path)) {
+        if (file.exists(idx_path)) {
+            .gintervals.check_reconvert(set.name, intervset_path, is_2d = TRUE)
+        } else {
+            .gintervals.check_has_files(set.name, intervset_path, is_2d = TRUE)
         }
-    )
+        convert()
+    })
 
     # 2D bigset layout flipped per-pair -> indexed; drop the cached
     # IntervalsIndex2D entry for this dir.

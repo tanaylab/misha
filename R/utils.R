@@ -135,6 +135,29 @@
     .gclose_written(f, path)
 }
 
+# The file a write to `path` replaces: `path`, or where its chain of symbolic links leads, whether
+# that file exists or not (link_target() in src/ReplaceFile.cpp).
+.gfile_link_target <- function(path) {
+    target <- path
+    for (depth in seq_len(40)) {
+        link <- Sys.readlink(target)
+        if (is.na(link) || !nzchar(link)) {
+            break
+        }
+        target <- if (startsWith(link, "/")) link else file.path(dirname(target), link)
+    }
+    target
+}
+
+# Gives `new`, a file about to be renamed over `path`, the permission bits of the file at `path`,
+# if there is one, as a write in place would have kept them.
+.gkeep_file_mode <- function(path, new) {
+    if (file.exists(path)) {
+        suppressWarnings(Sys.chmod(new, file.mode(path), use_umask = FALSE))
+    }
+    invisible()
+}
+
 # Replaces the file at `path`, or creates it, with one that holds the raw vector `data`
 # (replace_file() in src/ReplaceFile.cpp): a write that fails raises an error naming the file and
 # leaves the old one as it was.

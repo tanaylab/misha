@@ -3529,3 +3529,33 @@ test_that("gsynth.sample(cell_merge) warns on self-redirects and duplicates", {
     gvtrack.rm("c_frac")
     gvtrack.rm("cg_frac")
 })
+
+test_that("gsynth.sample draws the base after a context the bin does not have from the model's composition", {
+    gdb.init_examples()
+    dir <- withr::local_tempdir()
+    # a sequence without AA or TT: the context AA is never seen, and with pseudocount = 0 its
+    # row of the CDF is NA
+    set.seed(60427)
+    s <- paste(sample(c("ACG", "CCG", "CGG"), 3000, replace = TRUE), collapse = "")
+    s <- gsub("TT", "GT", gsub("AA", "AC", s))
+    fa <- file.path(dir, "g.fa")
+    cat(">chr1\n", s, "\n", sep = "", file = fa)
+    db <- file.path(dir, "db")
+    suppressMessages(gdb.create(db, fasta = fa, verbose = FALSE))
+    gdb.init(db)
+
+    model <- suppressWarnings(suppressMessages(gsynth.train(k = 2L, pseudocount = 0, iterator = 100)))
+    expect_gt(sum(is.na(model$model_data$cdf[[1]][, 1])), 0)
+    expect_length(model$sparse_bins, 0)
+
+    # every interval starts with k bases without a context, which can reach the unseen one
+    iv <- gintervals(rep("chr1", 500), seq(0, 4990, 10), seq(10, 5000, 10))
+    set.seed(1)
+    out <- suppressWarnings(suppressMessages(gsynth.sample(model, intervals = iv, output_format = "vector")))
+    joined <- paste(out, collapse = "")
+    train <- paste0(s, gseq.revcomp(s))
+    for (base in c("A", "C", "G", "T")) {
+        share <- function(x) lengths(regmatches(x, gregexpr(base, x))) / nchar(x)
+        expect_lt(abs(share(joined) - share(train)), 0.05)
+    }
+})

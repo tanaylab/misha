@@ -338,8 +338,19 @@
     out_path
 }
 
+# Stops if a gzip file is cut short or damaged, which gzfile() reads up to there without an error
+.check_gz <- function(file) {
+    is_gz <- identical(readBin(file, "raw", 2L), as.raw(c(0x1f, 0x8b)))
+    if (is_gz && nzchar(Sys.which("gzip")) &&
+        system2("gzip", c("-t", "-q"), stdin = file, stdout = FALSE, stderr = FALSE) == 1L) {
+        stop(sprintf("%s is not a complete gzip file", file), call. = FALSE)
+    }
+    invisible()
+}
+
 # Decompress a .gz file (file -> file with .gz removed). Returns the new path.
 .gunzip_to_file <- function(gz_path, out_path = sub("\\.gz$", "", gz_path)) {
+    .check_gz(gz_path)
     con_in <- gzfile(gz_path, "rb")
     on.exit(close(con_in), add = TRUE)
     con_out <- file(out_path, "wb")
@@ -1433,6 +1444,10 @@ gdb.install_intervals <- function(groot,
     blacklist_bed <- if (!is.null(blacklist_asset)) .parse_blacklist_bed(blacklist_asset$file)
     assets <- fetcher(recipe, setdiff(sets, "blacklist"), workdir, verbose)
     assets$blacklist <- blacklist_asset
+    # before any set is replaced
+    for (asset in assets) {
+        if (is.list(asset) && is.character(asset$file)) .check_gz(asset$file)
+    }
 
     # Detect requested sets the source couldn't provide. Fetchers warn-and-skip
     # individually, which historically meant gdb.install_intervals returned
