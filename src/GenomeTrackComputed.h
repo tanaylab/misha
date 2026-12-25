@@ -86,6 +86,7 @@ public:
 
 	void write(const ComputedQuadTree &qtree);
 
+	using GenomeTrack2D::begin_interval;   // of a scope: the objects around the box of the scope are iterated
 	virtual bool begin_interval() { return begin_interval(NULL); }
 	virtual bool begin_interval(const Rectangle &box) { return begin_interval(&box); }
 	virtual bool next_interval();

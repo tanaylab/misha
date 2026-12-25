@@ -39,6 +39,7 @@ protected:
 	int64_t                       m_scope_chrom_idx;
 	int64_t                       m_start_scope_idx;
 	IntervalsQuadTree             m_scope_qtree;
+	Rectangles                    m_scope_rects;   // the scope intervals of the pair, in the order of m_scope_qtree
 	bool                          m_scope_started;
 	Rectangles                    m_intersection;
 	vector<uint64_t>              m_intersected_objs_indices;
