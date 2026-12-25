@@ -226,6 +226,12 @@
 
 #### Performance
 
+- [`gdb.reload()`](https://tanaylab.github.io/misha/reference/gdb.reload.md),
+  and
+  [`gsetroot()`](https://tanaylab.github.io/misha/reference/gdb.init.md)
+  when it has to scan the database, list the directories of tracks on
+  several threads: 2 to 3 times faster on a database of 68,000 tracks on
+  a network file system.
 - [`gintervals.rm()`](https://tanaylab.github.io/misha/reference/gintervals.rm.md)
   of a small interval set, and saving over one, no longer start a
   process to remove its file.
