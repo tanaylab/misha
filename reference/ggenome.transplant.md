@@ -25,7 +25,8 @@ ggenome.transplant(
 - intervals:
 
   A data.frame with `chrom`, `start`, `end` columns specifying the
-  regions to transplant.
+  regions to transplant. The sequence of a row with -1 in an optional
+  `strand` column is implanted reverse complemented.
 
 - source_genome:
 

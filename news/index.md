@@ -60,6 +60,13 @@
 
 #### Fixes
 
+- The help of
+  [`ggenome.implant()`](https://tanaylab.github.io/misha/reference/ggenome.implant.md)
+  and
+  [`ggenome.transplant()`](https://tanaylab.github.io/misha/reference/ggenome.transplant.md)
+  describes the `strand` column of the intervals: with a donor database,
+  the sequence of a row with strand -1 is implanted reverse
+  complemented.
 - [`gquantiles()`](https://tanaylab.github.io/misha/reference/gquantiles.md)
   and `gcor(method = "spearman")` work where `gmax.data.size` allows
   more values than shared memory can be allocated for, as its default

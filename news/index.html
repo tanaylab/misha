@@ -70,7 +70,8 @@
 </ul></div>
 <div class="section level4">
 <h4 id="fixes-development-version">Fixes<a class="anchor" aria-label="anchor" href="#fixes-development-version"></a></h4>
-<ul><li>
+<ul><li>The help of <code><a href="../reference/ggenome.implant.html">ggenome.implant()</a></code> and <code><a href="../reference/ggenome.transplant.html">ggenome.transplant()</a></code> describes the <code>strand</code> column of the intervals: with a donor database, the sequence of a row with strand -1 is implanted reverse complemented.</li>
+<li>
 <code><a href="../reference/gquantiles.html">gquantiles()</a></code> and <code>gcor(method = "spearman")</code> work where <code>gmax.data.size</code> allows more values than shared memory can be allocated for, as its default does on a machine of 4 cores and 16 GB: they hold the values in half the RAM, and <code><a href="../reference/gquantiles.html">gquantiles()</a></code> samples beyond it, with a warning. They stopped with “Failed to allocate shared memory”. The same holds for <code>gcor(method = "spearman.exact")</code>, <code><a href="../reference/glookup.html">glookup()</a></code> and <code><a href="../reference/gintervals.mapply.html">gintervals.mapply()</a></code> with a small numeric iterator over a large scope.</li>
 <li>
 <strong>Behavior fix:</strong> <code><a href="../reference/gsegment.html">gsegment()</a></code> no longer extends a segment over the gaps of the scope: each interval of <code>intervals</code> has segments of its own.</li>

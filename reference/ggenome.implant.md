@@ -25,7 +25,8 @@ ggenome.implant(
 
   A data.frame with `chrom`, `start`, `end` columns specifying the
   regions to replace. Coordinates are 0-based, half-open (standard misha
-  convention).
+  convention). An optional `strand` column applies when `donor` is a
+  database, see Details.
 
 - donor:
 
@@ -82,7 +83,13 @@ The `donor` parameter controls where replacement sequences come from:
 
 - If `donor` is a single string pointing to an existing directory, it is
   treated as a misha database root. Sequences are extracted from that
-  database at the same coordinates as `intervals`.
+  database at the same coordinates as `intervals`. When `intervals` has
+  a `strand` column, the sequence of a row with strand -1 is reverse
+  complemented, as `gseq.extract` gives it; the sequence of any other
+  row is that of the forward strand.
+
+The sequences are written on the forward strand of the output as they
+are: the `strand` column has no effect on literal sequences.
 
 Perturbations are applied in reverse coordinate order within each
 chromosome so that earlier coordinates remain valid when later ones are

@@ -73,7 +73,8 @@ intervals and implants them into a target genome. Equivalent to calling
 
 <dl><dt id="arg-intervals">intervals<a class="anchor" aria-label="anchor" href="#arg-intervals"></a></dt>
 <dd><p>A data.frame with <code>chrom</code>, <code>start</code>, <code>end</code>
-columns specifying the regions to transplant.</p></dd>
+columns specifying the regions to transplant. The sequence of a row with
+-1 in an optional <code>strand</code> column is implanted reverse complemented.</p></dd>
 
 
 <dt id="arg-source-genome">source_genome<a class="anchor" aria-label="anchor" href="#arg-source-genome"></a></dt>
