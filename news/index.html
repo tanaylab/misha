@@ -71,6 +71,23 @@
 <div class="section level4">
 <h4 id="fixes-development-version">Fixes<a class="anchor" aria-label="anchor" href="#fixes-development-version"></a></h4>
 <ul><li>
+<strong>Behavior fix:</strong> intervals with chromosome aliases (<code>1</code> for <code>chr1</code>) are no longer left out, without an error, where a function goes over a big intervals set or writes one (<code><a href="../reference/gintervals.intersect.html">gintervals.intersect()</a></code>, <code><a href="../reference/gintervals.diff.html">gintervals.diff()</a></code>, <code><a href="../reference/gintervals.neighbors.html">gintervals.neighbors()</a></code>, <code>intervals.set.out</code>).</li>
+<li>
+<code><a href="../reference/gintervals.load.html">gintervals.load()</a></code> of an updated indexed big set of a loaded dataset returns the updated rows; it returned the old ones.</li>
+<li>Processes that update different chromosomes of one big intervals set at once with <code><a href="../reference/gintervals.update.html">gintervals.update()</a></code> all keep their rows; those of one could be left out by <code><a href="../reference/gintervals.load.html">gintervals.load()</a></code>.</li>
+<li>A <code><a href="../reference/gintervals.update.html">gintervals.update()</a></code> that fails to make a big intervals set small, or a small one big, keeps the set: in a directory the user cannot write to, its data were deleted. There the set now stays big.</li>
+<li>A 2D track file that was cut short or damaged is an error. It was read as a part of its contacts, or crashed R.</li>
+<li>A read error in the middle of an input file of <code><a href="../reference/gtrack.2d.import.html">gtrack.2d.import()</a></code>, <code><a href="../reference/gtrack.2d.import_contacts.html">gtrack.2d.import_contacts()</a></code> and other text importers is an error; the rest of the file was left out of the track.</li>
+<li>2D scopes no longer crash R in a genome of more than 65,535 contigs.</li>
+<li>
+<strong>Behavior fix:</strong> computed 2D tracks of expected contacts from fragment ends count the pairs inside a <code>band</code>, not those outside it.</li>
+<li>
+<code><a href="../reference/gtrack.2d.gen_insu_track.html">gtrack.2d.gen_insu_track()</a></code>: a contact of infinite value no longer removes the insulation of every later bin of its chromosome.</li>
+<li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gintervals.import_bed.html">gintervals.import_bed()</a></code> keeps names that look like numbers as they are (<code>0012</code> became <code>12</code>).</li>
+<li>
+<code><a href="../reference/gintervals.normalize.html">gintervals.normalize()</a></code> takes the name of an intervals set with a vector of sizes.</li>
+<li>
 <strong>Behavior fix:</strong> <code><a href="../reference/ggenome.implant.html">ggenome.implant()</a></code> stops on a FASTA record whose header has no name (<code>&gt; chr1</code>) or on bases before the first record; their bases were added to the record after them, which moved every coordinate of that chromosome.</li>
 <li>
 <strong>Behavior fix:</strong> <code><a href="../reference/gsynth.save.html">gsynth.save()</a></code> writes the breaks of the model so that they read back exactly; breaks taken from track values (quantiles) moved, and bins of the loaded model held another stratum.</li>

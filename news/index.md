@@ -60,6 +60,44 @@
 
 #### Fixes
 
+- **Behavior fix:** intervals with chromosome aliases (`1` for `chr1`)
+  are no longer left out, without an error, where a function goes over a
+  big intervals set or writes one
+  ([`gintervals.intersect()`](https://tanaylab.github.io/misha/reference/gintervals.intersect.md),
+  [`gintervals.diff()`](https://tanaylab.github.io/misha/reference/gintervals.diff.md),
+  [`gintervals.neighbors()`](https://tanaylab.github.io/misha/reference/gintervals.neighbors.md),
+  `intervals.set.out`).
+- [`gintervals.load()`](https://tanaylab.github.io/misha/reference/gintervals.load.md)
+  of an updated indexed big set of a loaded dataset returns the updated
+  rows; it returned the old ones.
+- Processes that update different chromosomes of one big intervals set
+  at once with
+  [`gintervals.update()`](https://tanaylab.github.io/misha/reference/gintervals.update.md)
+  all keep their rows; those of one could be left out by
+  [`gintervals.load()`](https://tanaylab.github.io/misha/reference/gintervals.load.md).
+- A
+  [`gintervals.update()`](https://tanaylab.github.io/misha/reference/gintervals.update.md)
+  that fails to make a big intervals set small, or a small one big,
+  keeps the set: in a directory the user cannot write to, its data were
+  deleted. There the set now stays big.
+- A 2D track file that was cut short or damaged is an error. It was read
+  as a part of its contacts, or crashed R.
+- A read error in the middle of an input file of
+  [`gtrack.2d.import()`](https://tanaylab.github.io/misha/reference/gtrack.2d.import.md),
+  [`gtrack.2d.import_contacts()`](https://tanaylab.github.io/misha/reference/gtrack.2d.import_contacts.md)
+  and other text importers is an error; the rest of the file was left
+  out of the track.
+- 2D scopes no longer crash R in a genome of more than 65,535 contigs.
+- **Behavior fix:** computed 2D tracks of expected contacts from
+  fragment ends count the pairs inside a `band`, not those outside it.
+- [`gtrack.2d.gen_insu_track()`](https://tanaylab.github.io/misha/reference/gtrack.2d.gen_insu_track.md):
+  a contact of infinite value no longer removes the insulation of every
+  later bin of its chromosome.
+- **Behavior fix:**
+  [`gintervals.import_bed()`](https://tanaylab.github.io/misha/reference/gintervals.import_bed.md)
+  keeps names that look like numbers as they are (`0012` became `12`).
+- [`gintervals.normalize()`](https://tanaylab.github.io/misha/reference/gintervals.normalize.md)
+  takes the name of an intervals set with a vector of sizes.
 - **Behavior fix:**
   [`ggenome.implant()`](https://tanaylab.github.io/misha/reference/ggenome.implant.md)
   stops on a FASTA record whose header has no name (`> chr1`) or on
