@@ -15,7 +15,7 @@ grevcomp <- function(seq) {
     if (!is.character(seq)) {
         stop("Sequence must be a character string")
     }
-    rev_s <- .Call("C_revcomp", seq)
+    rev_s <- .Call(C_revcomp, seq)
     if (anyNA(seq)) {
         rev_s[is.na(seq)] <- NA_character_
     }
@@ -58,7 +58,7 @@ gseq.rev <- function(seq) {
     if (!is.character(seq)) {
         stop("Sequence must be a character string")
     }
-    rev_s <- .Call("C_rev", seq)
+    rev_s <- .Call(C_rev, seq)
     if (anyNA(seq)) {
         rev_s[is.na(seq)] <- NA_character_
     }
@@ -86,7 +86,7 @@ gseq.comp <- function(seq) {
     if (!is.character(seq)) {
         stop("Sequence must be a character string")
     }
-    comp_s <- .Call("C_comp", seq)
+    comp_s <- .Call(C_comp, seq)
     if (anyNA(seq)) {
         comp_s[is.na(seq)] <- NA_character_
     }
@@ -438,7 +438,7 @@ gseq.pwm <- function(seqs,
             }
         }
         out <- .Call(
-            "C_gseq_pwm", seqs, pssm, mode, as.logical(bidirect), strand, as.numeric(score.thresh),
+            C_gseq_pwm, seqs, pssm, mode, as.logical(bidirect), strand, as.numeric(score.thresh),
             as.integer(b$roi_start), as.integer(b$roi_end), extend, spat_params, FALSE,
             skip_gaps, as.character(gap_chars), as.numeric(prior), as.character(neutral_chars),
             neutral_chars_policy
@@ -474,7 +474,7 @@ gseq.pwm <- function(seqs,
         )
     } else {
         out <- .Call(
-            "C_gseq_pwm",
+            C_gseq_pwm,
             seqs,
             pssm,
             mode,
@@ -635,7 +635,7 @@ gseq.potts <- function(seqs, model, mode = c("lse", "max", "pos", "count"),
     )
 
     .Call(
-        "C_gseq_potts",
+        C_gseq_potts,
         as.character(seqs),
         params,
         as.integer(match(mode, c("lse", "max", "pos", "count")) - 1L),
@@ -849,7 +849,7 @@ gseq.pwm_edits <- function(seqs,
 
     # Call C++
     result <- .Call(
-        "C_gseq_pwm_edits",
+        C_gseq_pwm_edits,
         seqs,
         pssm,
         as.numeric(score.thresh),
@@ -1023,7 +1023,7 @@ gseq.kmer <- function(seqs,
 
     # Call C++ implementation (returns counts or fractions depending on mode)
     result <- .Call(
-        "C_gseq_kmer",
+        C_gseq_kmer,
         seqs,
         kmer,
         mode,

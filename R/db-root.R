@@ -70,7 +70,7 @@
 # gone: a file rewritten or replaced keeps none of its change time and inode
 .gfasta_stamp <- function(files) {
     info <- file.info(files, extra_cols = FALSE)
-    list(info$size, as.numeric(info$mtime), as.numeric(info$ctime), .Call("C_gfile_ids", files, PACKAGE = "misha"))
+    list(info$size, as.numeric(info$mtime), as.numeric(info$ctime), .Call(C_gfile_ids, files))
 }
 
 # Adds `by` to the pins of the FASTA genome root `groot`; nothing for another root, or for one

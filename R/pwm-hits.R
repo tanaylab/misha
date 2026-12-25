@@ -91,7 +91,7 @@ gseq.pwm_hits <- function(seqs,
     b <- .normalize_bounds(seqs, start_pos, end_pos, extend)
 
     out <- .Call(
-        "C_gseq_pwm_hits",
+        C_gseq_pwm_hits,
         seqs,
         pssm,
         as.numeric(score.thresh),

@@ -6,8 +6,8 @@
 scope_query_sizes <- c(chr1 = 500000, chr2 = 300000, chrX = 200000)
 
 whole_pair <- function(code) {
-    old <- .Call("C_test_2d_whole_pair", TRUE)
-    on.exit(.Call("C_test_2d_whole_pair", old))
+    old <- .Call(C_test_2d_whole_pair, TRUE)
+    on.exit(.Call(C_test_2d_whole_pair, old))
     force(code)
 }
 

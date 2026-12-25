@@ -127,8 +127,8 @@ ggenome.implant <- function(intervals, donor, output, genome_fasta = NULL,
     inputs <- c(inputs, paste0(inputs, ".fai"))
     inputs <- inputs[file.exists(inputs)]
     if (length(inputs)) {
-        out_ids <- .Call("C_gfile_ids", c(output, paste0(output, ".fai")), PACKAGE = "misha")
-        hit <- match(out_ids, .Call("C_gfile_ids", inputs, PACKAGE = "misha"))
+        out_ids <- .Call(C_gfile_ids, c(output, paste0(output, ".fai")))
+        hit <- match(out_ids, .Call(C_gfile_ids, inputs))
         hit <- hit[!is.na(hit)]
         if (length(hit)) {
             stop(sprintf("Cannot write the output to %s: it would overwrite %s, which the call reads", output, inputs[hit[1]]), call. = FALSE)
@@ -248,7 +248,7 @@ ggenome.implant <- function(intervals, donor, output, genome_fasta = NULL,
     # written itself.
     staged <- lapply(c(output, paste0(output, ".fai")), function(path) {
         target <- .gfile_link_target(path)
-        in_place <- isFALSE(.Call("C_gfile_is_regular", target, PACKAGE = "misha"))
+        in_place <- isFALSE(.Call(C_gfile_is_regular, target))
         list(
             target = target, in_place = in_place,
             tmp = if (in_place) target else file.path(dirname(target), .gdb.staging_name(basename(target)))

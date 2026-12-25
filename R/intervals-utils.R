@@ -140,13 +140,13 @@ gintervals.random <- function(size, n, dist_from_edge = 3e6, chromosomes = NULL,
     .gverify_memory("gintervals.random", n, 184)
 
     # Call C++ function
-    result <- .Call("C_grandom_genome",
+    result <- .Call(
+        C_grandom_genome,
         as.integer(size),
         as.integer(n),
         as.numeric(dist_from_edge),
         all_genome,
-        filter,
-        PACKAGE = "misha"
+        filter
     )
 
     # Force range to ensure intervals are within chromosome boundaries

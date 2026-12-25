@@ -305,7 +305,7 @@ test_that("the blocked kernel agrees with the naive one on 1e6 random windows at
     codes <- matrix(sample(0:3, W * n, replace = TRUE), nrow = W, ncol = n)
     storage.mode(codes) <- "integer"
 
-    res <- .Call("C_potts_score_codes_cmp", params, codes)
+    res <- .Call(C_potts_score_codes_cmp, params, codes)
     max_diff <- max(abs(res$naive - res$blocked))
     expect_true(max_diff < 1e-9, info = sprintf("max |naive - blocked| = %.3e over %d windows", max_diff, n))
 })
@@ -326,7 +326,7 @@ for (.W in c(1L, 2L, 7L, 20L, 21L, 45L)) {
             n <- 5000
             codes <- matrix(sample(0:3, .W * n, replace = TRUE), nrow = .W, ncol = n)
             storage.mode(codes) <- "integer"
-            res <- .Call("C_potts_score_codes_cmp", params, codes)
+            res <- .Call(C_potts_score_codes_cmp, params, codes)
             expect_identical(res$best_delta, res$delta_max)
             expect_true(all(is.finite(res$best_delta)))
             # and score_codes4(), four consecutive anchors side by side
@@ -354,7 +354,7 @@ test_that("best_delta and score_codes4 agree bit for bit on a model the naive ke
     )
     codes <- matrix(sample(0:3, W * 3000, replace = TRUE), nrow = W)
     storage.mode(codes) <- "integer"
-    res <- .Call("C_potts_score_codes_cmp", params, codes)
+    res <- .Call(C_potts_score_codes_cmp, params, codes)
     expect_false(res$use_blocked[1])
     expect_identical(res$best_delta, res$delta_max)
     expect_identical(res$score4_mismatch, 0L)
@@ -380,7 +380,7 @@ for (.W in c(20L, 21L)) {
             codes <- matrix(sample(0:3, .W * n, replace = TRUE), nrow = .W, ncol = n)
             storage.mode(codes) <- "integer"
 
-            res <- .Call("C_potts_score_codes_cmp", params, codes)
+            res <- .Call(C_potts_score_codes_cmp, params, codes)
             max_diff <- max(abs(res$naive - res$blocked))
             expect_true(max_diff < 1e-9,
                 info = sprintf("W=%d %s: max |naive - blocked| = %.3e over %d windows", .W, .npair_mode, max_diff, n)
@@ -436,7 +436,7 @@ test_that("a model whose couplings link only some block pairs scores like the or
             bidirect = TRUE, extend = FALSE, strand = 1L, score.thresh = 0,
             what = "linked block pairs test"
         )
-        res <- .Call("C_potts_score_codes_cmp", params, codes)
+        res <- .Call(C_potts_score_codes_cmp, params, codes)
         max_diff <- max(abs(res$naive - res$blocked))
         expect_true(max_diff < 1e-9, info = sprintf("max |naive - blocked| = %.3e over %d windows", max_diff, n))
         expect_equal(res$use_blocked, c(TRUE, TRUE))
@@ -485,7 +485,7 @@ test_that("the blocked kernel agrees with naive on both sides of 80% linked bloc
         n <- 20000L
         codes <- matrix(sample(0:3, W * n, replace = TRUE), nrow = W, ncol = n)
         storage.mode(codes) <- "integer"
-        res <- .Call("C_potts_score_codes_cmp", params, codes)
+        res <- .Call(C_potts_score_codes_cmp, params, codes)
         max_diff <- max(abs(res$naive - res$blocked))
         expect_true(max_diff < 1e-9,
             info = sprintf("%d linked: max |naive - blocked| = %.3e over %d windows", case$nlinked, max_diff, n)
@@ -567,7 +567,7 @@ test_that("couplings scattered one per block pair run the naive kernel", {
     n <- 5000L
     codes <- matrix(sample(0:3, W * n, replace = TRUE), nrow = W, ncol = n)
     storage.mode(codes) <- "integer"
-    res <- .Call("C_potts_score_codes_cmp", params, codes)
+    res <- .Call(C_potts_score_codes_cmp, params, codes)
     expect_equal(res$use_blocked, c(FALSE, FALSE))
     max_diff <- max(abs(res$naive - res$blocked))
     expect_true(max_diff < 1e-9, info = sprintf("max |naive - blocked| = %.3e over %d windows", max_diff, n))
@@ -595,7 +595,7 @@ test_that("couplings scattered one per block pair run the naive kernel", {
     )
     codes <- matrix(sample(0:3, W * n, replace = TRUE), nrow = W, ncol = n)
     storage.mode(codes) <- "integer"
-    res <- .Call("C_potts_score_codes_cmp", params, codes)
+    res <- .Call(C_potts_score_codes_cmp, params, codes)
     expect_equal(res$use_blocked, c(FALSE, FALSE))
     max_diff <- max(abs(res$naive - res$blocked))
     expect_true(max_diff < 1e-9, info = sprintf("max |naive - blocked| = %.3e over %d windows", max_diff, n))
@@ -624,8 +624,8 @@ test_that("a repeated pair contributes BOTH couplings, in both kernels", {
     codes <- matrix(sample(0:3, W * n, replace = TRUE), nrow = W, ncol = n)
     storage.mode(codes) <- "integer"
 
-    r1 <- .Call("C_potts_score_codes_cmp", single, codes)
-    r2 <- .Call("C_potts_score_codes_cmp", dup, codes)
+    r1 <- .Call(C_potts_score_codes_cmp, single, codes)
+    r2 <- .Call(C_potts_score_codes_cmp, dup, codes)
 
     # The duplicated block is counted twice, so the difference is exactly that
     # coupling's own contribution to each window - not zero, and not double the
