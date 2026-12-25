@@ -194,8 +194,12 @@
   context its bin never saw from the model’s base composition; it was
   always T.
 - Converting one database, track or interval set to the indexed format
-  in two sessions at once no longer loses its sequence, values or
-  intervals: one session waits for the other.
+  in two sessions at once, or while
+  [`gtrack.modify()`](https://tanaylab.github.io/misha/reference/gtrack.modify.md)
+  or
+  [`gintervals.update()`](https://tanaylab.github.io/misha/reference/gintervals.update.md)
+  changes it, no longer loses its sequence, values or intervals: one
+  session waits for the other. PyMisha takes the same locks.
 - `gdb.install_intervals(overwrite = TRUE)` keeps the existing sets when
   the new ones cannot be saved, and stops on a gzip file cut short or a
   RepeatMasker file that is not one.
@@ -442,6 +446,31 @@
 - **Behavior fix:** `pwm.n_mutations`, `pwm.edit_distance.lse` and
   `pwm.edit_distance.lse.pos` virtual tracks are right for such PSSMs
   too, in both directions.
+- **Behavior fix:**
+  [`gtrack.modify()`](https://tanaylab.github.io/misha/reference/gtrack.modify.md)
+  calls of several processes on one track are all kept: a call waits for
+  the one before it. In an indexed database modifications of different
+  chromosomes were lost, in the per-chromosome format those of one
+  chromosome.
+- **Behavior fix:**
+  [`gtrack.smooth()`](https://tanaylab.github.io/misha/reference/gtrack.smooth.md)
+  of an expression with an infinite value, such as
+  [`log2()`](https://rdrr.io/r/base/Log.html) of 0, changes only the
+  bins whose window holds it; many bins outside the window were `NaN`
+  too.
+- [`gtrack.smooth()`](https://tanaylab.github.io/misha/reference/gtrack.smooth.md)
+  reports a disk that fills while the last bins of a chromosome are
+  written; it ended the R session.
+- [`gtrack.copy()`](https://tanaylab.github.io/misha/reference/gtrack.copy.md)
+  reports an error of the file system that shows only when the copy is
+  closed; it could leave a copy with wrong values.
+- [`gtrack.copy()`](https://tanaylab.github.io/misha/reference/gtrack.copy.md)
+  without `overwrite = TRUE` is an error when another session creates
+  the destination track during the copy; it replaced that track.
+- `gtrack.array.extract(file = )`, and `gextract(file = )` of a small
+  result, report a failed write.
+- A damaged count in the file of an array track is an error; it could
+  end the R session.
 - **Behavior fix:** virtual tracks of one indexed dense or sparse track
   projected with `gvtrack.iterator(dim = 1)` and `dim = 2` keep to their
   own chromosomes; a 2D scan over several chromosome pairs could read

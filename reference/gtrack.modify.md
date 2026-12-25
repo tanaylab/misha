@@ -39,6 +39,9 @@ interrupt or an error leaves the track exactly as it was. The staging
 copy needs as much free space as the part of the track being rewritten,
 which on a database in indexed format is the track's whole data file.
 
+A call waits for another process that modifies the same track, and then
+works on the track as that one left it.
+
 ## See also
 
 [`gtrack.create`](https://tanaylab.github.io/misha/reference/gtrack.create.md),
