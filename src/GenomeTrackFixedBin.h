@@ -189,6 +189,7 @@ protected:
 	void read_interval_weighted_sum(const GInterval &interval);
 	void sync_master_state_from_dependent();
 	void copy_state_from_master();
+	GenomeTrack1D &values_reader() override;
 	void classify_fast_path_mode();
 	void assign_single_bin_value(float value, double overlap_start);
 	void assign_single_bin_missing();

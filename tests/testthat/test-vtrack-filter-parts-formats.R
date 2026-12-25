@@ -126,3 +126,68 @@ for (format in c("indexed", "per-chromosome")) {
         }
     })
 }
+
+for (format in c("indexed", "per-chromosome")) {
+    test_that(paste("nearest does not depend on the other virtual tracks of its track:", format, "database"), {
+        local_db_state()
+        withr::local_seed(60427)
+        withr::local_options(gmultitasking = FALSE)
+        r <- parts_random_db(format)
+        # windows that hold the first value of the chromosome, and others
+        iv <- rbind(data.frame(chrom = "chr1", start = c(0, 1, 2), end = c(400, 410, 420)), r$iv)
+        iv <- iv[order(iv$chrom, iv$start), ]
+        for (track in names(r$items)) {
+            gvtrack.create("near", track, "nearest")
+            gvtrack.create("avg", track, "avg")
+            alone <- gextract("near", iv, iterator = iv)$near
+            avg <- gextract("avg", iv, iterator = iv)$avg
+            expect_equal(alone[!is.nan(avg)], avg[!is.nan(avg)], info = track)
+            gvtrack.create("shifted", track, "sum", sshift = 3000, eshift = 3000)
+            gvtrack.create("filtered", track, "sum", filter = r$mask)
+            for (other in c("shifted", "filtered")) {
+                expect_equal(gextract(c("near", other), iv, iterator = iv)$near, alone, info = paste(track, other))
+                expect_equal(gextract(c(other, "near"), iv, iterator = iv)$near, alone, info = paste(track, other, "first"))
+            }
+        }
+    })
+}
+
+test_that("a filtered quantile weighs the values equally when a part holds more of them than the sample", {
+    local_db_state()
+    withr::local_seed(60427)
+    n <- 40000
+    db <- withr::local_tempdir()
+    unlink(db, recursive = TRUE)
+    fasta <- withr::local_tempfile(fileext = ".fa")
+    writeLines(c(">chr1", strrep("ACGT", n / 4)), fasta)
+    suppressMessages(capture.output(gdb.create(groot = db, fasta = fasta)))
+    gdb.init(db)
+    items <- data.frame(chrom = "chr1", start = seq_len(n) - 1, end = seq_len(n), value = seq_len(n))
+    gtrack.create_sparse("sparse", "", items[, 1:3], items$value)
+    gtrack.create_dense("dense", "", items[, 1:3], items$value, 1, NaN)
+    iv <- gintervals("chr1", 0, n)
+    mask <- gintervals("chr1", 20000, 30000)
+    expected <- median(items$value[-(20001:30000)])
+    for (src in list("sparse", "dense", items)) {
+        gvtrack.create("vt", src, "quantile", 0.5)
+        gvtrack.create("vt_filter", src, "quantile", 0.5, filter = mask)
+        info <- if (is.character(src)) src else "data frame"
+        # exact below gmax.data.size, for each source
+        got <- gextract(c("vt", "vt_filter"), iv, iterator = iv)
+        expect_equal(got$vt, median(items$value), info = info)
+        expect_equal(got$vt_filter, expected, info = info)
+        # with a sample of 5000 the standard deviation of the median is about 280
+        got <- withr::with_options(
+            list(gmax.data.size = 5000, gquantile.edge.data.size = 100),
+            gextract(c("vt", "vt_filter"), iv, iterator = iv)
+        )
+        expect_lt(abs(got$vt_filter - expected), 1700)
+        expect_false(got$vt_filter == expected, info = info)
+        # the lowest values are kept apart from the sample
+        gvtrack.create("vt_low", src, "quantile", 0.001, filter = mask)
+        got <- withr::with_options(
+            list(gmax.data.size = 5000, gquantile.edge.data.size = 100), gextract("vt_low", iv, iterator = iv)$vt_low
+        )
+        expect_equal(got, unname(quantile(items$value[-(20001:30000)], 0.001)), tolerance = 1e-6, info = info)
+    }
+})

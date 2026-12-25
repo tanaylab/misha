@@ -22,6 +22,12 @@
 ### Fixes
 
 * **Behavior fix:** `max.pos.abs`, `max.pos.relative`, `min.pos.abs` and `min.pos.relative` virtual tracks with a filter that splits the interval return the right position on indexed tracks; they returned a wrong one or `NaN`.
+* **Behavior fix:** `nearest` virtual tracks of a sparse or array track return the average of an interval that holds the first value of the chromosome also next to another virtual track of the same track; they returned that first value.
+* **Behavior fix:** `quantile` virtual tracks with a filter weigh all the unmasked values equally also when they are more than `gmax.data.size` (10,000 for a data frame source); the result was far off.
+* **Behavior fix:** `quantile` virtual tracks of a data frame source are exact up to `gmax.data.size` values in an interval, as for tracks, not up to 10,000.
+* **Behavior fix:** a factor column of a data frame source of a virtual track is not taken as its values.
+* `distance.edge` virtual tracks accept a data frame source with a numeric column, as `distance` does.
+* Virtual tracks of a data frame source or of sequence that specify `dim` fail under a 1D iterator, as those of a track do; `dim` was ignored.
 * Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.
 * **Behavior fix:** the 2D intervals cut to a `band` no longer include one base past its `d2` diagonal. Shifted 2D virtual tracks change slightly.
 * `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.
