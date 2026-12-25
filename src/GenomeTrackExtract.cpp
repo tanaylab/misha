@@ -6,7 +6,6 @@
  */
 
 #include <cctype>
-#include <charconv>
 #include <climits>
 #include <cmath>
 #include <cstdint>
@@ -766,26 +765,50 @@ static SEXP build_answer_from_kids(IntervUtils &iu, bool is_1d, unsigned num_exp
 	return answer;
 }
 
-// Appends a 64-bit integer as "%" PRId64 prints it; returns the end of what was written.
+// std::to_chars for doubles: C++17, and a standard library that has it (libstdc++ from GCC 11;
+// libc++ where the deployment target has it). Without it the values are formatted by snprintf, as
+// they were, with the same characters.
+#if __cplusplus >= 201703L && defined(__has_include)
+#if __has_include(<charconv>)
+#include <charconv>
+#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L
+#define MISHA_FP_TO_CHARS 1
+#endif
+#endif
+#endif
+
+// Appends a 64-bit integer as "%" PRId64 prints it (at most 20 characters); returns the end of what
+// was written.
 static inline char *append_int(char *p, int64_t v)
 {
-	return std::to_chars(p, p + 24, v).ptr;
+	char digits[20];
+	int n = 0;
+	// (the magnitude of INT64_MIN does not fit an int64_t)
+	uint64_t u = v < 0 ? (uint64_t)0 - (uint64_t)v : (uint64_t)v;
+
+	if (v < 0)
+		*p++ = '-';
+	do {
+		digits[n++] = (char)('0' + u % 10);
+		u /= 10;
+	} while (u);
+	while (n)
+		*p++ = digits[--n];
+	return p;
 }
 
 // Appends a value as "%.15g" prints it (at most 24 characters); returns the end of what was written.
 // A whole number below 1e15 is its digits. Other finite values are converted by std::to_chars where
-// the library has it for doubles: it is specified to give the characters of printf in the C locale.
+// the library has it for doubles (MISHA_FP_TO_CHARS): it is specified to give the characters of
+// printf in the C locale. Anything else is formatted by snprintf.
 static inline char *append_real(char *p, double v)
 {
 	if (v > -1e15 && v < 1e15) {
 		const int64_t whole = (int64_t)v;
 		if ((double)whole == v && (whole || !std::signbit(v)))
 			return append_int(p, whole);
-#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L
-		return std::to_chars(p, p + 24, v, std::chars_format::general, 15).ptr;
-#endif
 	}
-#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L
+#ifdef MISHA_FP_TO_CHARS
 	if (std::isfinite(v))
 		return std::to_chars(p, p + 24, v, std::chars_format::general, 15).ptr;
 #endif
