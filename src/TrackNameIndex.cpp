@@ -24,13 +24,20 @@ TrackNameIndex::TrackNameIndex(SEXP names)
 	}
 }
 
+// The index of GTRACKS kept between calls, and the vector it is of
+static shared_ptr<const TrackNameIndex> s_index;
+static SEXP s_indexed = NULL;
+
+bool TrackNameIndex::gtracks_indexed(SEXP gtracks)
+{
+	return s_index && s_indexed == gtracks;
+}
+
 shared_ptr<const TrackNameIndex> TrackNameIndex::gtracks(SEXP gtracks)
 {
 	// The indexed vector is kept from the GC while it is cached, so that another vector cannot be
 	// allocated at its address. R code does not modify it in place: find_in_misha() marks what it
-	// returns as not mutable.
-	static shared_ptr<const TrackNameIndex> s_index;
-	static SEXP s_indexed = NULL;
+	// returns as not mutable, and so does C_gtrack_listed().
 	static const shared_ptr<const TrackNameIndex> s_no_names = make_shared<const TrackNameIndex>(R_NilValue);
 
 	if (!Rf_isString(gtracks))
@@ -88,4 +95,56 @@ void TrackNameIndex::find_names(const string &expr, SEXP names, vector<int> &pos
 
 	sort(pos.begin(), pos.end());
 	pos.erase(unique(pos.begin(), pos.end()), pos.end());
+}
+
+extern "C" {
+
+// Whether the string `_name` is one of the track names `_gtracks` (GTRACKS): TRUE or FALSE as
+// _name %in% _gtracks gives, or NULL when the caller is to ask %in% itself. %in% compares one name
+// with every name of the vector, 0.5 ms for the 68,000 tracks of a large database, and a function
+// that takes a track name asks at least once. The answer comes from the index of GTRACKS that
+// track expressions are parsed with. A vector that has no index yet gets one only once it was
+// asked about PROBES_BEFORE_INDEX times in a row: building an index costs tens of such
+// comparisons, and a loop that creates a track and looks up a name in turn has a new vector at
+// each lookup. Only a name of plain ASCII is answered: such a name equals an element of the vector
+// exactly when their bytes are the same, whatever the encodings of the two.
+// No RdbInitializer: it reads and writes only the statics of the index.
+SEXP C_gtrack_listed(SEXP _name, SEXP _gtracks)
+{
+	static const int PROBES_BEFORE_INDEX = 16;
+	static SEXP s_probed = NULL;   // compared, never read: the vector may be gone
+	static int s_probes = 0;
+
+	if (!Rf_isString(_name) || Rf_xlength(_name) != 1 || !Rf_isString(_gtracks) || STRING_ELT(_name, 0) == NA_STRING)
+		return R_NilValue;
+
+	const char *name = CHAR(STRING_ELT(_name, 0));
+	for (const char *p = name; *p; ++p) {
+		if ((unsigned char)*p & 0x80)
+			return R_NilValue;
+	}
+
+	bool listed = false;
+	try {
+		if (!TrackNameIndex::gtracks_indexed(_gtracks)) {
+			if (s_probed != _gtracks) {
+				s_probed = _gtracks;
+				s_probes = 0;
+			}
+			if (++s_probes < PROBES_BEFORE_INDEX)
+				return R_NilValue;
+			MARK_NOT_MUTABLE(_gtracks);
+		}
+
+		shared_ptr<const TrackNameIndex> index = TrackNameIndex::gtracks(_gtracks);
+		const vector<int> *pos = index->find(name);
+		// (the name "NA" is not the missing name, which is indexed as "NA")
+		for (size_t i = 0; pos && !listed && i < pos->size(); ++i)
+			listed = STRING_ELT(_gtracks, (*pos)[i]) != NA_STRING;
+	} catch (const bad_alloc &) {
+		return R_NilValue;
+	}
+	return Rf_ScalarLogical(listed);
+}
+
 }

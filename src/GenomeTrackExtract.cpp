@@ -5,9 +5,9 @@
  *      Author: hoichman
  */
 
-#include <charconv>
 #include <cctype>
 #include <climits>
+#include <cmath>
 #include <cstdint>
 #include <dirent.h>
 #include <inttypes.h>
@@ -765,6 +765,150 @@ static SEXP build_answer_from_kids(IntervUtils &iu, bool is_1d, unsigned num_exp
 	return answer;
 }
 
+// std::to_chars for doubles: C++17, and a standard library that has it (libstdc++ from GCC 11;
+// libc++ where the deployment target has it). Without it the values are formatted by snprintf, as
+// they were, with the same characters.
+#if __cplusplus >= 201703L && defined(__has_include)
+#if __has_include(<charconv>)
+#include <charconv>
+#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L
+#define MISHA_FP_TO_CHARS 1
+#endif
+#endif
+#endif
+
+// Appends a 64-bit integer as "%" PRId64 prints it (at most 20 characters); returns the end of what
+// was written.
+static inline char *append_int(char *p, int64_t v)
+{
+	char digits[20];
+	int n = 0;
+	// (the magnitude of INT64_MIN does not fit an int64_t)
+	uint64_t u = v < 0 ? (uint64_t)0 - (uint64_t)v : (uint64_t)v;
+
+	if (v < 0)
+		*p++ = '-';
+	do {
+		digits[n++] = (char)('0' + u % 10);
+		u /= 10;
+	} while (u);
+	while (n)
+		*p++ = digits[--n];
+	return p;
+}
+
+// Appends a value as "%.15g" prints it (at most 24 characters); returns the end of what was written.
+// A whole number below 1e15 is its digits. Other finite values are converted by std::to_chars where
+// the library has it for doubles (MISHA_FP_TO_CHARS): it is specified to give the characters of
+// printf in the C locale. Anything else is formatted by snprintf.
+static inline char *append_real(char *p, double v)
+{
+	if (v > -1e15 && v < 1e15) {
+		const int64_t whole = (int64_t)v;
+		if ((double)whole == v && (whole || !std::signbit(v)))
+			return append_int(p, whole);
+	}
+#ifdef MISHA_FP_TO_CHARS
+	if (std::isfinite(v))
+		return std::to_chars(p, p + 24, v, std::chars_format::general, 15).ptr;
+#endif
+	return p + snprintf(p, 25, "%.15g", v);
+}
+
+// gextract(file = ) for a file that is not Parquet: a header line and a tab-delimited line per iterator
+// interval, the interval's coordinates and then the values of the expressions as "%.15g" prints them.
+static void write_text(TrackExprScanner &scanner, IntervUtils &iu, const char *filename, SEXP _exprs, SEXP _colnames,
+					   GIntervalsFetcher1D *intervals1d, GIntervalsFetcher2D *intervals2d, SEXP _iterator_policy, SEXP _band)
+{
+	const unsigned num_exprs = (unsigned)Rf_length(_exprs);
+	ofstream outfile;
+
+	outfile.open(filename);
+	if (outfile.fail())
+		verror("Failed to open file %s for writing: %s\n", filename, strerror(errno));
+
+	scanner.begin(_exprs, intervals1d, intervals2d, _iterator_policy, _band);
+
+	const bool is_1d = scanner.get_iterator()->is_1d();
+
+	if (is_1d) {
+		for (int i = 0; i < GInterval::NUM_COLS; ++i)
+			outfile << GInterval::COL_NAMES[i] << "\t";
+	} else {
+		for (int i = 0; i < GInterval2D::NUM_COLS; ++i)
+			outfile << GInterval2D::COL_NAMES[i] << "\t";
+	}
+
+	for (unsigned iexpr = 0; iexpr < num_exprs; ++iexpr) {
+		if (iexpr)
+			outfile << "\t";
+		if (Rf_isNull(_colnames))
+			outfile << CHAR(STRING_ELT(_exprs, iexpr));
+		else
+			outfile << CHAR(STRING_ELT(_colnames, iexpr));
+	}
+	outfile << "\n";
+
+	// The lines are put together in a buffer that is written when the next line may not fit: a line is
+	// at most two chromosome names, four coordinates and the values, each with its delimiter
+	size_t max_chrom_len = 0;
+	for (unsigned i = 0; i < iu.get_chromkey().get_num_chroms(); ++i)
+		max_chrom_len = max(max_chrom_len, iu.id2chrom(i).size());
+	const size_t max_line = 2 * (max_chrom_len + 1) + 4 * 25 + (size_t)num_exprs * 25 + 1;
+	vector<char> buffer(max((size_t)1 << 16, 2 * max_line));
+	char *const buffer_end = buffer.data() + buffer.size();
+	char *p = buffer.data();
+
+	auto append_chrom = [&](char *q, int chromid) {
+		const string &chrom = iu.id2chrom(chromid);
+		memcpy(q, chrom.data(), chrom.size());
+		return q + chrom.size();
+	};
+
+	for (; !scanner.isend(); scanner.next()) {
+		if ((size_t)(buffer_end - p) < max_line) {
+			outfile.write(buffer.data(), p - buffer.data());
+			p = buffer.data();
+		}
+
+		if (is_1d) {
+			const GInterval &interval = scanner.last_interval1d();
+			p = append_chrom(p, interval.chromid);
+			*p++ = '\t';
+			p = append_int(p, interval.start);
+			*p++ = '\t';
+			p = append_int(p, interval.end);
+		} else {
+			const GInterval2D &interval = scanner.last_interval2d();
+			p = append_chrom(p, interval.chromid1());
+			*p++ = '\t';
+			p = append_int(p, interval.start1());
+			*p++ = '\t';
+			p = append_int(p, interval.end1());
+			*p++ = '\t';
+			p = append_chrom(p, interval.chromid2());
+			*p++ = '\t';
+			p = append_int(p, interval.start2());
+			*p++ = '\t';
+			p = append_int(p, interval.end2());
+		}
+
+		for (unsigned iexpr = 0; iexpr < num_exprs; ++iexpr) {
+			*p++ = '\t';
+			p = append_real(p, scanner.last_real(iexpr));
+		}
+		*p++ = '\n';
+
+		check_interrupt();
+	}
+
+	if (p > buffer.data())
+		outfile.write(buffer.data(), p - buffer.data());
+
+	if (outfile.fail())
+		verror("Failed to write to file %s: %s\n", filename, strerror(errno));
+}
+
 static bool is_parquet_file(const char *filename)
 {
 	size_t len = strlen(filename);
@@ -963,17 +1107,6 @@ static void write_parquet(TrackExprScanner &scanner, IntervUtils &iu, const char
 	tmp.paths.clear();
 }
 
-// Appends a tab and start, a tab and end to a row of the file of gextract, as "\t%" PRId64 "\t%" PRId64 formats them
-static inline void append_coords(std::string &line, int64_t start, int64_t end)
-{
-	char number[24];   // a 64-bit integer takes up to 20 characters
-
-	line += '\t';
-	line.append(number, std::to_chars(number, number + sizeof(number), start).ptr - number);
-	line += '\t';
-	line.append(number, std::to_chars(number, number + sizeof(number), end).ptr - number);
-}
-
 extern "C" {
 
 SEXP C_gextract(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iterator_policy, SEXP _band, SEXP _file, SEXP _intervals_set_out, SEXP _intervals_join, SEXP _envir)
@@ -1031,87 +1164,7 @@ SEXP C_gextract(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iterator_pol
 		}
 
 		if (filename) {
-			ofstream outfile;
-
-			outfile.open(filename);
-			if (outfile.fail())
-				verror("Failed to open file %s for writing: %s\n", filename, strerror(errno));
-			outfile << setprecision(15);
-
-			scanner.begin(_exprs, intervals1d, intervals2d, _iterator_policy, _band);
-
-			if (scanner.get_iterator()->is_1d()) {
-				for (int i = 0; i < GInterval::NUM_COLS; ++i)
-					outfile << GInterval::COL_NAMES[i] << "\t";
-			} else {
-				for (int i = 0; i < GInterval2D::NUM_COLS; ++i)
-					outfile << GInterval2D::COL_NAMES[i] << "\t";
-			}
-
-			for (unsigned iexpr = 0; iexpr < num_exprs; ++iexpr) {
-				if (iexpr)
-					outfile << "\t";
-				if (Rf_isNull(_colnames))
-					outfile << CHAR(STRING_ELT(_exprs, iexpr));
-				else
-					outfile << CHAR(STRING_ELT(_colnames, iexpr));
-			}
-			outfile << "\n";
-
-			// Use buffered writing with snprintf for better performance than iostream
-			const size_t BUFFER_SIZE = 65536;  // 64KB buffer
-			char buffer[BUFFER_SIZE];
-			size_t buffer_pos = 0;
-
-			for (; !scanner.isend(); scanner.next()) {
-				std::string line;  // one output row; grows as needed (no fixed cap)
-				char field[64];
-				int n;
-
-				if (scanner.get_iterator()->is_1d()) {
-					const GInterval &interval = scanner.last_interval1d();
-					line = iu.id2chrom(interval.chromid);
-					n = snprintf(field, sizeof(field), "\t%" PRId64 "\t%" PRId64, interval.start, interval.end);
-					line.append(field, n);
-				} else {
-					const GInterval2D &interval = scanner.last_interval2d();
-					line = iu.id2chrom(interval.chromid1());
-					append_coords(line, interval.start1(), interval.end1());
-					line += '\t';
-					line += iu.id2chrom(interval.chromid2());
-					append_coords(line, interval.start2(), interval.end2());
-				}
-
-				for (unsigned iexpr = 0; iexpr < num_exprs; ++iexpr) {
-					n = snprintf(field, sizeof(field), "\t%.15g", scanner.last_real(iexpr));
-					line.append(field, n);
-				}
-				line += '\n';
-
-				// Flush buffer if not enough space for this line
-				if (buffer_pos + line.size() >= BUFFER_SIZE) {
-					outfile.write(buffer, buffer_pos);
-					buffer_pos = 0;
-				}
-
-				if (line.size() >= BUFFER_SIZE) {
-					outfile.write(line.data(), line.size());  // row larger than buffer: write directly
-				} else {
-					memcpy(buffer + buffer_pos, line.data(), line.size());
-					buffer_pos += line.size();
-				}
-
-				check_interrupt();
-			}
-
-			// Flush any remaining data
-			if (buffer_pos > 0) {
-				outfile.write(buffer, buffer_pos);
-			}
-
-			if (outfile.fail())
-				verror("Failed to write to file %s: %s\n", filename, strerror(errno));
-
+			write_text(scanner, iu, filename, _exprs, _colnames, intervals1d, intervals2d, _iterator_policy, _band);
 			return R_NilValue;
 		}
 
@@ -1712,87 +1765,8 @@ SEXP gextract_multitask(SEXP _intervals, SEXP _exprs, SEXP _colnames, SEXP _iter
 
 		if (filename) {
 			TrackExprScanner scanner(iu);
-			ofstream outfile;
 
-			outfile.open(filename);
-			if (outfile.fail())
-				verror("Failed to open file %s for writing: %s\n", filename, strerror(errno));
-			outfile << setprecision(15);
-
-			scanner.begin(_exprs, intervals1d, intervals2d, _iterator_policy, _band);
-
-			if (scanner.get_iterator()->is_1d()) {
-				for (int i = 0; i < GInterval::NUM_COLS; ++i)
-					outfile << GInterval::COL_NAMES[i] << "\t";
-			} else {
-				for (int i = 0; i < GInterval2D::NUM_COLS; ++i)
-					outfile << GInterval2D::COL_NAMES[i] << "\t";
-			}
-
-			for (unsigned iexpr = 0; iexpr < num_exprs; ++iexpr) {
-				if (iexpr)
-					outfile << "\t";
-				if (Rf_isNull(_colnames))
-					outfile << CHAR(STRING_ELT(_exprs, iexpr));
-				else
-					outfile << CHAR(STRING_ELT(_colnames, iexpr));
-			}
-			outfile << "\n";
-
-			// Use buffered writing with snprintf for better performance than iostream
-			const size_t BUFFER_SIZE = 65536;  // 64KB buffer
-			char buffer[BUFFER_SIZE];
-			size_t buffer_pos = 0;
-
-			for (; !scanner.isend(); scanner.next()) {
-				std::string line;  // one output row; grows as needed (no fixed cap)
-				char field[64];
-				int n;
-
-				if (scanner.get_iterator()->is_1d()) {
-					const GInterval &interval = scanner.last_interval1d();
-					line = iu.id2chrom(interval.chromid);
-					n = snprintf(field, sizeof(field), "\t%" PRId64 "\t%" PRId64, interval.start, interval.end);
-					line.append(field, n);
-				} else {
-					const GInterval2D &interval = scanner.last_interval2d();
-					line = iu.id2chrom(interval.chromid1());
-					append_coords(line, interval.start1(), interval.end1());
-					line += '\t';
-					line += iu.id2chrom(interval.chromid2());
-					append_coords(line, interval.start2(), interval.end2());
-				}
-
-				for (unsigned iexpr = 0; iexpr < num_exprs; ++iexpr) {
-					n = snprintf(field, sizeof(field), "\t%.15g", scanner.last_real(iexpr));
-					line.append(field, n);
-				}
-				line += '\n';
-
-				// Flush buffer if not enough space for this line
-				if (buffer_pos + line.size() >= BUFFER_SIZE) {
-					outfile.write(buffer, buffer_pos);
-					buffer_pos = 0;
-				}
-
-				if (line.size() >= BUFFER_SIZE) {
-					outfile.write(line.data(), line.size());  // row larger than buffer: write directly
-				} else {
-					memcpy(buffer + buffer_pos, line.data(), line.size());
-					buffer_pos += line.size();
-				}
-
-				check_interrupt();
-			}
-
-			// Flush any remaining data
-			if (buffer_pos > 0) {
-				outfile.write(buffer, buffer_pos);
-			}
-
-			if (outfile.fail())
-				verror("Failed to write to file %s: %s\n", filename, strerror(errno));
-
+			write_text(scanner, iu, filename, _exprs, _colnames, intervals1d, intervals2d, _iterator_policy, _band);
 			return R_NilValue;
 		}
 

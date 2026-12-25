@@ -38,3 +38,22 @@ test_that("a mask leaves out its genome positions on both strands", {
         expect_equal(gseq.kmer.dist(several, k = k), kmer_dist_reference(several, mask[0, ], k), ignore_attr = TRUE)
     }
 })
+
+test_that("the k-mers of many intervals, with N and lower case bases, are those of their sequences", {
+    local_db_state()
+    gdb.init_examples()
+    set.seed(60427)
+    # intervals that do not touch, on both strands, some shorter than k; chr1 starts with N
+    starts <- c(0, 5, 40, sort(sample(seq(1000, 490000, 500), 60)))
+    intervals <- data.frame(
+        chrom = "chr1", start = starts, end = starts + c(3, 30, 200, sample(1:400, 60, replace = TRUE)),
+        strand = sample(c(-1, 1), length(starts), replace = TRUE)
+    )
+    bases <- unlist(strsplit(gseq.extract(intervals), ""))
+    expect_true(all(c("N", "a", "A") %in% bases))
+    mask <- gintervals("chr1", seq(900, 480000, 7000), seq(900, 480000, 7000) + 600)
+    for (k in c(1, 5, 10)) {
+        expect_equal(gseq.kmer.dist(intervals, k = k), kmer_dist_reference(intervals, mask[0, ], k), ignore_attr = TRUE)
+        expect_equal(gseq.kmer.dist(intervals, k = k, mask = mask), kmer_dist_reference(intervals, mask, k), ignore_attr = TRUE)
+    }
+})

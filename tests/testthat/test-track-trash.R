@@ -23,6 +23,23 @@ test_that(".gdb.trash renames atomically and unlinks in background", {
     expect_length(list.files(tmp, all.files = TRUE, no.. = TRUE), 0)
 })
 
+test_that(".gdb.trash removes a single file before returning", {
+    tmp <- withr::local_tempdir()
+    target <- file.path(tmp, "set.interv")
+    writeLines("x", target)
+
+    expect_true(.gdb.trash(target))
+    expect_length(list.files(tmp, all.files = TRUE, no.. = TRUE), 0)
+
+    # a link to a file is removed, its target is not
+    kept <- file.path(tmp, "kept")
+    writeLines("x", kept)
+    link <- file.path(tmp, "link")
+    skip_if_not(file.symlink(kept, link))
+    expect_true(.gdb.trash(link))
+    expect_identical(list.files(tmp, all.files = TRUE, no.. = TRUE), "kept")
+})
+
 test_that(".gdb.trash on missing path is a no-op returning FALSE", {
     tmp <- withr::local_tempdir()
     expect_false(.gdb.trash(file.path(tmp, "nope")))

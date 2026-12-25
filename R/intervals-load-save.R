@@ -311,7 +311,7 @@
     }
 
     # on disk too: a track that another process created is not listed in this session
-    if (!is.na(match(intervals.set, get("GTRACKS", envir = .misha))) || file.exists(sub("\\.interv$", ".track", fullpath))) {
+    if (.gtrack_listed(intervals.set) || file.exists(sub("\\.interv$", ".track", fullpath))) {
         stop(sprintf("Track %s already exists", intervals.set), call. = FALSE)
     }
 
@@ -332,7 +332,7 @@
     }
     .gcheckroot()
 
-    if (is.character(intervals.set) && length(intervals.set) == 1 && is.na(match(intervals.set, get("GINTERVS", envir = .misha))) && is.na(match(intervals.set, get("GTRACKS", envir = .misha)))) {
+    if (is.character(intervals.set) && length(intervals.set) == 1 && is.na(match(intervals.set, get("GINTERVS", envir = .misha))) && !.gtrack_listed(intervals.set)) {
         stop(.with_unlisted_hint(sprintf("Intervals set %s does not exist", intervals.set), intervals.set), call. = FALSE)
     }
 
@@ -609,7 +609,7 @@
         intervfname <- sprintf("%s/%s-%s", intervfname, chrom1, chrom2)
     }
 
-    if (intervals.set %in% get("GTRACKS", envir = .misha)) {
+    if (.gtrack_listed(intervals.set)) {
         .gcall("gtrack_intervals_load", intervals.set, chrom, chrom1, chrom2, .misha_env())
     } else {
         if (file.exists(intervfname) || (is.null(chrom) && is.null(chrom1) && is.null(chrom2))) {

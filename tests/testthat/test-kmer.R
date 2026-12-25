@@ -1663,3 +1663,30 @@ test_that("kmer.frac over a filtered bin pools the unmasked parts' counts and po
         }
     }
 })
+
+test_that("kmer.count of kmers of 1 to 21 bases on each strand equals the count in the extracted sequence", {
+    set.seed(60427)
+    intervs <- gintervals(c(1, 1, 2), c(1000000, 3000500, 2000000), c(1002000, 3001500, 2004000))
+    seqs <- toupper(gseq.extract(intervs))
+    count <- function(seq, kmer) {
+        m <- gregexpr(paste0("(?=", kmer, ")"), seq, perl = TRUE)[[1]]
+        if (m[1] == -1) 0 else length(m)
+    }
+    for (len in c(1, 2, 3, 5, 7, 8, 9, 12, 16, 21)) {
+        # a kmer that occurs: taken from the sequence, in lower case for half of the lengths
+        start <- sample(nchar(seqs[1]) - len, 1)
+        kmer <- substr(seqs[1], start, start + len - 1)
+        skip_if(grepl("N", kmer))
+        rc <- grevcomp(kmer)
+        given <- if (len %% 2) kmer else tolower(kmer)
+        expected <- list("1" = vapply(seqs, count, 0, kmer = kmer), "-1" = vapply(seqs, count, 0, kmer = rc))
+        expected[["0"]] <- expected[["1"]] + expected[["-1"]]
+        for (strand in c(1, -1, 0)) {
+            gvtrack.create("kmer_n", NULL, "kmer.count", list(kmer = given, strand = strand, extend = FALSE))
+            res <- suppressWarnings(gextract("kmer_n", intervs, iterator = intervs))
+            gvtrack.rm("kmer_n")
+            expect_equal(res$kmer_n, unname(expected[[as.character(strand)]]), info = paste(kmer, strand))
+        }
+        expect_gt(sum(expected[["1"]]), 0)
+    }
+})

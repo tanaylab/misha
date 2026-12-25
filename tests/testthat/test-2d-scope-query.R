@@ -1,6 +1,7 @@
-# A 2D track used as the iterator reads only the part of each chromosome pair around the scope. The rows,
-# their order and their values must be those of reading the whole pair, which C_test_2d_whole_pair(TRUE)
-# restores for the comparison.
+# A 2D track used as the iterator reads only the leaves of the quad tree that its scope reaches, and takes the
+# values of the track from the objects it reads. The rows, their order and their values must be those of
+# reading the whole pair and querying the tree for each row, which C_test_2d_whole_pair(TRUE) restores for the
+# comparison.
 
 scope_query_sizes <- c(chr1 = 500000, chr2 = 300000, chrX = 200000)
 
@@ -237,4 +238,123 @@ test_that("a rectangle across the edge of a scope that is a quad keeps its place
     rows <- gextract("quad_edge", gintervals.2d("chr1", 0, 250000, "chr1", 0, 250000))
     expect_equal(rows$quad_edge, c(3, 2))
     expect_identical(rows, whole_pair(gextract("quad_edge", gintervals.2d("chr1", 0, 250000, "chr1", 0, 250000))))
+})
+
+test_that("the values of the iterated 2D track taken from its objects are those of queries of the tree", {
+    local_scope_query_db()
+    withr::local_options(gmultitasking = FALSE)
+    withr::local_seed(60427)
+    # Values that are NaN, and a rectangle that fills the NW quad of the root: 20 small rectangles in the
+    # other quads split the root, so this one is alone in a leaf whose arena it covers
+    x <- 260000 + 1000 * 0:19
+    nan_rects <- rbind(
+        gintervals.2d("chr1", 0, 250000, "chr1", 250000, 500000),
+        gintervals.2d("chr1", x, x + c(10, 500), "chr1", x - 255000, x - 255000 + c(700, 20))
+    )
+    gtrack.2d.create("rects_nan", "", nan_rects, c(1.5, rep(c(2, NaN, -3.25, 7), 5)))
+    expect_equal(sum(is.nan(gextract("rects_nan", gintervals.2d("chr1"))$rects_nan)), 5)
+
+    bands <- list(NULL, NULL, NULL, c(-50000, 50000), c(-200000, -1000), c(1000, 400000), c(-3, 7))
+    tracks <- c("rects", "rects_sub", "points_sub", "points", "rects_nan")
+    for (track in tracks) {
+        for (func in c("area", "weighted.sum", "min", "max", "avg")) gvtrack.create(paste0("v_", func), track, func)
+        gvtrack.create("v_shift", track, "weighted.sum")
+        gvtrack.iterator.2d("v_shift", sshift1 = -3000, eshift1 = 2000, sshift2 = -500, eshift2 = 4000)
+        gvtrack.create("v_exists", track, "exists")
+        gvtrack.create("v_other", sample(setdiff(tracks, track), 1), "max")
+        rows <- 0
+        for (k in 1:40) {
+            scope <- if (track == "rects_nan" && k %% 2) gintervals.2d("chr1") else random_scope()
+            band <- bands[[sample(length(bands), 1)]]
+            calls <- list(
+                function() gextract(track, "v_area", "v_weighted.sum", "v_min", "v_max", "v_avg", scope, iterator = track, band = band),
+                function() gextract(paste0(track, " + v_shift"), "v_other", scope, iterator = track, band = band, colnames = c("a", "b")),
+                function() gextract("v_avg", "v_exists", scope, iterator = track, band = band),
+                function() gsummary("v_weighted.sum", scope, iterator = track, band = band),
+                function() gquantiles(track, c(0.2, 0.5, 0.9), scope, band = band)
+            )
+            for (i in seq_along(calls)) {
+                from_objects <- calls[[i]]()
+                if (!identical(from_objects, whole_pair(calls[[i]]()))) {
+                    fail(sprintf("%s, scope %d, call %d: the values differ from those of the queries", track, k, i))
+                }
+                if (i == 1) rows <- rows + NROW(from_objects)
+            }
+        }
+        expect_gte(rows, if (track == "rects_nan") 100 else 300)
+    }
+})
+
+# Many disjoint intervals: cells of a grid over a chromosome pair, whole (so that they share edges) or shrunk
+grid_scope <- function(chrom1, chrom2, n) {
+    cell <- sample(c(700, 4000, 2^14, 31250), 1)
+    n1 <- floor(scope_query_sizes[[chrom1]] / cell)
+    n2 <- floor(scope_query_sizes[[chrom2]] / cell)
+    i <- sample(n1, 3 * n, TRUE) - 1
+    j <- if (chrom1 == chrom2 && runif(1) < 0.5) pmin(n2 - 1, pmax(0, i + sample(-3:3, 3 * n, TRUE))) else sample(n2, 3 * n, TRUE) - 1
+    cells <- unique(data.frame(i = i, j = j))
+    cells <- cells[seq_len(min(n, nrow(cells))), ]
+    cut <- function() if (runif(1) < 0.5) 0 else floor(runif(nrow(cells)) * cell / 3)
+    data.frame(
+        chrom1 = chrom1, start1 = cells$i * cell + cut(), end1 = (cells$i + 1) * cell - cut(),
+        chrom2 = chrom2, start2 = cells$j * cell + cut(), end2 = (cells$j + 1) * cell - cut()
+    )
+}
+
+test_that("many scattered scope intervals give the rows of the whole pair, in their order", {
+    local_scope_query_db()
+    withr::local_options(gmultitasking = FALSE)
+    withr::local_seed(60427)
+    bands <- list(NULL, NULL, c(-50000, 50000), c(-200000, -1000), c(1000, 400000), c(-3, 7))
+    pairs <- list(
+        rects = list(c("chr1", "chr1"), c("chr1", "chr2"), c("chrX", "chr1")),
+        rects_sub = list(c("chr1", "chr1"), c("chr1", "chr2"), c("chrX", "chr1")),
+        points_sub = list(c("chr1", "chr1"), c("chr1", "chr2"), c("chr2", "chr2")),
+        points = list(c("chr1", "chr1"), c("chr1", "chr2"), c("chr2", "chr2"))
+    )
+    for (track in names(pairs)) {
+        gvtrack.create("v_ws", track, "weighted.sum")
+        rows <- 0
+        for (k in 1:40) {
+            scope <- do.call(rbind, lapply(sample(pairs[[track]], sample(2, 1)), function(pair) {
+                grid_scope(pair[1], pair[2], sample(c(2, 10, 60, 250), 1))
+            }))
+            scope <- scope[sample(nrow(scope)), ]
+            band <- bands[[sample(length(bands), 1)]]
+            scoped <- gextract(track, "v_ws", scope, iterator = track, band = band)
+            whole <- whole_pair(gextract(track, "v_ws", scope, iterator = track, band = band))
+            if (!identical(scoped, whole)) {
+                fail(sprintf("%s, scope %d: the rows differ from those of the whole pair", track, k))
+            }
+            rows <- rows + NROW(scoped)
+        }
+        expect_gte(rows, 300)
+    }
+})
+
+test_that("the part of a 2D track between scope intervals far apart is not read", {
+    db <- local_scope_query_db()
+    withr::local_options(gmultitasking = FALSE)
+    # Quads of more than gtrack.chunk.size bytes are chunks of their own
+    grid <- expand.grid(x = seq(500, 499999, 1000), y = seq(500, 499999, 1000))
+    withr::with_options(list(gtrack.chunk.size = 10000), {
+        gtrack.2d.create("corrupt", "", gintervals.2d("chr1", grid$x, grid$x + 100, "chr1", grid$y, grid$y + 100), grid$x %% 7)
+    })
+    # Two corners of the pair: the box around them is the whole pair
+    scope <- rbind(
+        gintervals.2d("chr1", 0, 60000, "chr1", 0, 60000),
+        gintervals.2d("chr1", 440000, 500000, "chr1", 440000, 500000)
+    )
+    intact <- gextract("corrupt", scope)
+    expect_equal(nrow(intact), 7200)
+
+    # The file starts with chunks of the first quad (NW), which the scope does not reach: damage their sizes
+    path <- file.path(db, "tracks", "corrupt.track", "chr1-chr1")
+    con <- file(path, "r+b")
+    seek(con, 20, rw = "write")
+    writeBin(raw(8), con)
+    close(con)
+
+    expect_identical(gextract("corrupt", scope), intact)
+    expect_error(whole_pair(gextract("corrupt", scope)), "Invalid chunk size")
 })
