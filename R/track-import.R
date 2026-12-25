@@ -656,7 +656,7 @@ gtrack.import_set <- function(description = NULL, path = NULL, binsize = NULL, t
                 files <- Sys.glob(path)
             }
 
-            files <- files[!file.info(files)$isdir]
+            files <- files[!file.info(files, extra_cols = FALSE)$isdir]
             if (!length(files)) {
                 stop("No files to import. Exiting.", call. = FALSE)
             }

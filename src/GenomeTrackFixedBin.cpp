@@ -1384,7 +1384,7 @@ void GenomeTrackFixedBin::read_header_at_current_pos_(BufferedFile &bf)
 		TGLError<GenomeTrackFixedBin>("Invalid fixed-bin header in %s", bf.file_name().c_str());
 }
 
-void GenomeTrackFixedBin::init_read_metadata(const char *filename, int chromid)
+void GenomeTrackFixedBin::init_read_metadata(const char *filename, int chromid, const ChromFiles *files)
 {
 	// Fast metadata-only path. Used by the create_expr_iterator validation
 	// loop, which iterates every chromosome of every track but only consumes
@@ -1402,10 +1402,18 @@ void GenomeTrackFixedBin::init_read_metadata(const char *filename, int chromid)
 		return;
 	}
 
-	struct stat file_st;
-	if (stat(filename, &file_st) != 0)
-		TGLError<GenomeTrackFixedBin>("%s", strerror(errno));
-	const uint64_t total_bytes = file_st.st_size;
+	uint64_t total_bytes;
+	if (files) {
+		int64_t size = files->size(chromid);
+		if (size < 0)
+			TGLError<GenomeTrackFixedBin>("%s", strerror((int)-size));
+		total_bytes = size;
+	} else {
+		struct stat file_st;
+		if (stat(filename, &file_st) != 0)
+			TGLError<GenomeTrackFixedBin>("%s", strerror(errno));
+		total_bytes = file_st.st_size;
+	}
 
 	// bin_size is invariant across chromosomes of one track. Read it once;
 	// reuse on subsequent chromosomes of the same gtrack_fbin instance.

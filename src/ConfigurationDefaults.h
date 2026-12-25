@@ -37,8 +37,10 @@ constexpr double DEFAULT_MULTITASK_MAX_RECORDS_FACTOR = 64.0;
 // Min genomic scope per parallel process (base pairs)
 constexpr uint64_t DEFAULT_MIN_SCOPE4PROCESS = 10000;
 
-// Min sequence workload per parallel process (for gseq.pwm, gseq.kmer)
-constexpr uint64_t DEFAULT_MIN_SEQS_WORK4PROCESS = 100000;
+// Min sequence workload per parallel process of gseq.pwm, in bases x PSSM rows x strands (four
+// times that in "lse" mode): the scoring that takes as long as starting a process and collecting
+// its results, about 3.5 ms. See C_gseq_pwm_multitask for the number of processes it gives.
+constexpr uint64_t DEFAULT_MIN_SEQS_WORK4PROCESS = 6500000;
 
 // Buffer size for high-precision quantile edge values
 constexpr uint64_t DEFAULT_QUANTILE_EDGE_DATA_SIZE = 100000;

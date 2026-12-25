@@ -69,10 +69,22 @@
 
 ### Performance
 
+* `gintervals.rm()` of a small interval set, and saving over one, no longer start a process to remove its file.
+* Functions that take a named interval set (`gintervals.load()`, the set operations, `gextract()` and others) no longer look up the names of the owner and the group of its file, which took about 0.5 ms per call where users are listed on a network server.
+* `gseq.kmer.dist()` is several times faster (the whole human genome at `k = 6` in 5 s instead of 37 s); results are unchanged.
+* `gseq.pwm()` starts only as many processes as its sequences are worth, and one for a small input: scoring up to tens of thousands of sequences, as in a loop over a motif library, is several times faster. Results are unchanged.
+* Calls on dense tracks (`gextract()`, `gsummary()`, `gscreen()` and others) and `gtrack.info()` start 2-5 times faster in a genome with hundreds of contigs, such as hg38 with its 455.
+* `gtrack.exists()`, `gvtrack.create()` and the other functions that take a track name look it up several times faster in a database of many tracks.
+* Writes of track attributes, track variables and the other metadata files are 10-15% faster on a network file system.
+* Calls that do little work (set operations on a few intervals, `gvtrack.create()`, `gtrack.info()`) have less fixed overhead.
 * Scattered intervals of dense tracks and of the sequence (`gextract()`, `gextract.windows()`, `gseq.extract()`, `gseq.onehot()`) read several times faster when their files are not in the page cache, as on a network file system.
 * A region of a 2D track is read without reading the rest of its chromosome pair, so extracting it takes less time and memory.
+* Scans of a rectangles or points 2D track over its own contacts (`gextract()`, `gquantiles()`, `gsummary()`, `gcis_decay()`) are several times faster.
+* A 2D track read at the contacts of another 2D track, or through shifted 2D virtual tracks, takes up to a fifth less time.
 * `gtrack.import()` reads, unzips and writes a file a block at a time: its memory no longer grows with the file, and compressed text is not unzipped to disk first.
 * A single `avg`, `nearest`, `min` or `max` virtual track of a dense track with `sshift`/`eshift` wider than the iterator's step is computed from the previous window instead of reading each window whole: 7 to 11 times faster for a 10 kb window over 20 bp bins; the values are unchanged.
+* Multitasked scans (`gsummary()`, `gdist()`, `gquantiles()`, `gscreen()` and others) are 15 to 25% faster; results are unchanged.
+* `gextract(file = )` writes a tab-delimited file 1.5 to 4 times faster; the file is unchanged.
 
 # misha 5.24.0
 

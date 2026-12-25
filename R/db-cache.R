@@ -389,7 +389,7 @@ gdb.reload <- function(rescan = TRUE) {
         assign("GTRACK_DATASET", track_db, envir = .misha)
         restore <- function() {
             track_db <- get("GTRACK_DATASET", envir = .misha)
-            if (!is.null(track_db) && !(track %in% names(track_db)) && track %in% get("GTRACKS", envir = .misha)) {
+            if (!is.null(track_db) && !(track %in% names(track_db)) && .gtrack_listed(track)) {
                 track_db[[track]] <- existing_db
                 assign("GTRACK_DATASET", track_db, envir = .misha)
             }
@@ -760,12 +760,12 @@ gdb.reload <- function(rescan = TRUE) {
         # a stale lock is broken and the lock taken again at once; on every other path (held, or a
         # break that failed: a root that cannot be written) the deadline is checked and the next
         # attempt waits
-        mtime <- file.info(path)$mtime
+        mtime <- file.info(path, extra_cols = FALSE)$mtime
         if (!is.na(mtime) && is.null(clock_offset)) {
             clock_offset <- 0
             probe <- paste0(path, ".clock.", .gdb.host_tag(), "-", Sys.getpid(), "-", basename(tempfile("")))
             if (isTRUE(suppressWarnings(file.create(probe)))) {
-                fs_now <- file.info(probe)$mtime
+                fs_now <- file.info(probe, extra_cols = FALSE)$mtime
                 host_now <- Sys.time()
                 unlink(probe)
                 if (!is.na(fs_now)) {
@@ -797,7 +797,7 @@ gdb.reload <- function(rescan = TRUE) {
     if (!suppressWarnings(file.rename(path, moved))) {
         return(invisible(FALSE))
     }
-    same <- isTRUE(as.numeric(file.info(moved)$mtime) == as.numeric(mtime)) &&
+    same <- isTRUE(as.numeric(file.info(moved, extra_cols = FALSE)$mtime) == as.numeric(mtime)) &&
         (is.null(held) || identical(read_lock(moved), held))
     if (!same && !file.exists(path) && suppressWarnings(file.rename(moved, path))) {
         return(invisible(FALSE))

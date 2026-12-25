@@ -155,7 +155,7 @@ gdb.create <- function(groot = NULL, fasta = NULL, genes.file = NULL, annots.fil
                 # Use chromosome names as-is (no chr prefix)
                 seq.files <- paste(chroms, ".seq", sep = "")
                 seq.files <- paste(paste(groot, "seq", sep = "/"), seq.files, sep = "/")
-                chrom.sizes <- data.frame(chrom = chroms, size = file.info(seq.files)$size)
+                chrom.sizes <- data.frame(chrom = chroms, size = file.info(seq.files, extra_cols = FALSE)$size)
             }
 
             .gwith_umask(utils::write.table(chrom.sizes, paste(groot, "chrom_sizes.txt", sep = "/"), quote = FALSE, sep = "\t", col.names = FALSE, row.names = FALSE))

@@ -55,7 +55,8 @@ public:
 	// and only stat() subsequent files for size. With many tracks × many
 	// chromosomes this dominated gextract setup time even after MAP_POPULATE
 	// was removed.
-	void init_read_metadata(const char *filename, int chromid);
+	// files: the files of the track, which then give the size of the file (ChromFiles::size).
+	void init_read_metadata(const char *filename, int chromid, const ChromFiles *files = NULL);
 
 	// a dependent object reads through its master and has no bin size of its own
 	unsigned get_bin_size() const { return m_master_obj ? m_master_obj->get_bin_size() : m_bin_size; }
