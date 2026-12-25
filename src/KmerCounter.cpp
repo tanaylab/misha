@@ -1,6 +1,8 @@
 #include "KmerCounter.h"
+#include "GenomeUtils.h"
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstring>
 #include <limits>
 
@@ -17,6 +19,8 @@ KmerCounter::KmerCounter(const std::string &kmer, const std::string &genome_root
     // Convert kmer to uppercase
     std::transform(m_kmer.begin(), m_kmer.end(), m_kmer.begin(),
                    [](unsigned char c) { return std::toupper(c); });
+    m_kmer_reversed.assign(m_kmer.rbegin(), m_kmer.rend());
+    init_tables();
 }
 
 KmerCounter::KmerCounter(const std::string &kmer, GenomeSeqFetch* shared_seqfetch,
@@ -32,6 +36,18 @@ KmerCounter::KmerCounter(const std::string &kmer, GenomeSeqFetch* shared_seqfetc
     // Convert kmer to uppercase
     std::transform(m_kmer.begin(), m_kmer.end(), m_kmer.begin(),
                    [](unsigned char c) { return std::toupper(c); });
+    m_kmer_reversed.assign(m_kmer.rbegin(), m_kmer.rend());
+    init_tables();
+}
+
+void KmerCounter::init_tables()
+{
+    for (int c = 0; c < 256; c++)
+    {
+        m_upper[c] = static_cast<unsigned char>(std::toupper(c));
+        m_rc_upper[c] = static_cast<unsigned char>(
+            std::toupper(static_cast<unsigned char>(basepair2complementary(static_cast<char>(c)))));
+    }
 }
 
 double KmerCounter::score_interval(const GInterval &interval, const GenomeChromKey &chromkey)
@@ -45,32 +61,10 @@ double KmerCounter::score_interval(const GInterval &interval, const GenomeChromK
     // Calculate appropriate interval based on extension setting
     GInterval fetch_interval = calculate_expanded_interval(interval, chromkey, m_kmer.length());
 
-    // Calculate total counts from both strands if necessary
+    // The counts of the strands requested, from one read of the forward strand
     size_t total_count = 0;
-
-    // Count the forward strand if requested
-    if (m_strand == 0 || m_strand == 1)
-    {
-        // Forward strand processing (strand = 1)
-        GInterval forward_interval = fetch_interval;
-        forward_interval.strand = 1;
-
-        size_t forward_count = 0;
-        count_in_interval(forward_interval, chromkey, interval, forward_count);
-        total_count += forward_count;
-    }
-
-    // Count the reverse strand if requested
-    if (m_strand == 0 || m_strand == -1)
-    {
-        // Reverse strand processing (strand = -1)
-        GInterval reverse_interval = fetch_interval;
-        reverse_interval.strand = -1;
-
-        size_t reverse_count = 0;
-        count_in_interval(reverse_interval, chromkey, interval, reverse_count);
-        total_count += reverse_count;
-    }
+    count_in_interval(fetch_interval, chromkey, interval, m_strand == 0 || m_strand == 1,
+                      m_strand == 0 || m_strand == -1, total_count);
 
     // Return appropriate value based on mode
     if (m_mode == FRACTION)
@@ -98,26 +92,68 @@ size_t KmerCounter::possible_positions(const GInterval &interval, const GenomeCh
     return m_strand == 0 ? 2 * per_strand : per_strand;
 }
 
+// The number of starts in [from, to) at which the bases of seq, read through table, spell pattern
+// (k bytes); to + k - 1 is at most the length of seq
+static size_t count_matches(const unsigned char *seq, const unsigned char *table, const unsigned char *pattern,
+                            size_t k, size_t from, size_t to)
+{
+    if (from >= to)
+        return 0;
+
+    // The last bytes of the pattern (up to 8) are compared as one number that slides along the sequence;
+    // the bytes of a longer pattern before them are compared where those match
+    const size_t tail = std::min<size_t>(k, 8);
+    const size_t head = k - tail;
+    const uint64_t mask = tail == 8 ? ~uint64_t(0) : ((uint64_t(1) << (8 * tail)) - 1);
+    uint64_t key = 0;
+    for (size_t j = head; j < k; j++)
+        key = (key << 8) | pattern[j];
+
+    size_t count = 0;
+    uint64_t window = 0;
+    const unsigned char *p = seq + from + head;      // the tail of the start `from`
+    for (size_t j = 0; j + 1 < tail; j++)
+        window = (window << 8) | table[p[j]];
+    p += tail - 1;
+    if (head == 0)
+    {
+        for (size_t pos = from; pos < to; pos++, p++)
+        {
+            window = (window << 8) | table[*p];
+            count += (window & mask) == key;
+        }
+        return count;
+    }
+    for (size_t pos = from; pos < to; pos++, p++)
+    {
+        window = (window << 8) | table[*p];
+        if ((window & mask) != key)
+            continue;
+        size_t j = 0;
+        while (j < head && table[seq[pos + j]] == pattern[j])
+            j++;
+        count += j == head;
+    }
+    return count;
+}
+
 void KmerCounter::count_in_interval(const GInterval &fetch_interval, const GenomeChromKey &chromkey,
-                                   const GInterval &original_interval, size_t &count)
+                                   const GInterval &original_interval, bool forward, bool reverse, size_t &count)
 {
     count = 0;
-    std::vector<char> seq;
     try
     {
-        m_seqfetch_ptr->read_interval(fetch_interval, chromkey, seq);
+        GInterval forward_interval = fetch_interval;
+        forward_interval.strand = 1;
+        m_seqfetch_ptr->read_interval(forward_interval, chromkey, m_seq);
 
         // If sequence is too short to contain even one kmer
-        if (seq.size() < m_kmer.length())
+        const size_t len = m_seq.size();
+        const size_t kmer_len = m_kmer.length();
+        if (len < kmer_len)
         {
             return;
         }
-
-        std::string target(seq.begin(), seq.end());
-
-        // Convert target to uppercase for case-insensitive matching
-        std::transform(target.begin(), target.end(), target.begin(),
-                       [](unsigned char c) { return std::toupper(c); });
 
         // Calculate the relative position in the fetched sequence that corresponds
         // to the start of the original interval
@@ -129,30 +165,37 @@ void KmerCounter::count_in_interval(const GInterval &fetch_interval, const Genom
 
         // Calculate the end position in the fetched sequence that corresponds
         // to the end of the original interval
-        size_t original_end_pos = target.length();
+        size_t original_end_pos = len;
         if (fetch_interval.end > original_interval.end)
         {
             original_end_pos = original_end_pos - (fetch_interval.end - original_interval.end);
         }
 
-        // Ensure positions are within valid range
-        original_end_pos = std::min(original_end_pos, target.length());
-
-        // Count occurrences of kmer in the sequence
-        // Only count kmers whose start position falls within the original interval
-        const char* target_data = target.data();
-        const char* kmer_data = m_kmer.data();
-        const size_t kmer_len = m_kmer.length();
-
-        for (size_t pos = original_start_pos;
-             pos < original_end_pos && pos <= target.length() - kmer_len;
-             pos++)
+        // Ensure positions are within valid range: only kmers that start within the original interval
+        // and fit in the sequence are counted
+        original_end_pos = std::min(original_end_pos, len - kmer_len + 1);
+        if (original_start_pos >= original_end_pos)
         {
-            // Use memcmp for faster fixed-length comparison
-            if (std::memcmp(target_data + pos, kmer_data, kmer_len) == 0)
-            {
-                count++;
-            }
+            return;
+        }
+
+        const unsigned char *seq = reinterpret_cast<const unsigned char *>(m_seq.data());
+        const unsigned char *kmer = reinterpret_cast<const unsigned char *>(m_kmer.data());
+
+        // Forward strand: the kmer in the sequence, whatever its case
+        if (forward)
+        {
+            count += count_matches(seq, m_upper, kmer, kmer_len, original_start_pos, original_end_pos);
+        }
+
+        // Reverse strand: the kmer in the reverse complement of the sequence read, at the same offsets
+        // from its start. It lies there at offset pos where the sequence read spells, base by base
+        // complemented, the reversed kmer at offset len - kmer_len - pos.
+        if (reverse)
+        {
+            count += count_matches(seq, m_rc_upper, reinterpret_cast<const unsigned char *>(m_kmer_reversed.data()),
+                                   kmer_len, len - kmer_len - (original_end_pos - 1),
+                                   len - kmer_len - original_start_pos + 1);
         }
     }
     catch (TGLException &e)
