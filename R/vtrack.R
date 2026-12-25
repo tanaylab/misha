@@ -2206,8 +2206,8 @@ gvtrack.filter <- function(vtrack = NULL, filter = NULL) {
 
 
 # The masks of filters given as the name of an intervals set that is kept in one file: the
-# canonic intervals and the key of the set, by its file. A mask is reused only while the size
-# and the modification time of the file are those it was read with, so a set that was saved
+# canonic intervals and the key of the set, by its file. A mask is reused only while the size,
+# the modification and change times and the identity of the file are those it was read with, so a set that was saved
 # again is read again. Sets of more than a million intervals are not kept.
 .gvtrack_filter_set_file <- function(filter) {
     if (!is.character(filter) || length(filter) != 1 || !(filter %in% get("GINTERVS", envir = .misha))) {
@@ -2218,7 +2218,7 @@ gvtrack.filter <- function(vtrack = NULL, filter = NULL) {
     if (is.na(info$size) || isTRUE(info$isdir)) {
         return(NULL)
     }
-    list(id = paste(get("GWD", envir = .misha), path, sep = "\n"), stamp = c(info$size, as.numeric(info$mtime)))
+    list(id = paste(get("GWD", envir = .misha), path, sep = "\n"), stamp = .gfasta_stamp(path))
 }
 
 .gvtrack_filter_of_set <- function(file) {
