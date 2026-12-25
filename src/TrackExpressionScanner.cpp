@@ -252,6 +252,9 @@ void TrackExprScanner::check(const vector<string> &track_exprs, GIntervalsFetche
 			parsed_expr = rprotect_ptr(R_ParseVector(expr, -1, &status, R_NilValue));
 			if (status != PARSE_OK)
     			verror("R parsing of expression \"%s\" failed", m_track_exprs[iexpr].c_str());
+			// the ones after the first would not be evaluated
+			if (Rf_length(parsed_expr) > 1)
+				verror("Track expression \"%s\" is more than one R expression", m_track_exprs[iexpr].c_str());
 			// m_eval_exprs holds R_NilValue for expressions that need no R
 			// evaluation, so an expression that PARSES to NULL - "NULL",
 			// "invisible(NULL)", "if (FALSE) 1" - is indistinguishable from that
