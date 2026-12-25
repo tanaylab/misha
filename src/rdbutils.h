@@ -511,7 +511,9 @@ static inline int fclose_synced(FILE *fp) {
 // gmax.data.size asks for; the "Result size exceeded" error then says so.
 void prepare4multitasking(uint64_t res_const_size, uint64_t res_var_size, uint64_t max_res_size, uint64_t max_mem_usage, unsigned num_planned_kids, bool res_size_from_ram = false);
 
-pid_t launch_process();
+// stagger: the kid waits its turn before it starts (see RdbInitializer::launch_process). false for kids that
+// read no files.
+pid_t launch_process(bool stagger = true);
 
 // num_results: see IntervUtils::distribute_task()
 void wait_for_kids(IntervUtils &iu, unsigned num_results = 1);
@@ -798,7 +800,7 @@ private:
 	static void    sigint_handler(int);
 	static void    sigchld_handler(int);
 	static void    prepare4multitasking(uint64_t res_const_size, uint64_t res_var_size, uint64_t max_res_size, uint64_t max_mem_usage, unsigned num_planned_kids, bool res_size_from_ram = false);
-	static pid_t   launch_process();
+	static pid_t   launch_process(bool stagger = true);
     static void    check_kids_state(bool ignore_errors);
 	static void    wait_for_kids(rdb::IntervUtils &iu, unsigned num_results);
 	static void    sleep_until_signal(int64_t delay_msec);
@@ -889,7 +891,7 @@ private:
 	friend void rdb::rerror(const char *fmt, ...);
 	friend void rdb::verror(const char *fmt, ...);
 	friend void rdb::prepare4multitasking(uint64_t res_const_size, uint64_t res_var_size, uint64_t max_res_size, uint64_t max_mem_usage, unsigned num_planned_kids, bool res_size_from_ram);
-	friend pid_t rdb::launch_process();
+	friend pid_t rdb::launch_process(bool stagger);
 	friend void rdb::wait_for_kids(rdb::IntervUtils &iu, unsigned num_results);
 	friend int rdb::get_num_kids();
 	friend void rdb::update_progress(unsigned char progress);
@@ -998,7 +1000,7 @@ inline void rdb::prepare4multitasking(uint64_t res_const_size, uint64_t res_var_
 	RdbInitializer::prepare4multitasking(res_const_size, res_var_size, max_res_size, max_mem_usage, num_planned_kids, res_size_from_ram);
 }
 
-inline pid_t rdb::launch_process() { return RdbInitializer::launch_process(); }
+inline pid_t rdb::launch_process(bool stagger) { return RdbInitializer::launch_process(stagger); }
 
 inline void rdb::wait_for_kids(IntervUtils &iu, unsigned num_results) { RdbInitializer::wait_for_kids(iu, num_results); }
 

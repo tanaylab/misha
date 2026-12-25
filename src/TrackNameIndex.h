@@ -26,6 +26,9 @@ public:
 	// caller that keeps the index while other code may ask for it again holds the pointer.
 	static std::shared_ptr<const TrackNameIndex> gtracks(SEXP gtracks);
 
+	// Whether the index kept between calls is of the vector `gtracks`
+	static bool gtracks_indexed(SEXP gtracks);
+
 	// Positions (0-based) of `name` in the vector, or NULL
 	const std::vector<int> *find(const std::string &name) const;
 
