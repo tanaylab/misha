@@ -714,22 +714,20 @@ SEXP gtrack_liftover(SEXP _track,
 		bool no_src_chroms = src_indexed ?
 			all_of(src_chainid2genomeid.begin(), src_chainid2genomeid.end(), [](int id) { return id < 0; }) :
 			all_of(src_files.files().begin(), src_files.files().end(), [](const GenomeTrack::ChromFiles::File &f) { return f.chromid < 0 && f.chromid1 < 0; });
-		// then a file of a source with a file per chromosome, which gives the type and the bin size
+		// then a file of a source with a file per chromosome, which gives the bin size
 		string src_any_file;
-		GenomeTrack::Type src_track_type = GenomeTrack::NUM_TYPES;
+		GenomeTrack::Type src_track_type;
 
-		if (no_src_chroms && !src_indexed) {
-			for (const GenomeTrack::ChromFiles::File &file : src_files.files()) {
-				try {
-					string path = src_files.dir() + "/" + file.name;
-					src_track_type = GenomeTrack::s_read_type(path.c_str());
-					src_any_file = path;
-					break;
-				} catch (TGLException &) {  // not a track file (notes, ...)
-				}
-			}
-		}
-		if (src_any_file.empty())
+		if (no_src_chroms && !src_indexed && Rf_isString(_src_chroms)) {
+			// the files are found by the chromosomes of the database that holds the track
+			GenomeChromKey db_chromkey;
+			for (int i = 0; i < Rf_length(_src_chroms); ++i)
+				db_chromkey.add_chrom(CHAR(STRING_ELT(_src_chroms, i)), numeric_limits<int64_t>::max());
+			const GenomeTrack::ChromFiles db_files(db_chromkey, src_track_dir);
+			src_track_type = GenomeTrack::get_type(db_files);
+			if (GenomeTrack::is_1d(src_track_type) && !db_files.chromids().empty())
+				src_any_file = db_files.path(db_files.chromids().front());
+		} else
 			src_track_type = GenomeTrack::get_type(src_files);
 		if (no_src_chroms) {
 			char msg[1000];

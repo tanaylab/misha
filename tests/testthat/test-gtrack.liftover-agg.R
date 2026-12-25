@@ -1081,6 +1081,7 @@ test_that("gtrack.liftover by a chain that names no source chromosome warns and 
                 info <- paste(track, "source indexed", src_indexed, "target indexed", tgt_indexed)
                 src_dir <- file.path(source_db, "tracks", paste0(track, ".track"))
                 expect_equal(file.exists(file.path(src_dir, "track.idx")), src_indexed, info = info)
+                writeLines("not a file of the track", file.path(src_dir, "README.txt"))
                 expect_warning(gtrack.liftover("none_lifted", "x", src_dir, chain), "None of the source track's chromosomes is a source chromosome of the chain \\(for example other\\)")
                 expect_equal(gtrack.info("none_lifted")$type, types[[track]], info = info)
                 if (types[[track]] %in% c("dense", "sparse")) {
