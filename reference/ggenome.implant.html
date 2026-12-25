@@ -106,7 +106,11 @@ the output FASTA using <code>gdb.create</code>.</p></dd>
 
 <dt id="arg-overwrite">overwrite<a class="anchor" aria-label="anchor" href="#arg-overwrite"></a></dt>
 <dd><p>Logical. If <code>TRUE</code>, overwrite existing output file
-and replace an existing <code>trackdb_path</code>. Default: <code>FALSE</code>.</p></dd>
+and replace an existing <code>trackdb_path</code>. Default: <code>FALSE</code>. Both
+are replaced only once the new ones are complete, so a call that fails
+leaves them as they were. An <code>output</code> that is <code>genome_fasta</code>,
+<code>donor</code> or a file of the current database (or whose <code>.fai</code>
+is), also through a link, is an error.</p></dd>
 
 </dl></div>
     <div class="section level2">

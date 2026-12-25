@@ -59,7 +59,11 @@ ggenome.implant(
 - overwrite:
 
   Logical. If `TRUE`, overwrite existing output file and replace an
-  existing `trackdb_path`. Default: `FALSE`.
+  existing `trackdb_path`. Default: `FALSE`. Both are replaced only once
+  the new ones are complete, so a call that fails leaves them as they
+  were. An `output` that is `genome_fasta`, `donor` or a file of the
+  current database (or whose `.fai` is), also through a link, is an
+  error.
 
 ## Value
 

@@ -70,7 +70,23 @@
 </ul></div>
 <div class="section level4">
 <h4 id="fixes-development-version">Fixes<a class="anchor" aria-label="anchor" href="#fixes-development-version"></a></h4>
-<ul><li>Converting one database, track or interval set to the indexed format in two sessions at once no longer loses its sequence, values or intervals: one session waits for the other.</li>
+<ul><li>
+<strong>Behavior fix:</strong> <code><a href="../reference/ggenome.implant.html">ggenome.implant()</a></code> stops on a FASTA record whose header has no name (<code>&gt; chr1</code>) or on bases before the first record; their bases were added to the record after them, which moved every coordinate of that chromosome.</li>
+<li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gsynth.save.html">gsynth.save()</a></code> writes the breaks of the model so that they read back exactly; breaks taken from track values (quantiles) moved, and bins of the loaded model held another stratum.</li>
+<li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gsynth.score.html">gsynth.score()</a></code> takes a bin as sparse only when it has no context at all; with <code>pseudocount = 0</code> one context the bin never saw made the whole bin sparse.</li>
+<li>
+<code>gsynth.score(overwrite = TRUE)</code> keeps the existing track if scoring its replacement fails.</li>
+<li>
+<strong>Behavior fix:</strong> <code><a href="../reference/ggenome.implant.html">ggenome.implant()</a></code> and <code><a href="../reference/ggenome.transplant.html">ggenome.transplant()</a></code> refuse an output that is a file they read (the reference FASTA, the donor, their <code>.fai</code>) or a file of the current database; the reference was emptied and then deleted.</li>
+<li>
+<code><a href="../reference/ggenome.implant.html">ggenome.implant()</a></code> replaces its output, its <code>.fai</code> and an existing <code>trackdb_path</code> only once the new ones are complete, and reports a failed write (a full disk, a quota) instead of returning with a truncated FASTA.</li>
+<li>
+<code>gsynth.replace_kmer(output_format = "fasta")</code> reports a failed write instead of leaving a truncated file.</li>
+<li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gsynth.sample.html">gsynth.sample()</a></code> of a model trained with <code>pseudocount = 0</code> draws the base after a context its bin never saw from the model’s base composition; it was always T.</li>
+<li>Converting one database, track or interval set to the indexed format in two sessions at once no longer loses its sequence, values or intervals: one session waits for the other.</li>
 <li>
 <code>gdb.install_intervals(overwrite = TRUE)</code> keeps the existing sets when the new ones cannot be saved, and stops on a gzip file cut short or a RepeatMasker file that is not one.</li>
 <li>
