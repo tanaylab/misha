@@ -39,9 +39,9 @@ from N files (one per chromosome) to just 2 files.
 
 The conversion process:
 
-1.  Creates temporary intervals.dat.tmp and intervals.idx.tmp files
+1.  Writes intervals.dat and intervals.idx under temporary names
 
-2.  Concatenates all per-chromosome files into intervals.dat.tmp
+2.  Concatenates all per-chromosome files into intervals.dat
 
 3.  Builds index with offsets and checksums
 

@@ -46,7 +46,7 @@ The value of `code`.
 gdb.init_examples()
 other <- tempfile()
 gdb.create_linked(other, parent = .misha$GROOT)
-#> Created linked database at /tmp/Rtmp0JxHO9/file1bf53278edb0 (linked to /tmp/Rtmp0JxHO9/trackdb/test)
+#> Created linked database at /tmp/Rtmp4ynGxI/file1cd91f8a8b5a (linked to /tmp/Rtmp4ynGxI/trackdb/test)
 gwith.db(other, gtrack.ls())
 #> NULL
 gtrack.ls()

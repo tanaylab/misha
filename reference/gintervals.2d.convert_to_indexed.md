@@ -45,9 +45,9 @@ The conversion process:
 
 1.  Scans directory for existing per-pair files
 
-2.  Creates temporary intervals2d.dat.tmp and intervals2d.idx.tmp files
+2.  Writes intervals2d.dat and intervals2d.idx under temporary names
 
-3.  Concatenates all per-pair files into intervals2d.dat.tmp
+3.  Concatenates all per-pair files into intervals2d.dat
 
 4.  Builds index with pair offsets and checksums
 

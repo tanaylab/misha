@@ -60,6 +60,23 @@
 
 #### Fixes
 
+- Converting one database, track or interval set to the indexed format
+  in two sessions at once no longer loses its sequence, values or
+  intervals: one session waits for the other.
+- `gdb.install_intervals(overwrite = TRUE)` keeps the existing sets when
+  the new ones cannot be saved, and stops on a gzip file cut short or a
+  RepeatMasker file that is not one.
+- `gdir.rm("link/", recursive = TRUE)` removes the link, not the files
+  it leads to.
+- [`gtrack.mv()`](https://tanaylab.github.io/misha/reference/gtrack.mv.md)
+  no longer deletes a track that another session creates in the
+  directory it leaves empty.
+- The unfinished track of a session that still runs is no longer removed
+  after 24 hours.
+- [`gdb.create()`](https://tanaylab.github.io/misha/reference/gdb.create.md)
+  keeps the chromosome aliases of the loaded database.
+- [`gtrack.attr.import()`](https://tanaylab.github.io/misha/reference/gtrack.attr.import.md)
+  removes an attribute whose value is `NA` instead of storing `"NA"`.
 - A child process of a multitasked call that is ended by SIGTERM from
   outside is an error, as one ended by SIGKILL was;
   [`gsummary()`](https://tanaylab.github.io/misha/reference/gsummary.md),

@@ -83,8 +83,8 @@ with an intervals2d.idx index file. This dramatically reduces file descriptor
 usage, especially for genomes with many chromosomes (N*(N-1)/2 files to just 2).</p>
 <p>Only non-empty pairs are stored in the index, avoiding O(N^2) space overhead.</p>
 <p>The conversion process:</p><ol><li><p>Scans directory for existing per-pair files</p></li>
-<li><p>Creates temporary intervals2d.dat.tmp and intervals2d.idx.tmp files</p></li>
-<li><p>Concatenates all per-pair files into intervals2d.dat.tmp</p></li>
+<li><p>Writes intervals2d.dat and intervals2d.idx under temporary names</p></li>
+<li><p>Concatenates all per-pair files into intervals2d.dat</p></li>
 <li><p>Builds index with pair offsets and checksums</p></li>
 <li><p>Atomically renames temporary files to final names</p></li>
 <li><p>Optionally removes old per-pair files</p></li>

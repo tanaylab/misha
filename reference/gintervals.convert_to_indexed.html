@@ -81,8 +81,8 @@
     <p>The indexed format stores all chromosomes in a single intervals.dat file
 with an intervals.idx index file. This reduces file descriptor usage from
 N files (one per chromosome) to just 2 files.</p>
-<p>The conversion process:</p><ol><li><p>Creates temporary intervals.dat.tmp and intervals.idx.tmp files</p></li>
-<li><p>Concatenates all per-chromosome files into intervals.dat.tmp</p></li>
+<p>The conversion process:</p><ol><li><p>Writes intervals.dat and intervals.idx under temporary names</p></li>
+<li><p>Concatenates all per-chromosome files into intervals.dat</p></li>
 <li><p>Builds index with offsets and checksums</p></li>
 <li><p>Atomically renames temporary files to final names</p></li>
 <li><p>Optionally removes old per-chromosome files</p></li>

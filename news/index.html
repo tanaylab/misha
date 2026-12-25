@@ -70,7 +70,19 @@
 </ul></div>
 <div class="section level4">
 <h4 id="fixes-development-version">Fixes<a class="anchor" aria-label="anchor" href="#fixes-development-version"></a></h4>
-<ul><li>A child process of a multitasked call that is ended by SIGTERM from outside is an error, as one ended by SIGKILL was; <code><a href="../reference/gsummary.html">gsummary()</a></code>, <code><a href="../reference/gscreen.html">gscreen()</a></code> and <code><a href="../reference/gdist.html">gdist()</a></code> returned wrong results.</li>
+<ul><li>Converting one database, track or interval set to the indexed format in two sessions at once no longer loses its sequence, values or intervals: one session waits for the other.</li>
+<li>
+<code>gdb.install_intervals(overwrite = TRUE)</code> keeps the existing sets when the new ones cannot be saved, and stops on a gzip file cut short or a RepeatMasker file that is not one.</li>
+<li>
+<code>gdir.rm("link/", recursive = TRUE)</code> removes the link, not the files it leads to.</li>
+<li>
+<code><a href="../reference/gtrack.mv.html">gtrack.mv()</a></code> no longer deletes a track that another session creates in the directory it leaves empty.</li>
+<li>The unfinished track of a session that still runs is no longer removed after 24 hours.</li>
+<li>
+<code><a href="../reference/gdb.create.html">gdb.create()</a></code> keeps the chromosome aliases of the loaded database.</li>
+<li>
+<code><a href="../reference/gtrack.attr.import.html">gtrack.attr.import()</a></code> removes an attribute whose value is <code>NA</code> instead of storing <code>"NA"</code>.</li>
+<li>A child process of a multitasked call that is ended by SIGTERM from outside is an error, as one ended by SIGKILL was; <code><a href="../reference/gsummary.html">gsummary()</a></code>, <code><a href="../reference/gscreen.html">gscreen()</a></code> and <code><a href="../reference/gdist.html">gdist()</a></code> returned wrong results.</li>
 <li>A misha call that finds no rows, made by a function in a track expression or by the function of <code><a href="../reference/gintervals.mapply.html">gintervals.mapply()</a></code>, no longer ends the child process that makes it, which lost that process’s results.</li>
 <li>The <code>sum</code> virtual track of a Dense track is right after a value over 10^12 times larger than the others has left a sliding window; it stayed wrong to the end of the chromosome.</li>
 <li>
