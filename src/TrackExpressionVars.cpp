@@ -2343,12 +2343,12 @@ void TrackExpressionVars::reset_shared_1d_track_masters()
 	m_shared_1d_track_masters.clear();
 }
 
-shared_ptr<GenomeTrack> TrackExpressionVars::init_1d_track_with_shared_backend(const string &filename, int chromid, GenomeTrack::Type type)
+shared_ptr<GenomeTrack> TrackExpressionVars::init_1d_track_with_shared_backend(const string &filename, int chromid, GenomeTrack::Type type, int dim)
 {
 	if (!is_shared_1d_backend_enabled() || !supports_shared_1d_backend(type))
 		return create_and_init_1d_track(filename, chromid, type);
 
-	const BackendKey backend_key{type, chromid, filename};
+	const BackendKey backend_key{type, chromid, filename, dim};
 
 	shared_ptr<GenomeTrack> master_track;
 	auto imaster = m_shared_1d_track_masters.find(backend_key);
@@ -2384,7 +2384,7 @@ void TrackExpressionVars::start_chrom(const GInterval &interval)
 
 			// For indexed tracks, reuse the persistent backend to avoid
 			// re-mmapping the entire track.dat on every chromosome transition.
-			const IndexedBackendKey idx_key{itrack_n_imdf->type, track_dir, 0};
+			const IndexedBackendKey idx_key{itrack_n_imdf->type, track_dir, Iterator_modifier1D::DIM_NONE};
 			auto idx_it = m_indexed_track_backends.find(idx_key);
 
 			if (idx_it != m_indexed_track_backends.end()) {
@@ -2395,12 +2395,12 @@ void TrackExpressionVars::start_chrom(const GInterval &interval)
 				} else if (itrack_n_imdf->type == GenomeTrack::SPARSE) {
 					static_cast<GenomeTrackSparse *>(master.get())->init_read(filename.c_str(), interval.chromid);
 				}
-				const BackendKey bk{itrack_n_imdf->type, interval.chromid, filename};
+				const BackendKey bk{itrack_n_imdf->type, interval.chromid, filename, Iterator_modifier1D::DIM_NONE};
 				m_shared_1d_track_masters.emplace(bk, master);
 				shared_ptr<GenomeTrack> dependent = create_dependent_1d_track(itrack_n_imdf->type, master);
 				itrack_n_imdf->track = dependent ? dependent : master;
 			} else {
-				shared_ptr<GenomeTrack> new_track = init_1d_track_with_shared_backend(filename, interval.chromid, itrack_n_imdf->type);
+				shared_ptr<GenomeTrack> new_track = init_1d_track_with_shared_backend(filename, interval.chromid, itrack_n_imdf->type, Iterator_modifier1D::DIM_NONE);
 				if (!new_track) {
 					verror("Internal error: track %s of type %s is not supported by 1D iterators",
 						   itrack_n_imdf->name.c_str(), GenomeTrack::TYPE_NAMES[itrack_n_imdf->type]);
@@ -2411,7 +2411,7 @@ void TrackExpressionVars::start_chrom(const GInterval &interval)
 				// Use the cached get_track_index() rather than a fresh stat()
 				// on every chromosome transition.
 				if (GenomeTrack::get_track_index(track_dir) && supports_shared_1d_backend(itrack_n_imdf->type)) {
-					const BackendKey bk{itrack_n_imdf->type, interval.chromid, filename};
+					const BackendKey bk{itrack_n_imdf->type, interval.chromid, filename, Iterator_modifier1D::DIM_NONE};
 					auto master_it = m_shared_1d_track_masters.find(bk);
 					if (master_it != m_shared_1d_track_masters.end()) {
 						m_indexed_track_backends.emplace(idx_key, master_it->second);
@@ -2479,6 +2479,8 @@ void TrackExpressionVars::start_chrom(const GInterval2D &interval)
 				else
 					verror("Internal error: no 2D to 1D conversion for track %s", itrack_n_imdf->name.c_str());
 
+				// Part of the keys below: the DIM1 and DIM2 projections get independent masters
+				const int dim = itrack_n_imdf->imdf1d->dim;
 				const bool track_supports_shared_backend = supports_shared_1d_backend(itrack_n_imdf->type);
 				const bool should_manage_shared_masters = track_supports_shared_backend &&
 					(shared_1d_backend_enabled || !prev_shared_1d_track_masters.empty() || !m_shared_1d_track_masters.empty());
@@ -2492,8 +2494,6 @@ void TrackExpressionVars::start_chrom(const GInterval2D &interval)
 
 				if (chromid != itrack_n_imdf->imdf1d->interval.chromid) {
 					// For indexed tracks, reuse the persistent backend to avoid re-mmapping.
-					// Key includes dim so DIM1/DIM2 projections get independent masters.
-					const int dim = static_cast<int>(itrack_n_imdf->imdf1d->dim);
 					const IndexedBackendKey idx_key{itrack_n_imdf->type, track_dir, dim};
 					auto idx_it = m_indexed_track_backends.find(idx_key);
 
@@ -2503,12 +2503,12 @@ void TrackExpressionVars::start_chrom(const GInterval2D &interval)
 							static_cast<GenomeTrackFixedBin *>(master.get())->init_read(filename.c_str(), chromid);
 						else if (itrack_n_imdf->type == GenomeTrack::SPARSE)
 							static_cast<GenomeTrackSparse *>(master.get())->init_read(filename.c_str(), chromid);
-						const BackendKey bk{itrack_n_imdf->type, chromid, filename};
+						const BackendKey bk{itrack_n_imdf->type, chromid, filename, dim};
 						m_shared_1d_track_masters.emplace(bk, master);
 						shared_ptr<GenomeTrack> dependent = create_dependent_1d_track(itrack_n_imdf->type, master);
 						itrack_n_imdf->track = dependent ? dependent : master;
 					} else {
-						shared_ptr<GenomeTrack> new_track = init_1d_track_with_shared_backend(filename, chromid, itrack_n_imdf->type);
+						shared_ptr<GenomeTrack> new_track = init_1d_track_with_shared_backend(filename, chromid, itrack_n_imdf->type, dim);
 						if (!new_track) {
 							verror("Internal error: track %s of type %s is not supported by 1D iterators (projected from 2D)",
 								   itrack_n_imdf->name.c_str(), GenomeTrack::TYPE_NAMES[itrack_n_imdf->type]);
@@ -2518,7 +2518,7 @@ void TrackExpressionVars::start_chrom(const GInterval2D &interval)
 						// If indexed, add to persistent cache. Use the cached
 						// get_track_index() to avoid a stat() per chromosome.
 						if (GenomeTrack::get_track_index(track_dir) && supports_shared_1d_backend(itrack_n_imdf->type)) {
-							const BackendKey bk{itrack_n_imdf->type, chromid, filename};
+							const BackendKey bk{itrack_n_imdf->type, chromid, filename, dim};
 							auto master_it = m_shared_1d_track_masters.find(bk);
 							if (master_it != m_shared_1d_track_masters.end()) {
 								m_indexed_track_backends.emplace(idx_key, master_it->second);
@@ -2533,7 +2533,7 @@ void TrackExpressionVars::start_chrom(const GInterval2D &interval)
 						}
 					}
 				} else if (should_manage_shared_masters) {
-					const BackendKey backend_key{itrack_n_imdf->type, chromid, filename};
+					const BackendKey backend_key{itrack_n_imdf->type, chromid, filename, dim};
 					auto imaster = m_shared_1d_track_masters.find(backend_key);
 
 					if (imaster != m_shared_1d_track_masters.end()) {
@@ -2544,7 +2544,7 @@ void TrackExpressionVars::start_chrom(const GInterval2D &interval)
 						if (iprev_master != prev_shared_1d_track_masters.end()) {
 							m_shared_1d_track_masters.emplace(backend_key, iprev_master->second);
 						} else {
-							shared_ptr<GenomeTrack> new_track = init_1d_track_with_shared_backend(filename, chromid, itrack_n_imdf->type);
+							shared_ptr<GenomeTrack> new_track = init_1d_track_with_shared_backend(filename, chromid, itrack_n_imdf->type, dim);
 							if (!new_track) {
 								verror("Internal error: track %s of type %s is not supported by 1D iterators (projected from 2D)",
 									   itrack_n_imdf->name.c_str(), GenomeTrack::TYPE_NAMES[itrack_n_imdf->type]);

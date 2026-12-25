@@ -25,6 +25,10 @@
 * **Behavior fix:** `gintervals.summary()` and `gintervals.quantiles()` of a sparse track saved as a big intervals set no longer give the values of a whole chromosome to its first interval.
 * `gdist()`, `gbins.summary()` and `gbins.quantiles()` stop when the breaks define more than 2^31 - 1 bins, instead of crashing.
 * `gintervals.quantiles()` over a 1D and 2D scope with a 2D iterator returns the 2D intervals also in one process.
+* **Wrong windows fixed:** `gextract.windows()` of a list of interval sets of which some have a `strand` column and some do not (such as stranded peaks with an unstranded background) read the minus-strand rows as plus strand, in both `x` and `y`. It also did when one set gave the strand as numbers and another as labels (`"-"`). Now each row is read on its own strand. Extract again what such calls gave: models trained on it saw the minus-strand windows unreversed.
+* **Behavior fix:** `pwm.edit_distance`, `pwm.edit_distance.pos` and `pwm.max.edit_distance` with `max_edits` of 5 or more count the windows that need 5 or more substitutions; most of them came back as `NA`. Calls with `max_indels` were right.
+* **Behavior fix:** `pwm.edit_distance`, `pwm.edit_distance.pos` and `pwm.max.edit_distance` without `max_edits` are right for motifs of about 85 columns and more; their counts were too small.
+* A very large `max_edits` in these virtual tracks (such as `.Machine$integer.max`) means no limit; it ended the R session.
 * Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.
 * **Behavior fix:** the 2D intervals cut to a `band` no longer include one base past its `d2` diagonal. Shifted 2D virtual tracks change slightly.
 * `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.
@@ -70,6 +74,12 @@
 * **Behavior fix:** for data frame sources `min` of infinite values is `Inf` and `max` of `-Inf` values is `-Inf`, not `NaN`.
 * **Behavior fix:** with zeros in the PSSM and `prior = 0`, `gseq.pwm_edits(direction = "below")` counts one substitution to a base of probability 0 as enough; it returned too many edits or no row.
 * **Behavior fix:** `pwm.n_mutations`, `pwm.edit_distance.lse` and `pwm.edit_distance.lse.pos` virtual tracks are right for such PSSMs too, in both directions.
+* **Behavior fix:** virtual tracks of one indexed dense or sparse track projected with `gvtrack.iterator(dim = 1)` and `dim = 2` keep to their own chromosomes; a 2D scan over several chromosome pairs could read one of them from the wrong chromosome.
+* `gextract(file = )` and `gtrack.array.extract(file = )` report a failed write, as on a full disk, also for a small file; it was lost.
+* **Behavior fix:** `gextract()` of the intervals of a 2D track with an iterator of rectangles returns in several processes the `intervalID` it returns in one; it counted from 1 in each process.
+* `gextract()` with an iterator of rectangles and a `band` no longer runs forever when the scope is a 2D track or a big intervals set whose last interval is outside the band.
+* `gextract(intervals_join = "intervals")` keeps the class of `Date`, `POSIXct` and other such columns.
+* **Behavior fix:** a track expression that holds more than one R expression (`"a; b"`) is an error; only the first was evaluated.
 
 ### Performance
 
