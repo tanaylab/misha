@@ -480,6 +480,10 @@
   as on a network file system.
 - A region of a 2D track is read without reading the rest of its
   chromosome pair, so extracting it takes less time and memory.
+- 2D virtual tracks over a grid or many intervals,
+  [`gextract.matrix()`](https://tanaylab.github.io/misha/reference/gextract.matrix.md),
+  and a 2D track read at the contacts of another are 1.3 to 5 times
+  faster.
 - [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md)
   and the other scans of a 2D track over scattered 2D intervals read
   only the contacts the intervals reach, and are many times faster.
