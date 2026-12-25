@@ -1882,12 +1882,18 @@ void TrackExpressionVars::register_track_functions()
 			if (!track1d)
 				verror("vtrack functions 'max.pos.abs' and 'max.pos.relative' can only be used on 1D tracks");
 			track1d->register_function(GenomeTrack1D::MAX_POS);
+			// with a filter the parts are compared by their maxima
+			if (ivar->filter)
+				track1d->register_function(GenomeTrack1D::MAX);
 			break;
 		case Track_var::MIN_POS_ABS:
 		case Track_var::MIN_POS_REL:
 			if (!track1d)
 				verror("vtrack functions 'min.pos.abs' and 'min.pos.relative' can only be used on 1D tracks");
 			track1d->register_function(GenomeTrack1D::MIN_POS);
+			// with a filter the parts are compared by their minima
+			if (ivar->filter)
+				track1d->register_function(GenomeTrack1D::MIN);
 			break;
 		case Track_var::REG_NEAREST:
 			track1d->register_function(GenomeTrack1D::NEAREST);
