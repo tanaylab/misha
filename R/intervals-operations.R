@@ -859,8 +859,8 @@ gintervals.normalize <- function(intervals = NULL, size = NULL, intervals.set.ou
     # Check vector length matches intervals or is one-to-many case
     is_size_vector <- length(size) > 1
     if (is_size_vector) {
-        intervals_temp <- .gscope_expand_2d(rescue_ALLGENOME(intervals, substitute(intervals)))
-        n_intervals <- nrow(intervals_temp)
+        intervals <- .gintervals.load_ext(.gscope_expand_2d(rescue_ALLGENOME(intervals, substitute(intervals))))
+        n_intervals <- nrow(intervals)
         n_sizes <- length(size)
 
         # Valid cases: exact match OR single interval with multiple sizes
@@ -872,7 +872,9 @@ gintervals.normalize <- function(intervals = NULL, size = NULL, intervals.set.ou
         }
     }
 
-    intervals <- .gscope_expand_2d(rescue_ALLGENOME(intervals, substitute(intervals)))
+    if (!is_size_vector) {
+        intervals <- .gscope_expand_2d(rescue_ALLGENOME(intervals, substitute(intervals)))
+    }
     intervals.set.out <- do.call(.gexpr2str, list(substitute(intervals.set.out)), envir = parent.frame())
 
     # Handle one-to-many case: single interval with multiple sizes

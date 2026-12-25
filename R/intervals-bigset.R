@@ -34,8 +34,7 @@
 
     # Check if there are per-chromosome files (from updates) that override the indexed data
     # If per-chromosome files exist, we can't use the fast indexed path
-    intervfname <- sprintf("%s.interv", paste(get("GWD", envir = .misha), gsub("\\.", "/", intervals.set), sep = "/"))
-    files <- list.files(intervfname)
+    files <- list.files(.intervals_dir(intervals.set))
     # Filter out index files and .meta
     chrom_files <- files[!files %in% c("intervals.idx", "intervals.dat", "intervals2d.idx", "intervals2d.dat", ".meta")]
     if (length(chrom_files) > 0) {
@@ -83,10 +82,18 @@
     "chrom1" %in% colnames(.gintervals.big.meta(intervals.set)$stats)
 }
 
+# Puts the big set that .gintervals.big2small() or .gintervals.small2big() moved aside back at path. When that
+# fails too the set stays where it is, and the error says where.
+.gintervals.put_back <- function(intervals.set, aside, path) {
+    unlink(path, recursive = TRUE)
+    if (!.gtrack.writer.rename(aside, path)) {
+        stop(sprintf("Failed to put intervals set %s back in place: it is kept at %s", intervals.set, aside), call. = FALSE)
+    }
+}
+
 .gintervals.big2small <- function(intervals.set) {
-    # We assume that writing the intervals might be a lengthy process.
-    # During this time the process might get interrupted leaving the intervals set in incomplete state.
-    # Even though it's not fully transaction-safe, we prefer to create a temporary file and then move it hoping it's fast enough.
+    # The new file is written in full next to the set, which is moved aside, replaced and only then removed. Any
+    # failure on the way leaves the big set in place.
     path <- gsub(".", "/", intervals.set, fixed = TRUE)
     path <- paste(get("GWD", envir = .misha), path, sep = "/")
     path <- paste(path, ".interv", sep = "")
@@ -94,36 +101,44 @@
     intervals <- .gintervals.load(intervals.set)
     # the attributes, kept inside a big set's directory and next to a small set's file (.gintervals.attr_path)
     attrs <- .gintervals.attr_read(file.path(path, ".iattr"))
-    tmpfilename <- tempfile(".", dirname(path)) # tmpdir = the parent directory of intervals set, otherwise rename might not work
-    # (tmpdir might be at another file system)
-    file.rename(path, tmpfilename)
+    attr_file <- sub("\\.interv$", ".iattr", path)
+    # in the parent directory of the set: a rename does not cross file systems
+    tmpfilename <- tempfile(".", dirname(path))
+    staged <- tempfile(".", dirname(path))
+    moved <- FALSE
+    # Whatever lives at `path` now (a flat file on success, the
+    # restored big set on failure) is not what a cached per-set
+    # index describes. Drop it. Invalidate both the GWD-derived
+    # path used above and the canonical, dataset-aware key that
+    # the C++ readers build.
+    on.exit(.gdb.invalidate_dir_cache(unique(c(path, .intervals_dir(intervals.set)))))
     success <- FALSE
     tryCatch(
         {
-            .gintervals.save_file(path, intervals)
-            .gintervals.attr_write(sub("\\.interv$", ".iattr", path), attrs)
+            .gintervals.save_file(staged, intervals)
+            .gintervals.attr_write(attr_file, attrs)
+            moved <- .gtrack.writer.rename(path, tmpfilename)
+            if (!moved || !.gtrack.writer.rename(staged, path)) {
+                stop(sprintf("Failed to replace intervals set %s: cannot rename files in %s", intervals.set, dirname(path)), call. = FALSE)
+            }
             success <- TRUE
         },
         finally = {
-            if (!success) {
-                unlink(path, recursive = TRUE)
-                file.rename(tmpfilename, path)
+            if (success) {
+                unlink(tmpfilename, recursive = TRUE)
+            } else {
+                unlink(c(staged, attr_file))
+                if (moved) {
+                    .gintervals.put_back(intervals.set, tmpfilename, path)
+                }
             }
-            unlink(tmpfilename, recursive = TRUE)
-            # Whatever lives at `path` now (a flat file on success, the
-            # restored big set on failure) is not what a cached per-set
-            # index describes. Drop it. Invalidate both the GWD-derived
-            # path used above and the canonical, dataset-aware key that
-            # the C++ readers build.
-            .gdb.invalidate_dir_cache(unique(c(path, .intervals_dir(intervals.set))))
         }
     )
 }
 
 .gintervals.small2big <- function(intervals.set, intervals = NULL) {
-    # We assume that writing the intervals might be a lengthy process.
-    # During this time the process might get interrupted leaving the intervals set in incomplete state.
-    # Even though it's not fully transaction-safe, we prefer to create a temporary file and then move it hoping it's fast enough.
+    # The set, if it exists, is moved aside and removed only once the big one is in place. Any failure on the way
+    # puts it back.
     if (is.null(intervals)) {
         intervals <- .gintervals.load(intervals.set)
     }
@@ -135,11 +150,18 @@
     # the attributes, next to a small set's file and inside a big set's directory (.gintervals.attr_path)
     attr_file <- sub("\\.interv$", ".iattr", path)
     attrs <- .gintervals.attr_read(attr_file)
-    tmpfilename <- tempfile(".", dirname(path)) # tmpdir = the parent directory of intervals set, otherwise rename might not work
-    # (tmpdir might be at another file system)
-    file.rename(path, tmpfilename)
+    # in the parent directory of the set: a rename does not cross file systems
+    tmpfilename <- tempfile(".", dirname(path))
+    replaced <- file.exists(path)
+    if (replaced && !.gtrack.writer.rename(path, tmpfilename)) {
+        stop(sprintf("Failed to replace intervals set %s: cannot rename files in %s", intervals.set, dirname(path)), call. = FALSE)
+    }
     gintervs <- get("GINTERVS", envir = .misha)
     assign("GINTERVS", gintervs[gintervs != intervals.set], envir = .misha)
+    # A freshly written big set (indexed or per-chromosome) now sits
+    # at `path`; any index cached from a previous incarnation of this
+    # set describes different offsets. Drop it.
+    on.exit(.gdb.invalidate_dir_cache(unique(c(path, .intervals_dir(intervals.set)))))
     success <- FALSE
     tryCatch(
         {
@@ -151,19 +173,16 @@
             success <- TRUE
         },
         finally = {
-            if (!success) {
-                unlink(path, recursive = TRUE)
-                file.rename(tmpfilename, path)
-                gintervs <- c(gintervs, intervals.set)
-                gintervs <- unique(gintervs)
-                gintervs <- sort(gintervs)
+            if (success) {
+                unlink(tmpfilename, recursive = TRUE)
+            } else {
                 assign("GINTERVS", gintervs, envir = .misha)
+                if (replaced) {
+                    .gintervals.put_back(intervals.set, tmpfilename, path)
+                } else {
+                    unlink(path, recursive = TRUE)
+                }
             }
-            unlink(tmpfilename, recursive = TRUE)
-            # A freshly written big set (indexed or per-chromosome) now sits
-            # at `path`; any index cached from a previous incarnation of this
-            # set describes different offsets. Drop it.
-            .gdb.invalidate_dir_cache(unique(c(path, .intervals_dir(intervals.set))))
         }
     )
 }
@@ -231,6 +250,9 @@
 
     if (is.null(intervs) || nrow(intervs) == 0) {
         unlink(filename, recursive = TRUE)
+        if (file.exists(filename)) {
+            stop(sprintf("Failed to remove %s", filename), call. = FALSE)
+        }
     } else {
         if (!is.null(chrom)) {
             intervs <- intervs[as.character(intervs$chrom) == as.character(chrom), ]

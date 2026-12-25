@@ -1,4 +1,6 @@
+#include <errno.h>
 #include <stdlib.h>   // atof
+#include <string.h>
 
 #include "TGLException.h"
 #include "strutil.h"
@@ -58,10 +60,8 @@ int split_line_by_space_chars(BufferedFile &in, vector<string> &fields, int esti
 	while (1) {
 		int c = in.getc();
 
-		if (in.error()) {
-			fields.clear();
-			break;
-		}
+		if (in.error())
+			TGLError("Reading file %s: %s", in.file_name().c_str(), strerror(errno));
 
 		if (c == '\r')
 			continue;
@@ -105,10 +105,8 @@ int split_line(BufferedFile &in, vector<string> &fields, char delim, int estimat
 	while (1) {
 		int c = in.getc();
 
-		if (in.error()) {
-			fields.clear();
-			break;
-		}
+		if (in.error())
+			TGLError("Reading file %s: %s", in.file_name().c_str(), strerror(errno));
 
 		if (c == '\r')
 			continue;
