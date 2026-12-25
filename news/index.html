@@ -71,6 +71,14 @@
 <div class="section level4">
 <h4 id="fixes-development-version">Fixes<a class="anchor" aria-label="anchor" href="#fixes-development-version"></a></h4>
 <ul><li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gsegment.html">gsegment()</a></code> no longer extends a segment over the gaps of the scope: each interval of <code>intervals</code> has segments of its own.</li>
+<li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gintervals.summary.html">gintervals.summary()</a></code> and <code><a href="../reference/gintervals.quantiles.html">gintervals.quantiles()</a></code> of a sparse track saved as a big intervals set no longer give the values of a whole chromosome to its first interval.</li>
+<li>
+<code><a href="../reference/gdist.html">gdist()</a></code>, <code><a href="../reference/gbins.summary.html">gbins.summary()</a></code> and <code><a href="../reference/gbins.quantiles.html">gbins.quantiles()</a></code> stop when the breaks define more than 2^31 - 1 bins, instead of crashing.</li>
+<li>
+<code><a href="../reference/gintervals.quantiles.html">gintervals.quantiles()</a></code> over a 1D and 2D scope with a 2D iterator returns the 2D intervals also in one process.</li>
+<li>
 <strong>Behavior fix:</strong> <code>gintervals.liftover(canonic = TRUE)</code> with <code>value_col</code> no longer merges adjacent pieces of different values, which kept the first value and lost the others.</li>
 <li>
 <code><a href="../reference/gintervals.liftover.html">gintervals.liftover()</a></code> with <code>value_col</code> returns <code>NA</code> instead of -2147483648 as the <code>chain_id</code> of a piece with several chains.</li>

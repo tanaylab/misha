@@ -60,6 +60,25 @@
 
 #### Fixes
 
+- **Behavior fix:**
+  [`gsegment()`](https://tanaylab.github.io/misha/reference/gsegment.md)
+  no longer extends a segment over the gaps of the scope: each interval
+  of `intervals` has segments of its own.
+- **Behavior fix:**
+  [`gintervals.summary()`](https://tanaylab.github.io/misha/reference/gintervals.summary.md)
+  and
+  [`gintervals.quantiles()`](https://tanaylab.github.io/misha/reference/gintervals.quantiles.md)
+  of a sparse track saved as a big intervals set no longer give the
+  values of a whole chromosome to its first interval.
+- [`gdist()`](https://tanaylab.github.io/misha/reference/gdist.md),
+  [`gbins.summary()`](https://tanaylab.github.io/misha/reference/gbins.summary.md)
+  and
+  [`gbins.quantiles()`](https://tanaylab.github.io/misha/reference/gbins.quantiles.md)
+  stop when the breaks define more than 2^31 - 1 bins, instead of
+  crashing.
+- [`gintervals.quantiles()`](https://tanaylab.github.io/misha/reference/gintervals.quantiles.md)
+  over a 1D and 2D scope with a 2D iterator returns the 2D intervals
+  also in one process.
 - **Behavior fix:** `gintervals.liftover(canonic = TRUE)` with
   `value_col` no longer merges adjacent pieces of different values,
   which kept the first value and lost the others.

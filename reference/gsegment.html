@@ -104,6 +104,9 @@ each segment size is at least of 'minsegment' size and the P-value of
 comparing the segment with the first 'minsegment' values from the next
 segment is at most 'maxpval'. Comparison is done using Wilcoxon (also known
 as Mann-Whitney) test.</p>
+<p>Each interval of the scope is divided separately: a segment does not extend
+over a gap of the scope, and an interval that is not divided is one segment,
+even if it is shorter than 'minsegment'.</p>
 <p>If 'intervals.set.out' is not 'NULL' the result is saved as an intervals
 set. Use this parameter if the result size exceeds the limits of the
 physical memory.</p>
