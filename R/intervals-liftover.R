@@ -346,7 +346,7 @@ gintervals.load_chain <- function(file = NULL, src_overlap_policy = "error", tgt
         tgt_overlap_policy <- "auto_score"
     }
 
-    chain <- .gcall("gchain2interv", file, src_overlap_policy, tgt_overlap_policy, min_score, .misha_env())
+    chain <- .gcall("gchain2interv", path.expand(file), src_overlap_policy, tgt_overlap_policy, min_score, .misha_env())
 
     # Handle case where all chains were discarded
     if (is.null(chain) || nrow(chain) == 0) {

@@ -406,9 +406,18 @@ gseq.pwm <- function(seqs,
         stop(sprintf("the spat.min..spat.max window is shorter than the motif (%d bp), so no position can be scored", w), call. = FALSE)
     }
 
+    if (!is.null(spat.factor) && (!is.numeric(spat.factor) || !all(is.finite(spat.factor)) || any(spat.factor < 0))) {
+        stop("spat.factor must be a numeric vector of finite values that are not negative", call. = FALSE)
+    }
+
+    # no sequences: an empty result of the shape that others have
+    if (!length(seqs) && mode == "pos") {
+        return(if (isTRUE(as.logical(return_strand))) data.frame(pos = integer(0), strand = integer(0)) else integer(0))
+    }
+
     # Prepare spatial parameters as a list
     spat_params <- list(
-        spat.factor = spat.factor,
+        spat.factor = if (!is.null(spat.factor)) as.numeric(spat.factor),
         spat.bin = as.integer(spat.bin),
         spat.min = if (!is.null(spat.min)) as.integer(spat.min),
         spat.max = if (!is.null(spat.max)) as.integer(spat.max)
@@ -422,7 +431,7 @@ gseq.pwm <- function(seqs,
             stop("gseq.pwm(mode = \"scores\") does not take neutral_chars.", call. = FALSE)
         }
         if (skip_gaps) {
-            has_gap <- Reduce(`|`, lapply(gap_chars, function(g) grepl(g, seqs, fixed = TRUE)))
+            has_gap <- Reduce(`|`, lapply(unique(c(toupper(gap_chars), tolower(gap_chars))), function(g) grepl(g, seqs, fixed = TRUE)))
             if (any(has_gap)) {
                 stop("gseq.pwm(mode = \"scores\") does not skip gap characters: remove them from the sequences or use skip_gaps = FALSE.", call. = FALSE)
             }
@@ -782,6 +791,7 @@ gseq.pwm_edits <- function(seqs,
         # the other strand. The strand scanned is set by bidirect / strand.
         extended_intervals$strand <- NULL
         extended_intervals$end <- extended_intervals$end + ext
+        extended_intervals <- .gintervals.canonical_chroms(extended_intervals) # aliases, for the lookup below
         # Clamp to chromosome boundaries (vectorized: O(N) total, not O(N*M))
         chrom_sizes <- gintervals.all()
         chr_end <- setNames(chrom_sizes$end, as.character(chrom_sizes$chrom))
@@ -856,7 +866,7 @@ gseq.pwm_edits <- function(seqs,
     )
 
     # Add interval columns if input was intervals
-    if (is_intervals && nrow(result) > 0) {
+    if (is_intervals) {
         result$chrom <- intervals_df$chrom[result$seq_idx]
         result$start <- intervals_df$start[result$seq_idx]
         result$end <- intervals_df$end[result$seq_idx]

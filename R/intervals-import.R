@@ -87,6 +87,7 @@
     use_fread <- .gdata_table_available()
 
     if (.gis_gzip_file(file)) {
+        .gcheck_bgzf_end(file)
         # grep treats gzipped content as binary and, instead of filtering it,
         # just prints "Binary file ... matches" -- a single line that fread
         # happily parses as a 1x1 frame, masking the real (tab-separated,

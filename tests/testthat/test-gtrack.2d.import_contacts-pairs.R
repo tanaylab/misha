@@ -13,11 +13,6 @@ pairs_chroms <- c(chr1 = 1e6, chr2 = 8e5, chr3 = 5e5)
 
 pairtools_columns <- "readID chrom1 pos1 chrom2 pos2 strand1 strand2 pair_type mapq1 mapq2"
 
-bgzf_eof <- as.raw(c(
-    0x1f, 0x8b, 0x08, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0x06, 0x00, 0x42, 0x43,
-    0x02, 0x00, 0x1b, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
-))
-
 # A database of its own for the calling test, with gmax.processes = 4. Returns a directory for the input files.
 local_pairs_db <- function(env = parent.frame()) {
     local_db_state(env)
@@ -27,28 +22,6 @@ local_pairs_db <- function(env = parent.frame()) {
     suppressMessages(gdb.init(db))
     withr::local_options(list(gmax.processes = 4), .local_envir = env)
     dir
-}
-
-# The bytes of data as bgzip writes them: deflate blocks of at most `block` bytes, each a gzip member with a BC
-# subfield giving its size, then the BGZF end-of-file block. The deflate data, CRC32 and length of a block are
-# those of the gzip member that gzfile() writes, whose header has no optional field.
-bgzf_bytes <- function(data, block = 4096) {
-    tmp <- tempfile()
-    on.exit(unlink(tmp))
-    blocks <- lapply(seq(1, length(data), by = block), function(start) {
-        con <- gzfile(tmp, "wb")
-        writeBin(data[start:min(start + block - 1, length(data))], con)
-        close(con)
-        gz <- readBin(tmp, "raw", file.size(tmp))
-        n <- length(gz)
-        stopifnot(gz[4] == as.raw(0))
-        bsize <- n - 18 + 25 # the block size - 1: a header of 18 bytes, the deflate data and a trailer of 8
-        c(
-            as.raw(c(0x1f, 0x8b, 0x08, 0x04, 0, 0, 0, 0, 0, 0xff, 0x06, 0x00, 0x42, 0x43, 0x02, 0x00)),
-            as.raw(c(bsize %% 256, bsize %/% 256)), gz[11:n]
-        )
-    })
-    c(unlist(blocks), bgzf_eof)
 }
 
 # Random read pairs on pairs_chroms, with repeated position pairs, a few on a chromosome the database does not

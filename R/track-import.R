@@ -203,6 +203,7 @@ gtrack.import <- function(track = NULL, description = NULL, file = NULL, binsize
 
     tmp.dirname <- ""
     file.original <- file
+    file <- path.expand(file)
     unzip <- NULL
 
     # File-preparation phase: unzip a file that cannot be unzipped as it is read. tmp.dirname must
@@ -214,6 +215,7 @@ gtrack.import <- function(track = NULL, description = NULL, file = NULL, binsize
 
             if (grepl("^.+\\.(gz|zip)$", file, perl = TRUE)) {
                 report.progress <- TRUE
+                .gcheck_bgzf_end(file)
                 unzip <- sprintf("gunzip -q -c %s", shQuote(file))
                 name <- basename(gsub("\\.(gz|zip)$", "", file, perl = TRUE))
                 # a file of size 0 may be a named pipe, which can be read only once
@@ -472,6 +474,8 @@ gtrack.import_mappedseq <- function(track = NULL, description = NULL, file = NUL
         stop("Usage: gtrack.import_mappedseq(track, description, file, pileup = 0, binsize = -1, cols.order = c(9, 11, 13, 14), remove.dups = TRUE, paired = FALSE, min.mapq = 0, max.fraglen = 2000, one.based = FALSE)", call. = FALSE)
     }
     .gcheckroot()
+    file.original <- file
+    file <- path.expand(file)
 
     # Any bgzip file is read as SAM (BAM, or a bgzipped SAM) - except with `paired`, where a
     # bgzipped text file is a fragment file (e.g. 10x fragments.tsv.gz).
@@ -501,6 +505,9 @@ gtrack.import_mappedseq <- function(track = NULL, description = NULL, file = NUL
 
     trackstr <- do.call(.gexpr2str, list(substitute(track)), envir = parent.frame())
     .gconfirmtrackcreate(trackstr)
+    if (!.is_bam_file(file, payload = TRUE)) { # (the reader of a BAM file checks it)
+        .gcheck_bgzf_end(file)
+    }
 
     retv <- NULL
     .gtrack.create_atomic(trackstr, function() {
@@ -518,7 +525,7 @@ gtrack.import_mappedseq <- function(track = NULL, description = NULL, file = NUL
             .gtrack.attr.set(
                 trackstr, "created.by",
                 sprintf(
-                    "gtrack.import_mappedseq(%s, description, \"%s\", pileup=%d, binsize=%d, remove.dups=%s%s%s)", trackstr, file, pileup, binsize, remove.dups,
+                    "gtrack.import_mappedseq(%s, description, \"%s\", pileup=%d, binsize=%d, remove.dups=%s%s%s)", trackstr, file.original, pileup, binsize, remove.dups,
                     if (isTRUE(paired) || min.mapq > 0) sprintf(", paired=%s, min.mapq=%s, max.fraglen=%s", paired, min.mapq, max.fraglen) else "",
                     if (isTRUE(one.based)) ", one.based=TRUE" else ""
                 ), TRUE
@@ -688,11 +695,9 @@ gtrack.import_set <- function(description = NULL, path = NULL, binsize = NULL, t
                 )
             }
 
-            files <- basename(files)
-            if (length(files.imported)) {
-                files.imported <- basename(files.imported)
-            }
-            files.failed <- setdiff(files, files.imported)
+            # (by the full paths: files of several directories may have one name)
+            files.failed <- basename(setdiff(files, files.imported))
+            files.imported <- basename(as.character(files.imported))
             res <- new.env()
             if (length(files.failed)) {
                 res$files.failed <- files.failed

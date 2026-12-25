@@ -185,6 +185,10 @@ extern "C" {
     extern SEXP C_greplace_file(SEXP, SEXP);
     extern SEXP C_gattributes_lock_path(SEXP);
     extern SEXP C_gread_file(SEXP);
+    extern SEXP C_gtext_special_file(SEXP);
+    extern SEXP C_gtext_open(SEXP, SEXP);
+    extern SEXP C_gtext_write(SEXP, SEXP);
+    extern SEXP C_gtext_close(SEXP);
     extern SEXP C_gpublish_trylock(SEXP, SEXP);
     extern SEXP C_gpublish_unlock(SEXP, SEXP);
     extern SEXP C_check_user_interrupt();
@@ -367,6 +371,10 @@ static const R_CallMethodDef CallEntries[] = {
     {"C_greplace_file", (DL_FUNC)&C_greplace_file, 2},
     {"C_gattributes_lock_path", (DL_FUNC)&C_gattributes_lock_path, 1},
     {"C_gread_file", (DL_FUNC)&C_gread_file, 1},
+    {"C_gtext_special_file", (DL_FUNC)&C_gtext_special_file, 1},
+    {"C_gtext_open", (DL_FUNC)&C_gtext_open, 2},
+    {"C_gtext_write", (DL_FUNC)&C_gtext_write, 2},
+    {"C_gtext_close", (DL_FUNC)&C_gtext_close, 1},
     {"C_gpublish_trylock", (DL_FUNC)&C_gpublish_trylock, 2},
     {"C_gpublish_unlock", (DL_FUNC)&C_gpublish_unlock, 2},
     {"C_gfile_nlinks", (DL_FUNC)&C_gfile_nlinks, 1},

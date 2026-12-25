@@ -156,19 +156,16 @@ gtrack.export_bedgraph <- function(track, file, intervals = NULL, iterator = NUL
         }
     }
 
-    # Write output
-    use_gz <- grepl("\\.gz$", file)
-    con <- if (use_gz) gzfile(file, "wt") else base::file(file, "wt")
-    on.exit(close(con))
+    .gwrite_text_file(file, grepl("\\.gz$", file), function(write) {
+        if (header) {
+            write(sprintf("track type=bedGraph name=\"%s\"\n", name))
+        }
 
-    if (header) {
-        writeLines(sprintf("track type=bedGraph name=\"%s\"", name), con)
-    }
-
-    # Write data lines (tab-separated: chrom, start, end, value).
-    if (!is.null(data)) {
-        .gtrack_write_bedgraph_lines(con, data$chrom, data$start, data$end, data[[value_col]], ord)
-    }
+        # Write data lines (tab-separated: chrom, start, end, value).
+        if (!is.null(data)) {
+            .gtrack_write_bedgraph_lines(write, data$chrom, data$start, data$end, data[[value_col]], ord)
+        }
+    })
 
     invisible(NULL)
 }
@@ -212,9 +209,9 @@ gtrack.export_bedgraph <- function(track, file, intervals = NULL, iterator = NUL
 }
 
 # Writes the bedGraph lines of the rows ord (NULL: all of them, in order) whose value is not NaN
-# to con. C++ builds them as R would, 2^20 rows at a time, unless it does not format doubles as
+# with write, a function that takes the text (.gwrite_text_file). C++ builds them as R would, 2^20 rows at a time, unless it does not format doubles as
 # this R session does; then R builds them.
-.gtrack_write_bedgraph_lines <- function(con, chrom, start, end, value, ord) {
+.gtrack_write_bedgraph_lines <- function(write, chrom, start, end, value, ord) {
     fmt <- .gbedgraph_format_options()
     if (.gbedgraph_cpp_matches_r(fmt)) {
         from <- 1
@@ -224,7 +221,7 @@ gtrack.export_bedgraph <- function(track, file, intervals = NULL, iterator = NUL
                 "gtrack_bedgraph_lines", chrom, start, end, as.numeric(value), ord,
                 from, 2^20, fmt$scipen, fmt$dec, .misha_env()
             )
-            writeLines(res[[1]], con, sep = "")
+            write(res[[1]])
             from <- res[[2]]
         }
         return(invisible(NULL))
@@ -233,7 +230,7 @@ gtrack.export_bedgraph <- function(track, file, intervals = NULL, iterator = NUL
     rows <- if (is.null(ord)) seq_along(value) else ord
     rows <- rows[!is.nan(value[rows])]
     if (length(rows)) {
-        writeLines(.gbedgraph_lines_r(chrom[rows], start[rows], end[rows], value[rows]), con)
+        write(paste0(.gbedgraph_lines_r(chrom[rows], start[rows], end[rows], value[rows]), "\n"))
     }
     invisible(NULL)
 }

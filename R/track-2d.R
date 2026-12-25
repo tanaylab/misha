@@ -210,7 +210,7 @@ gtrack.2d.import <- function(track = NULL, description = NULL, file = NULL) {
     .gconfirmtrackcreate(trackstr)
 
     .gtrack.create_atomic(trackstr, function() {
-        .gcall("gtrack_2d_import", trackstr, file, .misha_env())
+        .gcall("gtrack_2d_import", trackstr, path.expand(file), .misha_env())
     })
 
     final_dir <- .track_dir(trackstr)
@@ -435,7 +435,7 @@ gtrack.2d.import_contacts <- function(track = NULL, description = NULL, contacts
     .gconfirmtrackcreate(trackstr)
 
     .gtrack.create_atomic(trackstr, function() {
-        .gcall("gtrack_import_contacts", trackstr, contacts, fends, allow.duplicates, min.mapq, .GPAIRS_PART_SIZE, .misha_env())
+        .gcall("gtrack_import_contacts", trackstr, path.expand(contacts), if (!is.null(fends)) path.expand(fends), allow.duplicates, min.mapq, .GPAIRS_PART_SIZE, .misha_env())
     })
 
     final_dir <- .track_dir(trackstr)

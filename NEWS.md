@@ -21,6 +21,19 @@
 
 ### Fixes
 
+* `gtrack.export_bedgraph()` and `gsynth.save()` report a failed write (a full disk, a quota) and leave what was at the path as it was; a truncated `.gz` file or model was left behind a call that returned normally.
+* `gsynth.save(compress = TRUE)` saves to the name it is given; a name without an extension got `.zip` added.
+* **Behavior fix:** `gtrack.create_pwm_energy()` reads the rows of a PSSM set's `.data` file in any order; rows out of order gave the track of another motif. Text, negative values or positions, and a motif without data are errors.
+* `gdb.create()` reads FASTA files with CR line ends, and refuses sequence before the first header and contig names over 1024 characters.
+* An import of a bgzipped text file that does not end with the BGZF end-of-file block warns that the file may be cut short.
+* `gtrack.info()` of a track with a damaged index is an error.
+* `gtrack.import()` refuses an empty coordinate in a tab-delimited file; an empty start was read as 0.
+* `gtrack.import_set()` reports a failed file that has the name of an imported file of another directory.
+* The import, export and `file =` arguments accept paths that start with `~`.
+* `gseq.pwm()` takes an integer `spat.factor`, whose error left Ctrl-C disabled for the rest of the session, and refuses missing, infinite and negative factors.
+* `gseq.pwm()`, `gseq.kmer()` and `gseq.pwm_edits()`: `neutral_chars` and `gap_chars` may be in lower case, `spat.min`, `spat.max` and `extend` near the largest integer do not overflow, empty results have the columns of the others, and intervals named by a chromosome alias are clipped at the chromosome end.
+* `gvtrack.create()` of a potts function accepts `e =` as an argument.
+* `gseq.kmer.dist()` counts the k-mers of intervals of 2^31 bases or more, and `gintervals.to_mat()` labels coordinates over 2^31.
 * **Behavior fix:** `max.pos.abs`, `max.pos.relative`, `min.pos.abs` and `min.pos.relative` virtual tracks with a filter that splits the interval return the right position on indexed tracks; they returned a wrong one or `NaN`.
 * **Behavior fix:** `nearest` virtual tracks of a sparse or array track return the average of an interval that holds the first value of the chromosome also next to another virtual track of the same track; they returned that first value.
 * **Behavior fix:** `quantile` virtual tracks with a filter weigh all the unmasked values equally also when they are more than `gmax.data.size` (10,000 for a data frame source); the result was far off.

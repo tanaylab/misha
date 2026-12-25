@@ -135,6 +135,69 @@
     .gclose_written(f, path)
 }
 
+# Writes the text file at `path`, gzipped if gz is TRUE. `write` gets a function that writes the strings
+# of a character vector one after the other. The file is built under a temporary name in the same
+# directory and renamed into place once it is complete, so a failed write raises an error and leaves what
+# was at the path as it was. A symbolic link is written through, to the file it leads to, and a path that
+# is no regular file (a FIFO, a device) is written itself.
+.gwrite_text_file <- function(path, gz, write) {
+    check <- function(why) {
+        if (is.character(why)) {
+            stop(sprintf("Failed to write %s: %s", path, why), call. = FALSE)
+        }
+        why
+    }
+    dest <- if (nzchar(Sys.readlink(path))) normalizePath(path, mustWork = FALSE) else path.expand(path)
+    if (dir.exists(dest)) {
+        check("it is a directory")
+    }
+    if (file.exists(dest) && file.access(dest, 2) != 0) {
+        check("permission denied")
+    }
+    in_place <- .Call("C_gtext_special_file", dest)
+    tmp <- if (in_place) dest else file.path(dirname(dest), .gdb.staging_name(basename(dest)))
+    writer <- NULL
+    done <- FALSE
+    on.exit(if (!done) {
+        if (typeof(writer) == "externalptr") try(.Call("C_gtext_close", writer), silent = TRUE)
+        if (!in_place) unlink(tmp)
+    })
+    writer <- check(.gwith_umask(.Call("C_gtext_open", tmp, gz)))
+    write(function(text) check(.Call("C_gtext_write", writer, text)))
+    check(.Call("C_gtext_close", writer))
+    if (!in_place) {
+        if (file.exists(dest)) {
+            Sys.chmod(tmp, file.mode(dest), use_umask = FALSE)
+        }
+        if (!suppressWarnings(file.rename(tmp, dest))) {
+            check("renaming the finished file into place failed")
+        }
+    }
+    done <- TRUE
+    invisible()
+}
+
+# Warns of a bgzipped file that does not end with the BGZF end-of-file block, such as a copy that stopped at
+# the end of a block, which unzips without an error. Any other file, or a pipe, is not checked.
+.gcheck_bgzf_end <- function(file) {
+    size <- file.size(file)
+    if (!isTRUE(size > 0) || dir.exists(file)) {
+        return(invisible())
+    }
+    con <- file(file, "rb")
+    on.exit(close(con))
+    head <- readBin(con, "raw", 18)
+    if (!identical(head[c(1:4, 13:16)], as.raw(c(0x1f, 0x8b, 8, 4, 0x42, 0x43, 2, 0)))) {
+        return(invisible())
+    }
+    eof <- as.raw(c(0x1f, 0x8b, 8, 4, 0, 0, 0, 0, 0, 0xff, 6, 0, 0x42, 0x43, 2, 0, 0x1b, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+    seek(con, max(0, size - length(eof)))
+    if (!identical(readBin(con, "raw", length(eof) + 1), eof)) {
+        warning(sprintf("File %s does not end with the BGZF end-of-file block: it may be cut short", file), call. = FALSE)
+    }
+    invisible()
+}
+
 # Replaces the file at `path`, or creates it, with one that holds the raw vector `data`
 # (replace_file() in src/ReplaceFile.cpp): a write that fails raises an error naming the file and
 # leaves the old one as it was.

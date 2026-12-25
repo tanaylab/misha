@@ -59,7 +59,8 @@ struct GapCharset {
     }
 
     void add_gap_char(char c) {
-        is_gap[static_cast<unsigned char>(c)] = true;
+        // (sequences are compared in upper case)
+        is_gap[::toupper(static_cast<unsigned char>(c))] = true;
     }
 };
 
@@ -74,7 +75,8 @@ struct NeutralCharset {
     }
 
     void add_neutral_char(char c) {
-        is_neutral[static_cast<unsigned char>(c)] = true;
+        // (sequences are compared in upper case)
+        is_neutral[::toupper(static_cast<unsigned char>(c))] = true;
     }
 
     bool check(char c) const {
@@ -824,6 +826,8 @@ SEXP C_gseq_pwm(SEXP r_seqs, SEXP r_pssm, SEXP r_mode, SEXP r_bidirect,
             SEXP spat_bin = VECTOR_ELT(r_spat_params, 1);
 
             if (!Rf_isNull(spat_factor) && Rf_length(spat_factor) > 0) {
+                if (!Rf_isReal(spat_factor))
+                    rdb::verror("spat.factor must be a numeric vector");
                 int n_spat = Rf_length(spat_factor);
                 spat_factors.resize(n_spat);
                 double* spat_vals = REAL(spat_factor);
@@ -964,11 +968,12 @@ SEXP C_gseq_pwm(SEXP r_seqs, SEXP r_pssm, SEXP r_mode, SEXP r_bidirect,
                            start_min0, start_max0);
             int bin_origin = roi_start;
             if (spat_min != NA_INTEGER) {
-                start_min0 = std::max(start_min0, roi_start + spat_min - 2);
-                bin_origin = roi_start + spat_min - 1;
+                // (spat_min may be as large as an int can be)
+                bin_origin = (int)std::min<int64_t>((int64_t)roi_start + spat_min - 1, INT_MAX);
+                start_min0 = std::max(start_min0, bin_origin - 1);
             }
             if (spat_max != NA_INTEGER)
-                start_max0 = std::min(start_max0, roi_start + spat_max - 1 - w);
+                start_max0 = (int)std::min<int64_t>(start_max0, (int64_t)roi_start + spat_max - 1 - w);
 
             // Score the sequence
             ScoreResult result = score_pwm_over_range(

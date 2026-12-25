@@ -1,14 +1,16 @@
 #include <R.h>
 #include <Rinternals.h>
+#include <cmath>
 #include <cstdio>
+#include <string>
 
 // Build "chrom:start-end" strings for n intervals.
 //   chrom: STRSXP or factor (INTSXP with levels)
-//   start, end: INTSXP, length n
+//   start, end: REALSXP, length n (a coordinate may be over 2^31)
 // Returns: STRSXP of length n.
 extern "C" SEXP C_intervals_coord_strings(SEXP chrom_sxp, SEXP start_sxp, SEXP end_sxp) {
-    if (TYPEOF(start_sxp) != INTSXP || TYPEOF(end_sxp) != INTSXP) {
-        Rf_error("`start` and `end` must be integer vectors");
+    if (TYPEOF(start_sxp) != REALSXP || TYPEOF(end_sxp) != REALSXP) {
+        Rf_error("`start` and `end` must be numeric vectors");
     }
     R_xlen_t n = XLENGTH(start_sxp);
     if (XLENGTH(end_sxp) != n) {
@@ -31,14 +33,12 @@ extern "C" SEXP C_intervals_coord_strings(SEXP chrom_sxp, SEXP start_sxp, SEXP e
         chrom_ix = INTEGER(chrom_sxp);
     }
 
-    const int *start = INTEGER(start_sxp);
-    const int *end = INTEGER(end_sxp);
+    const double *start = REAL(start_sxp);
+    const double *end = REAL(end_sxp);
 
     SEXP out = PROTECT(Rf_allocVector(STRSXP, n));
 
-    // Chromosome names are short; coordinates fit in int32 (max ~2.1e9).
-    // 64 bytes covers chrom (max ~40 chars in genomics) + ":" + 2 ints + "-".
-    char buf[128];
+    char buf[64];
 
     for (R_xlen_t i = 0; i < n; ++i) {
         const char *chrom_str;
@@ -57,12 +57,12 @@ extern "C" SEXP C_intervals_coord_strings(SEXP chrom_sxp, SEXP start_sxp, SEXP e
             }
             chrom_str = CHAR(s);
         }
-        if (start[i] == NA_INTEGER || end[i] == NA_INTEGER) {
+        if (!R_FINITE(start[i]) || !R_FINITE(end[i])) {
             SET_STRING_ELT(out, i, NA_STRING);
             continue;
         }
-        std::snprintf(buf, sizeof(buf), "%s:%d-%d", chrom_str, start[i], end[i]);
-        SET_STRING_ELT(out, i, Rf_mkChar(buf));
+        std::snprintf(buf, sizeof(buf), ":%.0f-%.0f", std::trunc(start[i]), std::trunc(end[i]));
+        SET_STRING_ELT(out, i, Rf_mkChar((std::string(chrom_str) + buf).c_str()));
     }
 
     UNPROTECT(1);

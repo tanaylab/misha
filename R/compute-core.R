@@ -163,6 +163,9 @@ gextract <- function(..., intervals = NULL, colnames = NULL, iterator = NULL, ba
         }
     }
     .gcheckroot()
+    if (is.character(file)) {
+        file <- path.expand(file)
+    }
 
     if (is.null(intervals)) {
         intervals <- rescue_ALLGENOME(eval.parent(args[[length(args)]]), args[[length(args)]])

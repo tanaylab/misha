@@ -214,7 +214,7 @@ gtrack.array.extract <- function(track = NULL, slice = NULL, intervals = NULL, f
     tryCatch(
         {
             if (!is.null(intervals)) {
-                res <- .gcall("garrayextract", trackstr, slice$slice, slice$colnames, file, intervals, intervals.set.out, .misha_env())
+                res <- .gcall("garrayextract", trackstr, slice$slice, slice$colnames, if (is.character(file)) path.expand(file) else file, intervals, intervals.set.out, .misha_env())
 
                 if (!is.null(intervals.set.out) && .gintervals.is_bigset(intervals.set.out, FALSE) && !.gintervals.needs_bigset(intervals.set.out)) {
                     .gintervals.big2small(intervals.set.out)
@@ -370,7 +370,7 @@ gtrack.array.import <- function(track = NULL, description = NULL, ...) {
 
     captured <- new.env(parent = emptyenv())
     .gtrack.create_atomic(trackstr, function() {
-        captured$colnames <- .gcall("garrays_import", trackstr, srcs, colnames, .misha_env())
+        captured$colnames <- .gcall("garrays_import", trackstr, path.expand(srcs), colnames, .misha_env())
     })
 
     final_dir <- .track_dir(trackstr)
