@@ -22,17 +22,18 @@ using namespace std;
 using namespace rdb;
 
 /**
- * Encode a k-mer string to an integer index.
- * Returns -1 if the k-mer contains invalid characters.
+ * The index (0-3) of each character as a base, -1 for one that is not A, C, G or T
+ * (StratifiedMarkovModel::encode_base, looked up in a table: it is asked once per base scanned).
  */
-static int encode_kmer(const char* seq, int k) {
-    int idx = 0;
-    for (int i = 0; i < k; ++i) {
-        int base = StratifiedMarkovModel::encode_base(seq[i]);
-        if (base < 0) return -1;
-        idx = (idx << 2) | base;
+static const int8_t *base_codes() {
+    static int8_t codes[256];
+    static bool filled = false;
+    if (!filled) {
+        for (int c = 0; c < 256; ++c)
+            codes[c] = (int8_t)StratifiedMarkovModel::encode_base((char)c);
+        filled = true;
     }
-    return idx;
+    return codes;
 }
 
 /**
@@ -116,6 +117,7 @@ SEXP C_gseq_kmer_dist(SEXP _intervals, SEXP _k, SEXP _mask, SEXP _envir) {
         seqfetch.set_seqdir(string(rdb::get_groot(_envir)) + "/seq");
 
         // Initialize counts
+        const int8_t *codes = base_codes();
         vector<uint64_t> counts(num_kmers, 0);
         uint64_t total_valid = 0;
         uint64_t total_masked = 0;
@@ -147,21 +149,45 @@ SEXP C_gseq_kmer_dist(SEXP _intervals, SEXP _k, SEXP _mask, SEXP _envir) {
             // Scan with k-mer sliding window, in genome order. The sequence of a minus strand
             // interval is reverse complemented: the k-mer of genome positions
             // [genome_pos, genome_pos + k) is found counting from its end.
+            // The index of a k-mer is made from that of the k-mer before it: each step takes one
+            // base in and drops the one that left the window, instead of encoding the k bases
+            // again. On the minus strand the scan goes from the end of the sequence backwards,
+            // so the base that comes in is the first of its k-mer.
             int64_t seq_size = static_cast<int64_t>(seq.size());
-            for (int64_t pos = 0; pos <= seq_size - k; ++pos) {
-                int64_t genome_pos = iv.start + pos;
+            const bool reverse = iv.strand == -1;
+            // (no mask interval left on this chromosome: the positions are not looked up)
+            const bool has_mask = mask_cursor < mask_ivs.size();
+            const int kmer_mask = num_kmers - 1;
+            const int top_shift = 2 * (k - 1);
+            int kmer_idx = 0;
+            int num_valid = 0;  // how many of the last bases taken in are A, C, G or T, up to k
+
+            for (int64_t step = 0; step < seq_size; ++step) {
+                int base = codes[(unsigned char)seq[reverse ? seq_size - 1 - step : step]];
+
+                if (base < 0)
+                    num_valid = 0;
+                else {
+                    kmer_idx = reverse ? (kmer_idx >> 2) | (base << top_shift) : ((kmer_idx << 2) | base) & kmer_mask;
+                    if (num_valid < k)
+                        ++num_valid;
+                }
+
+                if (step < k - 1)
+                    continue;
+
+                int64_t genome_pos = iv.start + step - (k - 1);
 
                 // Skip k-mers that overlap the mask. When genome_pos itself is not masked, the cursor is at
                 // the first mask interval that starts after it, and no later one starts earlier.
-                if (is_position_masked(genome_pos, mask_ivs, mask_cursor) ||
-                    (mask_cursor < mask_ivs.size() && mask_ivs[mask_cursor].start < genome_pos + k)) {
+                if (has_mask &&
+                    (is_position_masked(genome_pos, mask_ivs, mask_cursor) ||
+                     (mask_cursor < mask_ivs.size() && mask_ivs[mask_cursor].start < genome_pos + k))) {
                     ++total_masked;
                     continue;
                 }
 
-                // Encode k-mer
-                int kmer_idx = encode_kmer(&seq[iv.strand == -1 ? seq_size - k - pos : pos], k);
-                if (kmer_idx < 0) {
+                if (num_valid < k) {
                     ++total_n;
                     continue;
                 }
