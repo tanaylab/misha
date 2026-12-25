@@ -226,6 +226,9 @@
 
 #### Performance
 
+- [`gseq.kmer.dist()`](https://tanaylab.github.io/misha/reference/gseq.kmer.dist.md)
+  is several times faster (the whole human genome at `k = 6` in 5 s
+  instead of 37 s); results are unchanged.
 - [`gseq.pwm()`](https://tanaylab.github.io/misha/reference/gseq.pwm.md)
   starts only as many processes as its sequences are worth, and one for
   a small input: scoring up to tens of thousands of sequences, as in a
