@@ -73,15 +73,23 @@ jobs:
           upload-snapshots: true
 
       # R CMD check runs no tests here (NOT_CRAN is false). These are the tests that need no lab database:
-      # the others skip themselves (skip_if_no_test_db() in helper-test_db.R). Uses the build R CMD check
-      # installed. The count is a guard against a change that skips them all.
+      # the others skip themselves (skip_if_no_test_db() in helper-test_db.R). Each file runs in a process of
+      # its own, with the build R CMD check installed. The count guards against a change that skips them all.
       - name: Tests that need no lab database
         if: matrix.config.os == 'ubuntu-latest' && matrix.config.r == 'release'
         env:
           NOT_CRAN: true
-          TESTTHAT_PARALLEL: true
         run: |
-          Rscript -e '.libPaths(c("check/misha.Rcheck", .libPaths())); cat("misha from", system.file(package = "misha"), "\n"); res <- as.data.frame(testthat::test_dir("tests/testthat", package = "misha", load_package = "installed", reporter = testthat::CheckReporter, stop_on_failure = TRUE)); cat(sum(res$nb), "expectations\n"); stopifnot(sum(res$nb) > 25000)'
+          mkdir test-logs
+          cat > test-logs/one.R <<'EOF'
+          .libPaths(c(normalizePath("check/misha.Rcheck"), .libPaths()))
+          file <- file.path("tests/testthat", commandArgs(TRUE))
+          res <- testthat::test_file(file, package = "misha", load_package = "installed", reporter = "check", stop_on_failure = TRUE)
+          cat("EXPECTATIONS", sum(as.data.frame(res)$nb), "\n")
+          EOF
+          ls tests/testthat | grep '^test-.*[.]R$' | xargs -P 4 -I{} sh -c \
+            'Rscript test-logs/one.R {} > test-logs/{}.log 2>&1 || { echo "FAILED {}"; cat test-logs/{}.log; exit 1; }'
+          awk '/^EXPECTATIONS/ {n += $2} END {print n, "expectations"; exit n < 25000}' test-logs/*.log
 
       # This is the only clang build. The 2D padding test needs clang: gcc zeroes struct padding
       # even where C++ does not require it. Uses the build R CMD check installed.
