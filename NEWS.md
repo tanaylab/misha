@@ -21,6 +21,9 @@
 
 ### Fixes
 
+* **Behavior fix:** `gsynth.random()`, `gsynth.sample()` and `gsynth.replace_kmer()` with `output_format = "vector"` return the sequences in the order of the rows of `intervals`. Intervals not sorted by chromosome and start gave them in genome order (`gsynth.random()` and `gsynth.replace_kmer()` over more than 1e9 bases excepted). Each interval gets the same sequence as before. Check earlier results that paired these sequences with the rows of unsorted intervals.
+* **Behavior fix:** `gsynth.random()` and `gsynth.sample()` do not draw a base of probability 0. The last base, T, was drawn about once in 3e7 bases whatever its probability; only these bases change for a given seed, with the few that follow them in `gsynth.sample()`.
+* `gsynth.random()` and `gsynth.replace_kmer()` with `output_format = "vector"` over more than 1e9 bases stop when a process fails; the text of the error was returned as a sequence, or a sequence was left out.
 * The help of `ggenome.implant()` and `ggenome.transplant()` describes the `strand` column of the intervals: with a donor database, the sequence of a row with strand -1 is implanted reverse complemented.
 * `gquantiles()` and `gcor(method = "spearman")` work where `gmax.data.size` allows more values than shared memory can be allocated for, as its default does on a machine of 4 cores and 16 GB: they hold the values in half the RAM, and `gquantiles()` samples beyond it, with a warning. They stopped with "Failed to allocate shared memory". The same holds for `gcor(method = "spearman.exact")`, `glookup()` and `gintervals.mapply()` with a small numeric iterator over a large scope.
 * **Behavior fix:** `gsegment()` no longer extends a segment over the gaps of the scope: each interval of `intervals` has segments of its own.

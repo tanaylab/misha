@@ -186,8 +186,8 @@ SEXP C_gsynth_replace_kmer(SEXP _target, SEXP _replacement, SEXP _intervals,
             }
         }
 
-        // Vector to collect sequences when output_format = 2 (vector mode)
-        vector<string> collected_seqs;
+        // The sequences when output_format = 2 (vector mode), each with the row of _intervals (0-based) it is of
+        vector<pair<intptr_t, string>> collected_seqs;
 
         // Compute total range for progress reporting
         uint64_t total_range = 0;
@@ -257,8 +257,7 @@ SEXP C_gsynth_replace_kmer(SEXP _target, SEXP _replacement, SEXP _intervals,
                 // Write output based on format
                 if (output_format == 2) {
                     // Vector mode: collect sequence
-                    string seq_str(seq.begin(), seq.end());
-                    collected_seqs.push_back(seq_str);
+                    collected_seqs.emplace_back((intptr_t)iv.udata, string(seq.begin(), seq.end()));
                 } else if (output_format == 1) {
                     // FASTA mode
                     string header = chrom_name;
@@ -297,10 +296,14 @@ SEXP C_gsynth_replace_kmer(SEXP _target, SEXP _replacement, SEXP _intervals,
         // Return result based on output format
         if (output_format == 2) {
             // Return character vector
+            // The intervals were processed in genome order: back to the order of the rows (the samples of a row
+            // stay in theirs)
+            stable_sort(collected_seqs.begin(), collected_seqs.end(),
+                        [](const pair<intptr_t, string>& a, const pair<intptr_t, string>& b) { return a.first < b.first; });
             SEXP result;
             PROTECT(result = RSaneAllocVector(STRSXP, collected_seqs.size()));
             for (size_t i = 0; i < collected_seqs.size(); ++i) {
-                SET_STRING_ELT(result, i, RSaneMkChar(collected_seqs[i].c_str()));
+                SET_STRING_ELT(result, i, RSaneMkChar(collected_seqs[i].second.c_str()));
             }
             UNPROTECT(1);
             return result;

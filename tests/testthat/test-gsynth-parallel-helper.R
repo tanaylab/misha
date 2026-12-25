@@ -353,3 +353,71 @@ test_that("parallel FASTA output gets a .fai and leaves no chunk files behind", 
     close(con)
     expect_equal(first_lines, l[which(is_header) + 1])
 })
+
+test_that("a failed or missing process is an error for vector output", {
+    gdb.init_examples()
+    withr::local_options(gmax.processes = 2)
+    run <- function(fail) {
+        .gsynth_process_parallel(
+            intervals = gintervals(1, c(0, 1000, 2000), c(1000, 2000, 3000)), output_format = "vector", output_path = NULL,
+            process_chunk_fn = function(chunk_interval, chunk_index, ...) if (chunk_index == 2) fail() else "ACGT",
+            max_chunk_size = 100
+        )
+    }
+    suppressWarnings({
+        expect_error(run(function() stop("no such chromosome")), "chunk 2: no such chromosome")
+        expect_error(run(function() tools::pskill(Sys.getpid(), tools::SIGKILL)), "chunk 2: the process returned no result")
+    })
+})
+
+test_that("vector output is in the order of the rows, below and above the size that is processed in chunks", {
+    gdb.init_examples()
+    withr::local_options(gmax.processes = 2)
+    # several chromosomes, a duplicated row and overlapping ones
+    rows <- data.frame(
+        chrom = c("chr2", "chr1", "chrX", "chr1", "chr2", "chr1", "chr1"),
+        start = c(5000, 90000, 100, 200, 100, 200, 250), end = c(5300, 90100, 350, 600, 180, 600, 500)
+    )
+    original <- toupper(gseq.extract(rows))
+    # (bins without data warn)
+    model <- suppressWarnings(suppressMessages(gsynth.train(list(expr = "dense_track", breaks = seq(0, 1, 0.1)), iterator = 50, k = 2)))
+    whole <- gintervals.all()
+    genome_order <- order(rows$chrom, rows$start, rows$end)
+    for (limit in c(1e9, 1000)) {
+        local_mocked_bindings(.GSYNTH_MAX_CHUNK_SIZE = limit, .package = "misha")
+        run <- function(intervals) {
+            suppressMessages(list(
+                random = gsynth.random(intervals, output_format = "vector", seed = 60427),
+                sample = gsynth.sample(model, output_format = "vector", intervals = intervals, seed = 60427, max_chunk_size = limit),
+                replaced = gsynth.replace_kmer("CG", "GC", output_format = "vector", intervals = intervals)
+            ))
+        }
+        expect_equal(toupper(suppressMessages(gsynth.random(rows, output_format = "vector", mask_copy = whole))), original)
+        sampled <- suppressMessages(gsynth.sample(model,
+            output_format = "vector", intervals = rows, mask_copy = whole, n_samples = 3, max_chunk_size = limit
+        ))
+        expect_equal(toupper(sampled), rep(original, each = 3))
+        res <- run(rows)
+        expect_equal(res$replaced, vapply(seq_len(nrow(rows)), function(i) run(rows[i, ])$replaced, character(1)))
+        # each row has the sequence it has in a call with the rows in genome order (above the limit
+        # gsynth.random draws by the number of the row)
+        sorted <- run(rows[genome_order, ])
+        expect_equal(res$sample[genome_order], sorted$sample)
+        if (limit == 1e9) expect_equal(res$random[genome_order], sorted$random)
+    }
+})
+
+test_that("a base of probability 0 is not drawn where the draw rounds to 1", {
+    gdb.init_examples()
+    # the draw of base 9723 is 0.9999999942: T was the base of it whatever its probability
+    run <- function(intervals, ...) paste(suppressMessages(gsynth.random(intervals, output_format = "vector", seed = 866, ...)), collapse = "")
+    scope <- gintervals("chr1", 0, 12000)
+    # rows of up to 5 bases have no context
+    for (intervals in list(scope, giterator.intervals(intervals = scope, iterator = 5))) {
+        bases <- function(probs) strsplit(run(intervals, nuc_probs = probs, preserve_n = FALSE), "")[[1]]
+        expect_equal(bases(c(0.3, 0.3, 0.4, 0))[9723], "G")
+        expect_equal(bases(c(0.5, 0.5, 0, 0))[9723], "C")
+        expect_equal(bases(c(1, 0, 0, 0)), rep("A", 12000))
+        expect_equal(bases(c(0.3, 0.3, 0.3, 0.1))[9723], "T")
+    }
+})
