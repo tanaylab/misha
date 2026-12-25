@@ -99,10 +99,9 @@ SEXP C_gsynth_score(SEXP _log_p_list, SEXP _bin_indices,
         if (num_bins <= 0) verror("log_p_list is empty");
 
         // Flat layout: log_p[bin][ctx * NUM_BASES + base].
-        // A sparse bin (training-time min_obs filter) is marked by setting
-        // every cell of cdf to NA in R, so log_p is NaN throughout. Detect
-        // sparsity by checking the first cell only — full-bin NaN is the
-        // only way the value is NaN given pseudocount > 0.
+        // A sparse bin (training-time min_obs filter) is marked by setting every cell of cdf to
+        // NA in R, so log_p is NaN throughout. A bin that has only some NaN rows is not sparse:
+        // with pseudocount = 0 a context the bin never saw has one.
         vector<vector<float>> log_p(num_bins);
         vector<bool> bin_is_sparse(num_bins, false);
         for (int b = 0; b < num_bins; ++b) {
@@ -113,7 +112,9 @@ SEXP C_gsynth_score(SEXP _log_p_list, SEXP _bin_indices,
                        b + 1, Rf_length(m), num_kmers * NUM_BASES);
             }
             double *p = REAL(m);
-            bin_is_sparse[b] = std::isnan(p[0]);
+            bin_is_sparse[b] = true;
+            for (int ctx = 0; ctx < num_kmers && bin_is_sparse[b]; ++ctx)
+                bin_is_sparse[b] = std::isnan(p[ctx]);
             log_p[b].resize(num_kmers * NUM_BASES);
             for (int ctx = 0; ctx < num_kmers; ++ctx) {
                 for (int base = 0; base < NUM_BASES; ++base) {

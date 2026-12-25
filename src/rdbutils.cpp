@@ -1783,6 +1783,22 @@ SEXP C_gfile_ids(SEXP paths)
 	return res;
 }
 
+// Whether each file in `paths` is a regular file (stat(), so a link gives its target's); NA for
+// one that cannot be read. A file that is not regular (a FIFO, a device) is written itself, not
+// replaced by a renamed copy.
+SEXP C_gfile_is_regular(SEXP paths)
+{
+	R_xlen_t n = Rf_xlength(paths);
+	SEXP res = PROTECT(Rf_allocVector(LGLSXP, n));
+	for (R_xlen_t i = 0; i < n; ++i) {
+		struct stat st;
+		SEXP p = STRING_ELT(paths, i);
+		LOGICAL(res)[i] = p == NA_STRING || stat(R_ExpandFileName(Rf_translateChar(p)), &st) ? NA_LOGICAL : (S_ISREG(st.st_mode) != 0);
+	}
+	UNPROTECT(1);
+	return res;
+}
+
 // The number of hard links of each file in `paths` (stat(), so a link gives its target's), NA for
 // one that cannot be read.
 SEXP C_gfile_nlinks(SEXP paths)

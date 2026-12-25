@@ -5,6 +5,7 @@
  */
 
 #include <algorithm>
+#include <cerrno>
 #include <cstring>
 #include <fstream>
 #include <memory>
@@ -92,6 +93,13 @@ static size_t replace_kmer_iterative(vector<char>& seq, const string& target, co
     }
 
     return total_replacements;
+}
+
+/**
+ * Helper: Stops with the error of a failed write of path; err is its errno, 0 if unknown.
+ */
+static void write_failed(const char* path, int err) {
+    verror("Failed to write %s: %s", path, err ? strerror(err) : "an earlier write failed");
 }
 
 /**
@@ -258,7 +266,11 @@ SEXP C_gsynth_replace_kmer(SEXP _target, SEXP _replacement, SEXP _intervals,
                     if (coords_in_headers == NA_LOGICAL ? intervals.size() > 1 : coords_in_headers) {
                         header += "_" + to_string(interval_start) + "_" + to_string(interval_end);
                     }
+                    errno = 0;
                     write_fasta(fasta_ofs, header, seq);
+                    if (!fasta_ofs) {
+                        write_failed(output_path, errno);
+                    }
                 } else if (output_format == 0) {
                     // Binary .seq mode
                     write_seq(seq_bfile, seq);
@@ -272,7 +284,12 @@ SEXP C_gsynth_replace_kmer(SEXP _target, SEXP _replacement, SEXP _intervals,
 
         // Close output files
         if (output_format == 1) {
+            // the last buffer is written by close(): a full disk may show only there
+            errno = 0;
             fasta_ofs.close();
+            if (!fasta_ofs) {
+                write_failed(output_path, errno);
+            }
         } else if (output_format == 0) {
             seq_bfile.close();
         }

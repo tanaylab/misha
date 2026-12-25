@@ -21,6 +21,14 @@
 
 ### Fixes
 
+* **Behavior fix:** `ggenome.implant()` stops on a FASTA record whose header has no name (`> chr1`) or on bases before the first record; their bases were added to the record after them, which moved every coordinate of that chromosome.
+* **Behavior fix:** `gsynth.save()` writes the breaks of the model so that they read back exactly; breaks taken from track values (quantiles) moved, and bins of the loaded model held another stratum.
+* **Behavior fix:** `gsynth.score()` takes a bin as sparse only when it has no context at all; with `pseudocount = 0` one context the bin never saw made the whole bin sparse.
+* `gsynth.score(overwrite = TRUE)` keeps the existing track if scoring its replacement fails.
+* **Behavior fix:** `ggenome.implant()` and `ggenome.transplant()` refuse an output that is a file they read (the reference FASTA, the donor, their `.fai`) or a file of the current database; the reference was emptied and then deleted.
+* `ggenome.implant()` replaces its output, its `.fai` and an existing `trackdb_path` only once the new ones are complete, and reports a failed write (a full disk, a quota) instead of returning with a truncated FASTA.
+* `gsynth.replace_kmer(output_format = "fasta")` reports a failed write instead of leaving a truncated file.
+* **Behavior fix:** `gsynth.sample()` of a model trained with `pseudocount = 0` draws the base after a context its bin never saw from the model's base composition; it was always T.
 * Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.
 * **Behavior fix:** the 2D intervals cut to a `band` no longer include one base past its `d2` diagonal. Shifted 2D virtual tracks change slightly.
 * `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.
