@@ -88,11 +88,11 @@ bool TrackExpressionFixedRectIterator::next()
 				m_last_scope_interval = m_scope->cur_interval();
 		}
 
-		if (m_band.is_non_empty_area() && (m_scope->cur_interval().chromid1() != m_scope->cur_interval().chromid2() || !m_band.do_intersect(m_scope->cur_interval())))
-			continue;
-
 		if (m_scope->isend())
 			break;
+
+		if (m_band.is_non_empty_area() && (m_scope->cur_interval().chromid1() != m_scope->cur_interval().chromid2() || !m_band.do_intersect(m_scope->cur_interval())))
+			continue;
 
 		m_last_interval.chromid1() = m_scope->cur_interval().chromid1();
 		m_last_interval.chromid2() = m_scope->cur_interval().chromid2();

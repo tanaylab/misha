@@ -20,7 +20,6 @@
 
 #include <string>
 #include <vector>
-#include <set>
 #include <map>
 #include <algorithm>
 #include <cmath>
@@ -36,7 +35,6 @@
 #include "PWMScorer.h"
 #include "PwmCoreParams.h"
 #include "rdbutils.h"
-#include <set>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -107,10 +105,7 @@ WindowResult compute_window_edits_detailed(
     float threshold,
     int max_edits,    // -1 = no cap
     bool reverse,
-    bool below,       // true = direction "below"
-    // Precomputed tables for O(L) algorithm
-    const std::vector<float>& gain_values,
-    const std::vector<std::vector<uint8_t>>& bin_index)
+    bool below)       // true = direction "below"
 {
     WindowResult result;
     result.n_edits = -1;  // unreachable by default
@@ -991,9 +986,7 @@ WindowResult find_best_window_edits(
     int max_indels,
     bool scan_forward, bool scan_reverse,
     float score_min, float score_max,
-    bool below,
-    const std::vector<float>& gain_values,
-    const std::vector<std::vector<uint8_t>>& bin_index)
+    bool below)
 {
     const int L = pssm.length();
     const bool has_score_min = !std::isnan(score_min);
@@ -1063,8 +1056,7 @@ WindowResult find_best_window_edits(
             }
             return compute_window_edits_detailed(
                 window_start, L, pssm, col_max_scores, col_min_scores,
-                S_max, S_min, threshold, max_edits, reverse, below,
-                gain_values, bin_index);
+                S_max, S_min, threshold, max_edits, reverse, below);
         };
 
         auto consider = [&](WindowResult& wr, int direction) {
@@ -1264,55 +1256,6 @@ SEXP C_gseq_pwm_edits(SEXP r_seqs, SEXP r_pssm, SEXP r_score_thresh,
             S_min += min_score;
         }
 
-        // Gain/loss values sorted descending (direction-dependent)
-        // ABOVE: delta[i][b] = col_max[i] - score[i][b]  (gain from switching to best)
-        // BELOW: delta[i][b] = score[i][b] - col_min[i]   (loss from switching to worst)
-        std::set<float, std::greater<float>> unique_gains;
-        std::vector<std::vector<uint8_t>> bin_idx(w);
-        for (int i = 0; i < w; i++) {
-            bin_idx[i].resize(5);
-            for (int b = 0; b < 4; b++) {
-                float s = core.pssm[i].get_log_prob_from_code(b);
-                float g = below ? (s - col_min_scores[i]) : (col_max_scores[i] - s);
-                if (!std::isfinite(g) || g < 0.0f) g = 0.0f;
-                unique_gains.insert(g);
-            }
-            // Unknown base (index 4): use max delta
-            float max_delta = below ? (col_max_scores[i] - col_min_scores[i])
-                                    : (col_max_scores[i] - col_min_scores[i]);
-            if (!std::isfinite(max_delta) || max_delta < 0.0f) max_delta = 0.0f;
-            unique_gains.insert(max_delta);
-        }
-        std::vector<float> gain_values(unique_gains.begin(), unique_gains.end());
-        for (int i = 0; i < w; i++) {
-            for (int b = 0; b < 5; b++) {
-                float score;
-                if (b < 4) {
-                    score = core.pssm[i].get_log_prob_from_code(b);
-                } else {
-                    // Unknown base: use the worst-case score for this direction
-                    if (below) {
-                        score = -std::numeric_limits<float>::infinity();
-                        for (int bb = 0; bb < 4; bb++) {
-                            float s = core.pssm[i].get_log_prob_from_code(bb);
-                            if (s > score) score = s;
-                        }
-                    } else {
-                        score = std::numeric_limits<float>::infinity();
-                        for (int bb = 0; bb < 4; bb++) {
-                            float s = core.pssm[i].get_log_prob_from_code(bb);
-                            if (s < score) score = s;
-                        }
-                    }
-                }
-                float g = below ? (score - col_min_scores[i]) : (col_max_scores[i] - score);
-                if (!std::isfinite(g) || g < 0.0f) g = 0.0f;
-                auto it = std::lower_bound(gain_values.begin(), gain_values.end(),
-                                           g, std::greater<float>());
-                bin_idx[i][b] = static_cast<uint8_t>(std::distance(gain_values.begin(), it));
-            }
-        }
-
         // Process each sequence and collect all edit rows
         struct EditRow {
             int seq_idx;
@@ -1378,8 +1321,7 @@ SEXP C_gseq_pwm_edits(SEXP r_seqs, SEXP r_pssm, SEXP r_score_thresh,
                 core.pssm, col_max_scores, col_min_scores, S_max, S_min,
                 threshold, max_edits, max_indels,
                 scan_forward, scan_reverse,
-                score_min, score_max_val, below,
-                gain_values, bin_idx);
+                score_min, score_max_val, below);
 
             if (wr.n_edits == 0) {
                 // Already above threshold — single row with edit_num=0
