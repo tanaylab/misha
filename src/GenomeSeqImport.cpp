@@ -137,7 +137,7 @@ SEXP gseqimport(SEXP _fasta, SEXP _seqdir, SEXP _name, SEXP _envir)
 
 		do {
 			line.clear();
-			while ((c = fasta_file.getc()) != EOF && c != '\n')
+			while ((c = fasta_file.getc()) != EOF && c != '\n' && c != '\r')
 				line.push_back((char)c);
 
 			if (line.empty() || line[0] == ';')

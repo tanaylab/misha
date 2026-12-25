@@ -106,8 +106,8 @@ gintervals.to_mat <- function(df, id_col = NULL, value_cols = NULL, labels = TRU
             rownames(mat) <- .Call(
                 "C_intervals_coord_strings",
                 df$chrom,
-                as.integer(df$start),
-                as.integer(df$end)
+                as.numeric(df$start),
+                as.numeric(df$end)
             )
         } else {
             rownames(mat) <- as.character(df[[id_col]])

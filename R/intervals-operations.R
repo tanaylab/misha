@@ -1092,6 +1092,7 @@ gintervals.import_genes <- function(genes.file = NULL, annots.file = NULL, annot
                     next
                 }
 
+                files[[i]] <- path.expand(files[[i]])
                 protocol <- "ftp://"
                 if (substr(files[[i]], 1, nchar(protocol)) == protocol) {
                     # ftp

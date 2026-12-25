@@ -121,6 +121,9 @@ gtrack.create <- function(track = NULL, description = NULL, expr = NULL, iterato
 #' PSSM parameters (nucleotide probability per position and pluralization) are
 #' determined by 'pssmset' key and data files ('pssmset.key' and
 #' 'pssmset.data'). These two files must be located in 'GROOT/pssms' directory.
+#' A line of the data file holds the PSSM id, the position (from 0) and the
+#' numbers of A, C, G and T, which are not negative. The lines may be in any
+#' order; a position without a line has equal probabilities.
 #' The type of the created track is determined by the type of the iterator.
 #' 'description' is added as a track attribute.
 #'

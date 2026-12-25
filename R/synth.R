@@ -1783,6 +1783,7 @@ print.gsynth.model <- function(x, ...) {
 #' The .gsm format can be stored as a directory (default) or a ZIP archive.
 #' The model's iterator (\code{model$iterator}), which \code{\link{gsynth.sample}}
 #' and \code{\link{gsynth.score}} use, is saved when it is a bin size.
+#' A write that fails is an error and leaves what was at \code{file} as it was.
 #'
 #' @param model A gsynth.model object from \code{\link{gsynth.train}}
 #' @param file Path to save the model (directory or .zip file)
@@ -1877,14 +1878,37 @@ gsynth.save <- function(model, file, compress = FALSE) {
     # Helper to write binary data for a list of num_kmers x 4 matrices in row-major order
     .write_bin_matrices <- function(mat_list, filepath) {
         con <- file(filepath, "wb")
-        on.exit(close(con))
+        on.exit(try(suppressWarnings(close(con)), silent = TRUE))
         for (i in seq_along(mat_list)) {
             mat <- mat_list[[i]]
             # mat is num_kmers x 4 column-major in R
             # Writing t(mat) column-major = writing mat row-major (C order)
-            writeBin(as.double(t(mat)), con, size = 8L, endian = "little")
+            # (a failed write is only a warning)
+            withCallingHandlers(
+                writeBin(as.double(t(mat)), con, size = 8L, endian = "little"),
+                warning = function(w) failed(conditionMessage(w))
+            )
+        }
+        on.exit()
+        .gclose_written(con, filepath)
+    }
+
+    # The model is built under a temporary name next to `target` and renamed into place once it is complete:
+    # a write that fails is an error and leaves no partial model, and what was there as it was
+    target_given <- file
+    target <- normalizePath(file, mustWork = FALSE)
+    failed <- function(why) stop(sprintf("Failed to write %s: %s", target, why), call. = FALSE)
+    # (write_yaml does not report a failed write)
+    check_metadata <- function(dir) {
+        path <- file.path(dir, "metadata.yaml")
+        bytes <- readBin(path, "raw", file.size(path))
+        written <- tryCatch(yaml::yaml.load(rawToChar(bytes)), error = function(e) NULL)
+        needed <- names(metadata)[!vapply(metadata, is.null, logical(1))]
+        if (!all(needed %in% names(written)) || is.null(written$data$cdf$file) || utils::tail(bytes, 1) != 0x0a) {
+            failed("metadata.yaml is not complete")
         }
     }
+    staged <- file.path(if (dir.exists(target)) target else dirname(target), .gdb.staging_name(basename(target)))
 
     if (compress) {
         # Write to temp dir, then zip
@@ -1896,27 +1920,45 @@ gsynth.save <- function(model, file, compress = FALSE) {
         .write_bin_matrices(model$model_data$counts, file.path(tmp_dir, "counts.bin"))
         .write_bin_matrices(model$model_data$cdf, file.path(tmp_dir, "cdf.bin"))
 
+        check_metadata(tmp_dir)
+
         # Create zip — use setwd to avoid directory hierarchy in archive
-        zip_path <- normalizePath(file, mustWork = FALSE)
+        if (dir.exists(target)) failed("it is a directory")
+        staged <- paste0(staged, ".zip") # (zip adds the extension to a name without one)
+        on.exit(unlink(staged), add = TRUE)
         old_wd <- setwd(tmp_dir)
         on.exit(setwd(old_wd), add = TRUE)
-        utils::zip(zip_path,
+        status <- utils::zip(staged,
             files = c("metadata.yaml", "counts.bin", "cdf.bin"),
             flags = "-q"
         )
+        if (status != 0) failed(sprintf("zip failed with status %d", status))
+        .gkeep_file_mode(target, staged)
+        if (!suppressWarnings(file.rename(staged, target))) failed("renaming the finished file into place failed")
     } else {
         # Write directly to directory
         if (file.exists(file) && !dir.exists(file)) {
             stop(sprintf("'%s' exists and is not a directory", file), call. = FALSE)
         }
+        on.exit(unlink(staged, recursive = TRUE), add = TRUE)
+        file <- staged
         dir.create(file, recursive = TRUE, showWarnings = FALSE)
 
         yaml::write_yaml(metadata, file.path(file, "metadata.yaml"), precision = .GSYNTH_YAML_PRECISION)
         .write_bin_matrices(model$model_data$counts, file.path(file, "counts.bin"))
         .write_bin_matrices(model$model_data$cdf, file.path(file, "cdf.bin"))
+        check_metadata(file)
+
+        files <- c("counts.bin", "cdf.bin", "metadata.yaml")
+        moved <- if (dir.exists(target)) {
+            all(file.rename(file.path(file, files), file.path(target, files)))
+        } else {
+            file.rename(file, target)
+        }
+        if (!moved) failed("renaming the finished files into place failed")
     }
 
-    invisible(file)
+    invisible(target_given)
 }
 
 #' Load a gsynth.model from disk

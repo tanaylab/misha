@@ -59,7 +59,7 @@ windows fully contained in the ROI are scored. An integer is the number of bases
 window may run past \code{end_pos}: TRUE is w - 1 and FALSE is 0. An integer above
 w - 1 also scores windows that start after \code{end_pos}.}
 
-\item{spat.factor}{numeric vector; spatial weighting factors (optional)}
+\item{spat.factor}{numeric vector of finite values that are not negative; spatial weighting factors (optional)}
 
 \item{spat.bin}{integer; bin size for spatial weighting}
 
@@ -84,8 +84,9 @@ virtual tracks. Pass e.g. \code{c("N", "n", "*")} to score them.}
 
 \item{neutral_chars_policy}{character string; how to score the characters listed in
 \code{neutral_chars}. One of \code{"average"} (the column's mean log-probability),
-\code{"log_quarter"} (always \code{log(1/4)}), or \code{"na"} (return NA when one is in the
-scanning window). Has no effect when \code{neutral_chars} is empty.}
+\code{"log_quarter"} (always \code{log(1/4)}), or \code{"na"} (return NA for the
+sequence, in every mode, when one stands anywhere in a scanned window, also next to a
+character that is not scored). Has no effect when \code{neutral_chars} is empty.}
 
 \item{prior}{numeric; pseudocount added to frequencies (default: 0.01). Set to 0 for no pseudocounts.}
 }

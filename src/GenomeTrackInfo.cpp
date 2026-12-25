@@ -57,6 +57,11 @@ SEXP gtrackinfo(SEXP _track, SEXP _validate, SEXP _envir)
 			}
 		}
 
+		// The type of an indexed track is that of its index, or sparse when the index cannot be read: an
+		// empty track. A damaged index is an error, that of its reader.
+		if (is_indexed && GenomeTrack::is_1d(type))
+			GenomeTrack::get_track_index(trackpath);
+
 		if (type == GenomeTrack::FIXED_BIN) {
 			enum { BINSIZE = NUM_COLS, NUM_FIXED_BIN_COLS };
 

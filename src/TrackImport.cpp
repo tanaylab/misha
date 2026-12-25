@@ -418,13 +418,13 @@ void read_tab_delimited(TextLines &text, const char *wig_error, const GenomeChro
 			continue;
 
 		int64_t start = strtoll(fields[GInterval::START].str, &endp, 10);
-		if (*endp || start < 0) {
+		if (!fields[GInterval::START].len || *endp || start < 0) {
 			coord_error.set(chromid, strprintf("File %s, line %" PRId64 ": invalid format of start coordinate", fname, lineno));
 			continue;
 		}
 
 		int64_t end = strtoll(fields[GInterval::END].str, &endp, 10);
-		if (*endp) {
+		if (!fields[GInterval::END].len || *endp) {
 			coord_error.set(chromid, strprintf("File %s, line %" PRId64 ": invalid format of end coordinate", fname, lineno));
 			continue;
 		}

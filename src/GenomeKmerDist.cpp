@@ -132,7 +132,7 @@ SEXP C_gseq_kmer_dist(SEXP _intervals, SEXP _k, SEXP _mask, SEXP _envir) {
             vector<char> seq;
             seqfetch.read_interval(iv, chromkey, seq);
 
-            if ((int)seq.size() < k) {
+            if (seq.size() < (size_t)k) {
                 progress.report(iv.end - iv.start);
                 continue;
             }

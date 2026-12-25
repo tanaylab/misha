@@ -1311,7 +1311,7 @@ SEXP C_gseq_pwm_edits(SEXP r_seqs, SEXP r_pssm, SEXP r_score_thresh,
             int min_window = std::max(1, w - max_indels);
             // a window never starts before the ROI (extend reaches past its end only)
             int start_min0 = std::max(0, roi_start_1 - 1);
-            int start_max0 = std::min(seqlen - min_window, roi_end_1 - w + extend_val);
+            int start_max0 = (int)std::min<int64_t>(seqlen - min_window, (int64_t)roi_end_1 - w + extend_val);
             // For the non-indel path, still need at least L bases
             if (max_indels == 0) {
                 start_max0 = std::min(start_max0, seqlen - w);

@@ -1594,6 +1594,11 @@ gvtrack.create <- function(vtrack = NULL, src = NULL, func = NULL, params = NULL
     # Process function-specific parameters using dispatch table
     if (!is.null(func) && func %in% names(.VTRACK_PARAM_HANDLERS)) {
         dots <- list(...)
+        # `e =` of a potts function partially matches `eshift`, which is never a matrix
+        if (func %in% c("potts", "potts.max", "potts.max.pos", "potts.count") && length(dim(eshift)) == 2 && is.null(dots[["e"]])) {
+            dots$e <- eshift
+            eshift <- NULL
+        }
         # The handlers drop '...' whenever 'params' is given, so mixing the
         # two styles in one call silently discards the named arguments.
         .vtrack_check_params_dots_collision(func, params, dots)

@@ -235,6 +235,8 @@ gtrack.import_figwig <- function(file, binsize = 0, track.prefix = NULL, tracks 
     if (!file.exists(file) || dir.exists(file)) {
         stop(sprintf("File %s does not exist", file), call. = FALSE)
     }
+    file.original <- file
+    file <- path.expand(file)
 
     info <- .gcall("figwig_info", file, .misha_env())
     idx <- .figwig_select(info, tracks, select, file)
@@ -314,7 +316,7 @@ gtrack.import_figwig <- function(file, binsize = 0, track.prefix = NULL, tracks 
                     new_tracks[i], description,
                     sprintf(
                         "gtrack.import_figwig(\"%s\", %.0f, \"%s\", \"%s\", %g)",
-                        file, binsize, track.prefix, fw_names[i], defval
+                        file.original, binsize, track.prefix, fw_names[i], defval
                     ),
                     attrs
                 )

@@ -109,6 +109,26 @@ string sanitize_fasta_header(const string &header) {
 
 namespace {
 
+// A longer name cannot be read back from the index (GenomeIndex::load)
+const size_t MAX_CONTIG_NAME = 1024;
+
+// The name of the contig of a header
+string contig_name_of(const string &header, const char *fasta_fname) {
+    string name = sanitize_fasta_header(header);
+    if (name.size() > MAX_CONTIG_NAME)
+        verror("FASTA file %s: the contig name %.40s... is %zu characters long, over the maximum of %zu",
+               fasta_fname, name.c_str(), name.size(), MAX_CONTIG_NAME);
+    return name;
+}
+
+// A line before the first header, which belongs to no contig: an error unless it is blank
+void check_before_first_header(const string &line, const char *fasta_fname) {
+    for (char ch : line) {
+        if (!isspace((unsigned char)ch))
+            verror("FASTA file %s has sequence before its first header", fasta_fname);
+    }
+}
+
 // Compute checksum for index entries (same algorithm as GenomeIndex)
 uint64_t compute_index_checksum(const vector<ContigIndexEntry> &entries) {
     misha::CRC64 crc64;
@@ -274,7 +294,7 @@ SEXP gseq_multifasta_import(SEXP _fasta, SEXP _seq, SEXP _index, SEXP _sort, SEX
         int c;
 
         while ((c = fasta_file.getc()) != EOF) {
-            if (c == '\n') {
+            if (c == '\n' || c == '\r') {  // (a CR LF is an empty line after the line)
                 // Process accumulated line
                 line.assign(line_buf.begin(), line_buf.end());
                 line_buf.clear();
@@ -307,7 +327,7 @@ SEXP gseq_multifasta_import(SEXP _fasta, SEXP _seq, SEXP _index, SEXP _sort, SEX
 
                     // Start new contig
                     contig_index++;
-                    string contig_name = sanitize_fasta_header(line);
+                    string contig_name = contig_name_of(line, fasta_fname);
 
                     ContigIndexEntry entry;
                     entry.chromid = contig_index;  // Temporary chromid (will be reassigned after sorting)
@@ -323,7 +343,10 @@ SEXP gseq_multifasta_import(SEXP _fasta, SEXP _seq, SEXP _index, SEXP _sort, SEX
                     // Comment line, skip
                     continue;
 
-                } else if (in_sequence) {
+                } else if (!in_sequence) {
+                    check_before_first_header(line, fasta_fname);
+
+                } else {
                     // Sequence data
                     for (char ch : line) {
                         if (isalpha(ch) || ch == '-') {
@@ -371,7 +394,7 @@ SEXP gseq_multifasta_import(SEXP _fasta, SEXP _seq, SEXP _index, SEXP _sort, SEX
 
                     // Start new contig (will have zero length)
                     contig_index++;
-                    string contig_name = sanitize_fasta_header(line);
+                    string contig_name = contig_name_of(line, fasta_fname);
 
                     ContigIndexEntry entry;
                     entry.chromid = contig_index;
@@ -383,7 +406,10 @@ SEXP gseq_multifasta_import(SEXP _fasta, SEXP _seq, SEXP _index, SEXP _sort, SEX
                     entries.push_back(entry);
                     in_sequence = true;
 
-                } else if (line[0] != ';' && in_sequence) {
+                } else if (line[0] != ';' && !in_sequence) {
+                    check_before_first_header(line, fasta_fname);
+
+                } else if (line[0] != ';') {
                     // Final line is sequence data
                     for (char ch : line) {
                         if (isalpha(ch) || ch == '-') {

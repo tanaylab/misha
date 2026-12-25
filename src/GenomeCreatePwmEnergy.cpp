@@ -19,8 +19,10 @@ using namespace std;
 using namespace rdb;
 
 // As the pwm virtual track, which refuses such a matrix
-static void check_pssm_rows(const DnaPSSM &pssm)
+static void check_pssm_rows(const DnaPSSM &pssm, int pssmid, const char *data_filename)
 {
+	if (!pssm.size())
+		verror("PSSM file %s has no data for PSSM id %d", data_filename, pssmid);
 	for (int i = 0; i < (int)pssm.size(); ++i) {
 		if (std::isnan(pssm[i].get_direct_prob(0)))
 			verror("pssm row %d sums to 0: every motif position needs a positive probability or count for at least one base", i + 1);
@@ -68,7 +70,7 @@ SEXP gcreate_pwm_energy(SEXP _track, SEXP _pssmset, SEXP _pssmid, SEXP _prior, S
 		pssm_set.read(pssmkey_filename, pssmdata_filename, prior);
 
 		DnaPSSM &pssm = pssm_set.get_pssm(pssmid);
-		check_pssm_rows(pssm);
+		check_pssm_rows(pssm, pssmid, pssmdata_filename);
 		GenomeSeqFetch seqfetch;
 		seqfetch.set_seqdir(seqdir);
 		IntervUtils iu(_envir);
@@ -204,7 +206,7 @@ SEXP gcreate_pwm_energy_multitask(SEXP _track, SEXP _pssmset, SEXP _pssmid, SEXP
 		pssm_set.read(pssmkey_filename, pssmdata_filename, prior);
 
 		DnaPSSM &pssm = pssm_set.get_pssm(pssmid);
-		check_pssm_rows(pssm);
+		check_pssm_rows(pssm, pssmid, pssmdata_filename);
 		IntervUtils iu(_envir);
 		GIntervals scope;
 		iu.get_all_genome_intervs(scope);

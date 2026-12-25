@@ -340,7 +340,7 @@ SEXP C_gsynth_train(SEXP _chrom_ids, SEXP _chrom_starts, SEXP _chrom_ends,
             vector<char> seq;
             seqfetch.read_interval(chrom_interval, iu.get_chromkey(), seq);
 
-            if ((int)seq.size() < kmer_len) continue;  // Need at least (k+1) bp
+            if (seq.size() < (size_t)kmer_len) continue;  // Need at least (k+1) bp
 
             // Get mask intervals for this chromosome
             const vector<GInterval>& mask_ivs = mask_per_chrom[chromid];

@@ -1,5 +1,7 @@
 #include "port.h"
 
+#include <algorithm>
+#include <fstream>
 #include <sstream>
 
 #include "TGLException.h"
@@ -24,7 +26,10 @@ static DnaProbVec prob_row(float pa, float pc, float pg, float pt, float prior)
 					  p.get_direct_prob(2) + prior, p.get_direct_prob(3) + prior);
 }
 
-void PssmSet::read(const string &key_fn, const string &data_fn, float prior, bool logodds)
+// The motifs of the .key file: a line of id, name and whether both strands are read for each.
+// The .data file has a line for each position: id, position from 0, then the numbers of A, C, G and T,
+// in any order. A position without a line is of equal probabilities.
+void PssmSet::read(const string &key_fn, const string &data_fn, float prior)
 {
 	ifstream key(key_fn.c_str());
 	ifstream data(data_fn.c_str());
@@ -34,146 +39,47 @@ void PssmSet::read(const string &key_fn, const string &data_fn, float prior, boo
 	if (!data)
 		TGLError<PssmSet>("Cannot open PSSM file %s", data_fn.c_str());
 
-	read(key, data, prior, logodds);
-}
-
-//
-void PssmSet::read_old(const string &key_fn, const string &data_fn, int max_range, int with_set_id, float prior, bool logodds)
-{
-	ifstream key(key_fn.c_str());
-	ifstream data(data_fn.c_str());
-
-	if (!key)
-		TGLError<PssmSet>("Cannot open PSSM file %s", key_fn.c_str());
-	if (!data)
-		TGLError<PssmSet>("Cannot open PSSM file %s", data_fn.c_str());
-
-	read_old(key, data, max_range, with_set_id, prior, logodds);
-}
-
-void PssmSet::read(istream &pssm_key, istream &pssm_data, float prior, bool logodds)
-{
-	int base_id = m_pssms.size();
 	int id;
 	string name;
 	int bid;
-	pssm_key >> id;
-	id += base_id;
-	while(pssm_key) {
-		pssm_key >> name >> bid;
-	    char c = pssm_key.get();
-	    while(pssm_key && c != '\n') { c = pssm_key.get(); }
-		if((int)m_pssm_name.size() <= id)  {
-			m_pssm_name.resize(id + 1);
+
+	while (key >> id) {
+		if (id < 0)
+			TGLError<PssmSet>("PSSM file %s: negative PSSM id %d", key_fn.c_str(), id);
+		key >> name >> bid;
+		char c = key.get();
+		while (key && c != '\n')
+			c = key.get();
+		if (size() <= id)
 			m_pssms.resize(id + 1);
-			m_pssm_bid.resize(id + 1);
-		}
 		m_pssms[id].set_bidirect(bid);
-		m_pssm_name[id] =  name;
-
-		pssm_key >> id;
-		id += base_id;
 	}
+	if (!key.eof())
+		TGLError<PssmSet>("PSSM file %s: a PSSM id is not a number", key_fn.c_str());
 
-	m_pssms.resize(m_pssm_name.size());
+	string line;
 
-	int pos;
-	float pa,pc,pg,pt;
-	pssm_data >> id;
-	id += base_id;
-	while(pssm_data) {
-		pssm_data >> pos >> pa >> pc >> pg >> pt;
+	for (int lineno = 1; getline(data, line); ++lineno) {
+		if (line.find_first_not_of(" \t\r\v\f") == string::npos)
+			continue;
 
-		if ((int)id >= (int)m_pssms.size()) {
-			ostringstream str;
-			str << "Read data on pssm id " << id << " pos " << pos << " but max id is " << m_pssms.size();
-			TGLError<PssmSet>("%s", str.str().c_str());
-		}
+		istringstream fields(line);
+		int pos;
+		float p[4];
 
-		m_pssms[id].resize(pos + 1);
-		if(!logodds) {
-			m_pssms[id][pos] = prob_row(pa, pc, pg, pt, prior);
-		} else {
-			m_pssms[id][pos] = DnaProbVec();
-			m_pssms[id][pos].reset_log_odds(pa, pc, pg, pt);
-		}
+		if (!(fields >> id >> pos >> p[0] >> p[1] >> p[2] >> p[3]))
+			TGLError<PssmSet>("PSSM file %s, line %d: expecting a PSSM id, a position and 4 numbers", data_fn.c_str(), lineno);
+		if (id < 0 || id >= size())
+			TGLError<PssmSet>("PSSM file %s, line %d: PSSM id %d is not in the key file", data_fn.c_str(), lineno, id);
+		if (pos < 0)
+			TGLError<PssmSet>("PSSM file %s, line %d: negative position %d", data_fn.c_str(), lineno, pos);
+		if (*min_element(p, p + 4) < 0)
+			TGLError<PssmSet>("PSSM file %s, line %d: negative value", data_fn.c_str(), lineno);
 
-		pssm_data >> id;
-		id += base_id;
+		if ((int)m_pssms[id].size() <= pos)
+			m_pssms[id].resize(pos + 1);
+		m_pssms[id][pos] = prob_row(p[0], p[1], p[2], p[3], prior);
 	}
-}
-
-void PssmSet::read_old(istream &pssm_key, istream &pssm_data, int max_range, int with_set_id, float prior, bool logodds)
-{
-	int base_id = m_pssms.size();
-	// cerr << "read with set id " << with_set_id << endl;
-	int id;
-	string name;
-	int fr, to, bid;
-	pssm_key >> id;
-	id += base_id;
-	string set_id;
-	float score;
-	while(pssm_key) {
-		if(with_set_id) {
-			pssm_key >> set_id;
-		}
-		pssm_key >> name >> fr >> to;
-		if(with_set_id) {
-			pssm_key >> score;
-		}
-	    pssm_key >> bid;
-	    char c = pssm_key.get();
-	    while(pssm_key && c != '\n') { c = pssm_key.get(); }
-		if((int)m_pssm_name.size() <= id)  {
-			m_pssm_name.resize(id + 1);
-			m_pssms.resize(id + 1);
-			m_pssm_bid.resize(id + 1);
-		}
-		// cerr << "read id " << id << " set " << set_id << " sc " << score << " direct " << bid << endl;
-
-		m_pssms[id].set_range(max_range + fr, max_range + to);
-		m_pssms[id].set_bidirect(bid);
-		m_pssm_bid[id] = set_id;
-
-		m_pssm_name[id] =  name;
-
-		pssm_key >> id;
-		id += base_id;
-	}
-
-	// cerr << "done reading " << m_pssm_name.size() << " pssms " << endl;
-	// cerr << "logodds is " << logodds << endl;
-
-	m_pssms.resize(m_pssm_name.size());
-
-	int pos;
-	float pa,pc,pg,pt;
-	pssm_data >> id;
-	id += base_id;
-	while(pssm_data) {
-		pssm_data >> pos >> pa >> pc >> pg >> pt;
-
-		if ((int)id >= (int)m_pssms.size()) {
-			ostringstream str;
-			str << "Read data on pssm id " << id << " pos " << pos << " but max id is " << m_pssms.size();
-			TGLError<PssmSet>("%s", str.str().c_str());
-		}
-
-		m_pssms[id].resize(pos + 1);
-		if(!logodds) {
-			m_pssms[id][pos] = prob_row(pa, pc, pg, pt, prior);
-		} else {
-			m_pssms[id][pos] = DnaProbVec();
-			m_pssms[id][pos].reset_log_odds(pa, pc, pg, pt);
-		}
-
-		pssm_data >> id;
-		id += base_id;
-	}
-}
-
-void PssmSet::write(ostream &pssm_key, ostream &pssm_data)
-{
-
+	if (data.bad())
+		TGLError<PssmSet>("Failed to read PSSM file %s", data_fn.c_str());
 }
