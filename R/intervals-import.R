@@ -80,11 +80,21 @@
 }
 
 # Internal: read a tabular file, drop common header lines, return a
-# stringsAsFactors=FALSE data frame. Used by BED/GFF/VCF importers.
-.gread_table_filtered <- function(file, header_pat) {
+# stringsAsFactors=FALSE data frame. Used by BED/GFF/VCF importers. end_pat:
+# the header line after which the file holds no more records.
+.gread_table_filtered <- function(file, header_pat, end_pat = NULL) {
     bed <- NULL
     src <- file
     use_fread <- .gdata_table_available()
+
+    drop_headers <- function(bed) {
+        v1 <- trimws(bed[[1]])
+        keep <- !grepl(header_pat, v1)
+        if (!is.null(end_pat)) {
+            keep <- keep & cumsum(grepl(end_pat, v1)) == 0
+        }
+        bed[keep, , drop = FALSE]
+    }
 
     if (.gis_gzip_file(file)) {
         # grep treats gzipped content as binary and, instead of filtering it,
@@ -113,10 +123,15 @@
     if (use_fread) {
         tryCatch(
             {
-                can_grep <- nzchar(Sys.which("grep"))
+                can_grep <- nzchar(Sys.which("grep")) && (is.null(end_pat) || nzchar(Sys.which("sed")))
                 if (can_grep) {
+                    cmd <- sprintf("grep -vE %s %s", shQuote(header_pat), shQuote(src))
+                    if (!is.null(end_pat)) {
+                        # (sed quits at the end line, which it prints: a header line, that grep drops)
+                        cmd <- sprintf("sed %s %s | grep -vE %s", shQuote(paste0("/", end_pat, "/q")), shQuote(src), shQuote(header_pat))
+                    }
                     bed <- data.table::fread(
-                        cmd = sprintf("grep -vE %s %s", shQuote(header_pat), shQuote(src)),
+                        cmd = cmd,
                         header = FALSE, sep = "\t", quote = "",
                         fill = TRUE, stringsAsFactors = FALSE,
                         data.table = FALSE, showProgress = FALSE
@@ -129,9 +144,7 @@
                         data.table = FALSE, showProgress = FALSE
                     )
                     if (!is.null(bed) && nrow(bed) > 0) {
-                        v1 <- trimws(bed[[1]])
-                        keep <- !grepl(header_pat, v1)
-                        bed <- bed[keep, , drop = FALSE]
+                        bed <- drop_headers(bed)
                     }
                 }
                 if (is.null(bed) || nrow(bed) == 0) bed <- NULL
@@ -146,9 +159,7 @@
             fill = TRUE, stringsAsFactors = FALSE, colClasses = "character"
         )
         if (nrow(bed) > 0) {
-            v1 <- trimws(bed[[1]])
-            keep <- !grepl(header_pat, v1)
-            bed <- bed[keep, , drop = FALSE]
+            bed <- drop_headers(bed)
         }
     }
     bed
@@ -409,7 +420,8 @@ gintervals.import_bed <- function(file = NULL, name = TRUE, score = TRUE, strand
 #' Reads a GFF3 or GTF file (optionally gzipped) and returns a misha 1D
 #' intervals data frame. GFF/GTF are 1-based and inclusive on both ends;
 #' coordinates are converted to 0-based half-open by subtracting 1 from
-#' \code{start} and leaving \code{end} as-is.
+#' \code{start} and leaving \code{end} as-is. The sequences after a
+#' \code{##FASTA} line are not read.
 #'
 #' Chromosome names are normalized through the active database's
 #' \code{CHROM_ALIAS} mechanism.
@@ -418,7 +430,8 @@ gintervals.import_bed <- function(file = NULL, name = TRUE, score = TRUE, strand
 #' @param feature optional feature-type filter (column 3 of GFF). Pass a
 #'   character vector to keep only those types (e.g. \code{"exon"},
 #'   \code{c("gene", "transcript")}).
-#' @param strand if \code{TRUE}, include the \code{strand} column.
+#' @param strand if \code{TRUE}, include the \code{strand} column (1, -1
+#'   or 0, the last for \code{.} and \code{?}).
 #' @param attrs if \code{TRUE}, include the raw attributes string as
 #'   column \code{attrs}. The attribute string is not parsed.
 #' @return A 1D intervals data frame with columns chrom, start, end, and
@@ -436,7 +449,7 @@ gintervals.import_gff <- function(file = NULL, feature = NULL, strand = TRUE, at
         stop(sprintf("GFF file %s does not exist", file), call. = FALSE)
     }
 
-    gff <- .gread_table_filtered(file, "^#")
+    gff <- .gread_table_filtered(file, "^#", end_pat = "^##FASTA")
     if (is.null(gff) || nrow(gff) == 0) {
         stop(sprintf("GFF file %s appears to be empty or contains no records", file), call. = FALSE)
     }
@@ -469,7 +482,9 @@ gintervals.import_gff <- function(file = NULL, feature = NULL, strand = TRUE, at
     )
 
     if (strand) {
-        df$strand <- .gparse_strand_vec(gff[[7]], context = sprintf("GFF file %s", file))
+        strands <- as.character(gff[[7]])
+        strands[strands %in% "?"] <- "." # GFF3: a strand that is not known
+        df$strand <- .gparse_strand_vec(strands, context = sprintf("GFF file %s", file))
     }
     df$source <- as.character(gff[[2]])
     df$type <- as.character(gff[[3]])
