@@ -232,7 +232,7 @@ SEXP gmapply_multitask(SEXP _intervals, SEXP _fn, SEXP _track_exprs, SEXP _enabl
 		if (num_kids == 1)
 			throw rdb::SingleShard();
 
-		uint64_t estimated_records = iu.estimate_num_bins(_iterator_policy, &intervals1d, &intervals2d);
+		uint64_t estimated_records = iu.mappable_records(iu.estimate_num_bins(_iterator_policy, &intervals1d, &intervals2d), sizeof(double));
 
 		if (iu.distribute_task(0, sizeof(double), rdb::MT_MODE_MMAP, estimated_records)) {  // child process
 			set_apply_record_bytes(iu, num_track_exprs, enable_gapply_intervals, get_num_planned_kids());

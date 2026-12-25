@@ -21,6 +21,7 @@
 
 ### Fixes
 
+* `gquantiles()` and `gcor(method = "spearman")` work where `gmax.data.size` allows more values than shared memory can be allocated for, as its default does on a machine of 4 cores and 16 GB: they hold the values in half the RAM, and `gquantiles()` samples beyond it, with a warning. They stopped with "Failed to allocate shared memory". The same holds for `gcor(method = "spearman.exact")`, `glookup()` and `gintervals.mapply()` with a small numeric iterator over a large scope.
 * `gintervals.import_gff()` reads GFF3 files with strand `?` (loaded as 0) and with sequences after a `##FASTA` line; both were errors.
 * **Behavior fix:** intervals with chromosome aliases (`1` for `chr1`) are no longer left out, without an error, where a function goes over a big intervals set or writes one (`gintervals.intersect()`, `gintervals.diff()`, `gintervals.neighbors()`, `intervals.set.out`).
 * `gintervals.load()` of an updated indexed big set of a loaded dataset returns the updated rows; it returned the old ones.

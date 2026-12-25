@@ -952,15 +952,25 @@ bool IntervUtils::is_data_size_unlimited() const
 	return get_max_data_size() >= misha::config::MAX_DATA_SIZE_NO_LIMIT;
 }
 
-uint64_t IntervUtils::get_kid_buf_size(unsigned num_kids, uint64_t num_bufs, uint64_t record_size, uint64_t fixed_size) const
+uint64_t IntervUtils::mappable_records(uint64_t num_records, uint64_t record_size) const
 {
-	const uint64_t size = is_data_size_unlimited() ? numeric_limits<uint64_t>::max() : (uint64_t)ceil(get_max_data_size() / (double)num_kids);
+	uint64_t size;
+	return !__builtin_mul_overflow(num_records, record_size, &size) && rdb::can_map_shared_memory(size) ? num_records : 0;
+}
+
+uint64_t IntervUtils::get_kid_buf_size(unsigned num_kids, uint64_t num_bufs, uint64_t record_size, uint64_t fixed_size, uint64_t max_size) const
+{
+	const uint64_t size = min(max_size, is_data_size_unlimited() ? numeric_limits<uint64_t>::max() : (uint64_t)ceil(get_max_data_size() / (double)num_kids));
 	uint64_t ram = get_ram_shm_size();
 	if (process_memory_limit()) {
 		const uint64_t fixed = num_kids * (fixed_size + 2 * sizeof(uint64_t));
 		ram = ram > fixed ? (ram - fixed) / 2 : 0;
-	} else if (!is_data_size_unlimited())
-		return size;
+	} else if (!is_data_size_unlimited()) {
+		uint64_t bufs_size;
+		if (!__builtin_mul_overflow(num_bufs * record_size, size, &bufs_size) &&
+			!__builtin_add_overflow(bufs_size, num_kids * fixed_size, &bufs_size) && rdb::can_map_shared_memory(bufs_size))
+			return size;
+	}
 	return min(size, max(ram / (max(num_bufs, (uint64_t)1) * record_size), (uint64_t)1));
 }
 
