@@ -124,7 +124,7 @@ double PotentialComputer2D::compute(const Rectangle &rectangle, const DiagonalBa
     double result = 0;
     for (int i1 = start1; i1 < end1; i1++) {
     for (int i2 = start2; i2 < end2; i2++) {
-    	if (band && band->do_contain(Rectangle(intervals1[i1].start, intervals2[i2].start, intervals1[i1].end, intervals2[i2].end)))
+    	if (band && !band->do_contain(Rectangle(intervals1[i1].start, intervals2[i2].start, intervals1[i1].end, intervals2[i2].end)))
             continue;
         result++;
     } }
