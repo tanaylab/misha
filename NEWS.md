@@ -21,6 +21,10 @@
 
 ### Fixes
 
+* A child process of a multitasked call that is ended by SIGTERM from outside is an error, as one ended by SIGKILL was; `gsummary()`, `gscreen()` and `gdist()` returned wrong results.
+* A misha call that finds no rows, made by a function in a track expression or by the function of `gintervals.mapply()`, no longer ends the child process that makes it, which lost that process's results.
+* The `sum` virtual track of a Dense track is right after a value over 10^12 times larger than the others has left a sliding window; it stayed wrong to the end of the chromosome.
+* `gextract()` with `options(gmultitasking.strategy = "tracks")` and no iterator takes the iterator from all the expressions; values could land on the wrong rows.
 * Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.
 * **Behavior fix:** the 2D intervals cut to a `band` no longer include one base past its `d2` diagonal. Shifted 2D virtual tracks change slightly.
 * `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if building its replacement fails.
