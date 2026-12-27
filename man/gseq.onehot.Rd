@@ -62,7 +62,9 @@ indexing, i.e. \code{(batch, channels, length)}.)
 For intervals with a 'strand' column, a row with strand -1 (or "-") is
 reverse complemented, as in \code{\link{gseq.extract}}: its encoding is that
 of the reverse complement of the forward sequence. The encoding is computed
-in C++ straight from the sequence store; no character strings are made.
+in C++ straight from the sequence store; no character strings are made. The
+other strands are 1 and 0, or "+", ".", "*" and ""; any other value, NA
+included, is an error.
 
 With \code{codes = TRUE} the result is a matrix of dimensions \code{c(N, L)}
 with one code per base: A is 0, C is 1, G is 2, T is 3, and anything else,

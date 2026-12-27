@@ -316,6 +316,21 @@ test_that("a strand that is not a strand is an error, as in gseq.extract", {
         # not read
         expect_identical(gextract.windows(x, width = 100, use_strand = FALSE)$x, gextract.windows(iv, width = 100)$x)
     }
+    # nor in a list of sets, whose strands are put in one form; with use_strand the error names the set
+    plain <- gextract.windows(list(a = iv, b = iv), width = 100)$x
+    for (bad in list(NA, "bad", NA_character_, factor("rev"), 5, NA_real_, TRUE)) {
+        for (first in list(c(1, -1), c("+", "-"))) {
+            sets <- list(a = cbind(iv, strand = first), b = cbind(iv, strand = bad))
+            expect_identical(gextract.windows(sets, width = 100, use_strand = FALSE)$x, plain)
+            expect_error(gextract.windows(sets, width = 100), "Set b: .*strand")
+        }
+    }
+    # a set without rows has no strand to refuse
+    none <- data.frame(chrom = character(0), start = numeric(0), end = numeric(0), strand = logical(0))
+    for (use in c(TRUE, FALSE)) {
+        w <- gextract.windows(list(a = good, b = none), width = 100, use_strand = use)
+        expect_identical(w$x, gextract.windows(good, width = 100, use_strand = use)$x)
+    }
     for (plus in list(1, 0, 1L, "+", ".", "*", "", factor("+"))) {
         expect_identical(gseq.onehot(cbind(iv, strand = plus)), gseq.onehot(iv))
     }
@@ -338,6 +353,41 @@ test_that("a column whose name only starts with 'strand' is not the strand", {
     expect_identical(w$y, ref$y)
     expect_null(w$intervals[["strand"]])
     expect_identical(w$intervals$strand_bias, c(-1, 0.3))
+})
+
+test_that("gextract.windows warns of the caller's columns that it drops", {
+    iv <- gintervals(1, c(10000, 20000), c(10001, 20001))
+    windows <- function(x, ...) gextract.windows(x, width = 100, ...)
+    # the columns that the message names, all in one warning
+    dropped <- function(expr) {
+        messages <- character(0)
+        withCallingHandlers(expr, warning = function(w) {
+            messages <<- c(messages, conditionMessage(w))
+            invokeRestart("muffleWarning")
+        })
+        if (!length(messages)) {
+            return(NULL)
+        }
+        expect_length(messages, 1)
+        regmatches(messages, gregexpr("'[^']+'", messages))[[1]]
+    }
+    own <- cbind(iv, index = 5:6, set = "s", signal_start = 1, signal_end = 2, score = 3)
+    expect_identical(dropped(windows(own)), c("'index'", "'set'"))
+    expect_identical(dropped(windows(own, tracks = "dense_track")), c("'index'", "'set'", "'signal_start'", "'signal_end'"))
+    expect_identical(suppressWarnings(windows(own))$intervals$signal_start, c(1, 1))
+    expect_identical(dropped(windows(list(own, iv))), c("'index'", "'set'"))
+
+    twice <- cbind(iv, a = 1:2, b = 3:4)
+    names(twice)[5] <- "a"
+    expect_identical(dropped(windows(twice)), "'a'")
+    expect_null(dropped(windows(list(iv, twice)))) # 'a' is not in every set
+    expect_identical(dropped(windows(list(twice, cbind(iv, a = 1)))), "'a'")
+    expect_identical(suppressWarnings(windows(twice))$intervals$a, 1:2)
+
+    # nothing of the caller's is lost
+    plain <- cbind(iv, strand = c(1, -1), score = 1)
+    expect_null(dropped(windows(plain, tracks = "dense_track")))
+    expect_null(dropped(windows(list(pos = plain, neg = iv), tracks = "dense_track")))
 })
 
 test_that("gextract.windows checks its arguments and handles no windows", {

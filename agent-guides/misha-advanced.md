@@ -234,7 +234,7 @@ The near-diagonal band is taken off with a second extract because a band that en
 
 **Goal.** Extract genome sequence under intervals, score PSSMs on the fly via vtracks, and persist motif energies as tracks when reuse warrants it.
 
-**Before writing string-level sequence code, check `gseq.*`.** Misha ships a sequence-manipulation family - `gseq.extract`, `gseq.rev`, `gseq.comp`, `gseq.revcomp` (reverse / complement / both), `gseq.kmer` / `gseq.kmer.dist` (kmer counting / distance), `gseq.shuffle` (shuffles keeping exact k-mer counts), `gseq.pwm` / `gseq.pwm_edits` (direct PWM scoring on R character strings), `gseq.pwm_sample(pssm, n = 1, seed = NULL)` (draws `n` sequences from a PWM, each position independently), `gseq.onehot` (one-hot arrays for model inputs), `gseq.read_homer` / `.read_jaspar` / `.read_meme` (motif file readers). Reach for these before hand-rolling reverse complement / kmer scans / PWM scoring in base R.
+**Before writing string-level sequence code, check `gseq.*`.** Misha ships a sequence-manipulation family - `gseq.extract`, `gseq.rev`, `gseq.comp`, `gseq.revcomp` (reverse / complement / both), `gseq.kmer` / `gseq.kmer.dist` (kmer counting / distance), `gseq.shuffle` (shuffles keeping exact k-mer counts), `gseq.pwm` / `gseq.pwm_edits` (direct PWM scoring on R character strings), `gseq.pwm_sample(pssm, n = 1, seed = NULL)` (draws `n` sequences from a PWM, each position independently), `gseq.onehot` (one-hot arrays for model inputs; with `codes = TRUE` one code per base, A C G T = 0 to 3, anything else 4), `gseq.read_homer` / `.read_jaspar` / `.read_meme` (motif file readers). Reach for these before hand-rolling reverse complement / kmer scans / PWM scoring in base R.
 
 **Extract sequence.**
 
@@ -246,7 +246,7 @@ seqs <- gseq.extract(intervals)
 
 For 2D intervals frames, returns paired sequences (one per axis).
 
-**Hide regions from a model.** `gseq.extract(intervals, mask = heldout)` and `gseq.onehot(intervals, mask = heldout)` return the bases inside the `mask` intervals as `N` (one-hot: all-zero columns), at the same genome positions on strand -1 rows. Use it for held-out or blacklisted regions instead of editing the strings in R.
+**Hide regions from a model.** `gseq.extract(intervals, mask = heldout)` and `gseq.onehot(intervals, mask = heldout)` return the bases inside the `mask` intervals as `N` (one-hot: all-zero columns; `codes = TRUE`: 4), at the same genome positions on strand -1 rows. Use it for held-out or blacklisted regions instead of editing the strings in R.
 
 **Sequence-content vtracks.** Built-in `seq.GC500_bin20`, `seq.CG_500_mean`, etc. For custom windows, build `kmer.frac` / `kmer.count` vtracks. The `kmer` argument is a **single** k-mer string (e.g. `"G"`, `"CG"`, `"GATC"`); to count two or more, build one vtrack per k-mer and combine in the expression:
 
