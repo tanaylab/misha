@@ -17,7 +17,7 @@ from the sequence files."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">misha</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.25.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.25.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -117,7 +117,8 @@ track; use a virtual track with <code>func = "sum"</code> for sums).</p></dd>
 
 <dt id="arg-use-strand">use_strand<a class="anchor" aria-label="anchor" href="#arg-use-strand"></a></dt>
 <dd><p>if TRUE, rows with strand -1 are reverse complemented (see
-Details)</p></dd>
+Details), and a strand other than -1, 0, 1, "+", "-", ".", "*" and "", NA
+included, is an error. If FALSE, the strand is not used.</p></dd>
 
 
 <dt id="arg-exclude">exclude<a class="anchor" aria-label="anchor" href="#arg-exclude"></a></dt>
@@ -160,7 +161,9 @@ NULL</p></dd>
 'chrom', 'start' and 'end' of the sequence window (jitter included), the
 'strand' column if any, 'signal_start' and 'signal_end' with tracks, the
 other columns of 'intervals', 'index' (the row in 'intervals', 1-based) and,
-for a list, 'set'</p></dd>
+for a list, 'set'. Columns of 'intervals' named 'index', 'set' or, with
+tracks, 'signal_start' and 'signal_end' are dropped with a warning, and so is
+the second of two columns with the same name</p></dd>
 
 <dt>dropped</dt>
 <dd><p>the dropped rows: 'index' and 'reason'</p></dd>

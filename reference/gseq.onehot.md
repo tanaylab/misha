@@ -11,7 +11,8 @@ gseq.onehot(
   x = NULL,
   pad = FALSE,
   dtype = c("raw", "integer", "double"),
-  mask = NULL
+  mask = NULL,
+  codes = FALSE
 )
 ```
 
@@ -44,9 +45,15 @@ gseq.onehot(
   error; `end = Inf` masks to the chromosome end. Fractional coordinates
   are rounded down and a negative one is 0.
 
+- codes:
+
+  if TRUE, return one code per base (0 to 4) instead of the one-hot
+  encoding (see Details)
+
 ## Value
 
-An array of dimensions `c(N, 4, L)`.
+An array of dimensions `c(N, 4, L)`, or a matrix of dimensions `c(N, L)`
+with `codes = TRUE`.
 
 ## Details
 
@@ -69,10 +76,18 @@ reverse complemented, as in
 [`gseq.extract`](https://tanaylab.github.io/misha/reference/gseq.extract.md):
 its encoding is that of the reverse complement of the forward sequence.
 The encoding is computed in C++ straight from the sequence store; no
-character strings are made.
+character strings are made. The other strands are 1 and 0, or "+", ".",
+"\*" and ""; any other value, NA included, is an error.
+
+With `codes = TRUE` the result is a matrix of dimensions `c(N, L)` with
+one code per base: A is 0, C is 1, G is 2, T is 3, and anything else,
+masked bases and positions outside the chromosome included, is 4. The
+codes are those of pymisha's `gseq_onehot(codes=True)`. They start at 0:
+add 1 to use them as R indices.
 
 The array takes `N * 4 * L` bytes for `dtype = "raw"`, 4 times that for
-"integer" and 8 times for "double".
+"integer" and 8 times for "double"; a matrix of codes takes a quarter of
+that.
 
 ## See also
 
@@ -100,4 +115,9 @@ gseq.onehot(c("ACGTN", "acgtn"), dtype = "integer")[2, , ]
 #> C    0    1    0    0    0
 #> G    0    0    1    0    0
 #> T    0    0    0    1    0
+
+# one code per base
+gseq.onehot("ACGTN", dtype = "integer", codes = TRUE)
+#>      [,1] [,2] [,3] [,4] [,5]
+#> [1,]    0    1    2    3    4
 ```

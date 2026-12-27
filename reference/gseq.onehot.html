@@ -11,7 +11,7 @@ length."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">misha</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.25.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.25.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -56,7 +56,8 @@ length.</p>
 <span>  x <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  pad <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  dtype <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"raw"</span>, <span class="st">"integer"</span>, <span class="st">"double"</span><span class="op">)</span>,</span>
-<span>  mask <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  mask <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  codes <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -90,10 +91,16 @@ Only for intervals. A row with an NA start or end is an error;
 <code>end = Inf</code> masks to the chromosome end. Fractional coordinates are
 rounded down and a negative one is 0.</p></dd>
 
+
+<dt id="arg-codes">codes<a class="anchor" aria-label="anchor" href="#arg-codes"></a></dt>
+<dd><p>if TRUE, return one code per base (0 to 4) instead of the
+one-hot encoding (see Details)</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>An array of dimensions <code>c(N, 4, L)</code>.</p>
+    <p>An array of dimensions <code>c(N, 4, L)</code>, or a matrix of dimensions
+<code>c(N, L)</code> with <code>codes = TRUE</code>.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
@@ -112,9 +119,17 @@ indexing, i.e. <code>(batch, channels, length)</code>.)</p>
 <p>For intervals with a 'strand' column, a row with strand -1 (or "-") is
 reverse complemented, as in <code><a href="gseq.extract.html">gseq.extract</a></code>: its encoding is that
 of the reverse complement of the forward sequence. The encoding is computed
-in C++ straight from the sequence store; no character strings are made.</p>
+in C++ straight from the sequence store; no character strings are made. The
+other strands are 1 and 0, or "+", ".", "*" and ""; any other value, NA
+included, is an error.</p>
+<p>With <code>codes = TRUE</code> the result is a matrix of dimensions <code>c(N, L)</code>
+with one code per base: A is 0, C is 1, G is 2, T is 3, and anything else,
+masked bases and positions outside the chromosome included, is 4. The codes
+are those of pymisha's <code>gseq_onehot(codes=True)</code>. They start at 0: add 1
+to use them as R indices.</p>
 <p>The array takes <code>N * 4 * L</code> bytes for <code>dtype = "raw"</code>, 4 times
-that for "integer" and 8 times for "double".</p>
+that for "integer" and 8 times for "double"; a matrix of codes takes a
+quarter of that.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
@@ -141,6 +156,11 @@ that for "integer" and 8 times for "double".</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> C    0    1    0    0    0</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> G    0    0    1    0    0</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> T    0    0    0    1    0</span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># one code per base</span></span></span>
+<span class="r-in"><span><span class="fu">gseq.onehot</span><span class="op">(</span><span class="st">"ACGTN"</span>, dtype <span class="op">=</span> <span class="st">"integer"</span>, codes <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>      [,1] [,2] [,3] [,4] [,5]</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1,]    0    1    2    3    4</span>
 <span class="r-in"><span></span></span>
 </code></pre></div>
     </div>

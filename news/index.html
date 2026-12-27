@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">misha</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.25.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.25.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -39,6 +39,15 @@
       <small>Source: <a href="https://github.com/tanaylab/misha/blob/master/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="5.25.1" id="misha-5251">misha 5.25.1<a class="anchor" aria-label="anchor" href="#misha-5251"></a></h2>
+<ul><li>
+<code>gseq.onehot(codes = TRUE)</code> returns one code per base (A, C, G, T as 0 to 3, anything else 4) as an N x L matrix, a quarter of the size of the one-hot array.</li>
+<li>
+<strong>Behavior fix:</strong> <code><a href="../reference/gseq.onehot.html">gseq.onehot()</a></code>, <code><a href="../reference/gextract.windows.html">gextract.windows()</a></code> and <code><a href="../reference/gseq.edit.html">gseq.edit.transplant()</a></code> refuse a strand that is not -1, 0, 1, “+”, “-”, “.”, “*” or ““, as <code><a href="../reference/gseq.extract.html">gseq.extract()</a></code> does; they used to read any other value, <code>NA</code> included, as the plus strand. A column whose name only starts with <code>strand</code> (<code>strand_bias</code>) is no longer taken as the strand, also in <code><a href="../reference/gseq.extract.html">gseq.extract()</a></code> with a <code>mask</code>, which masked the wrong bases. Run calls on such intervals again.</li>
+<li>
+<code><a href="../reference/gextract.windows.html">gextract.windows()</a></code> warns when it drops a column of the intervals: one named <code>index</code>, <code>set</code>, <code>signal_start</code> or <code>signal_end</code>, whose name the result uses, or the second of two columns with the same name.</li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="5.25.0" id="misha-5250">misha 5.25.0<a class="anchor" aria-label="anchor" href="#misha-5250"></a></h2>
 <div class="section level4">

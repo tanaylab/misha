@@ -66,7 +66,9 @@ gextract.windows(
 
 - use_strand:
 
-  if TRUE, rows with strand -1 are reverse complemented (see Details)
+  if TRUE, rows with strand -1 are reverse complemented (see Details),
+  and a strand other than -1, 0, 1, "+", "-", ".", "\*" and "", NA
+  included, is an error. If FALSE, the strand is not used.
 
 - exclude:
 
@@ -114,7 +116,9 @@ A list with
   'start' and 'end' of the sequence window (jitter included), the
   'strand' column if any, 'signal_start' and 'signal_end' with tracks,
   the other columns of 'intervals', 'index' (the row in 'intervals',
-  1-based) and, for a list, 'set'
+  1-based) and, for a list, 'set'. Columns of 'intervals' named 'index',
+  'set' or, with tracks, 'signal_start' and 'signal_end' are dropped
+  with a warning, and so is the second of two columns with the same name
 
 - dropped:
 
