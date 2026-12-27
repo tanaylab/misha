@@ -39,23 +39,99 @@ static SEXPTYPE onehot_sexptype(SEXP _dtype)
 	return RAWSXP;
 }
 
-// An array of dim c(num, 4, width) of the given type, protected.
-static SEXP alloc_onehot(SEXPTYPE type, int64_t num, int64_t width)
+static bool codes_flag(SEXP _codes)
 {
-	R_xlen_t len = (R_xlen_t)num * 4 * (R_xlen_t)width;
+	if (!Rf_isLogical(_codes) || Rf_length(_codes) != 1)
+		verror("codes must be logical");
+	return LOGICAL(_codes)[0] == TRUE;
+}
+
+// An array of dim c(num, 4, width) of the given type, or c(num, width) for base codes, protected.
+static SEXP alloc_onehot(SEXPTYPE type, int64_t num, int64_t width, bool codes)
+{
+	R_xlen_t len = (R_xlen_t)num * (codes ? 1 : 4) * (R_xlen_t)width;
 	SEXP answer;
 	SEXP dim;
 
 	// not initialized: the encoders write every element, zeros included
 	rprotect(answer = RSaneAllocVector(type, len));
 
-	rprotect(dim = RSaneAllocVector(INTSXP, 3));
+	rprotect(dim = RSaneAllocVector(INTSXP, codes ? 2 : 3));
 	INTEGER(dim)[0] = (int)num;
-	INTEGER(dim)[1] = 4;
-	INTEGER(dim)[2] = (int)width;
+	if (!codes)
+		INTEGER(dim)[1] = 4;
+	INTEGER(dim)[codes ? 1 : 2] = (int)width;
 	Rf_setAttrib(answer, R_DimSymbol, dim);
 	runprotect(dim);
 	return answer;
+}
+
+// Base codes of gseq.onehot(codes = TRUE): the channel of the base (A 0, C 1, G 2, T 3), 4 for any
+// other byte. The table of the reverse complement has the code of the complement.
+struct CodeTables {
+	unsigned char fwd[256];
+	unsigned char rev[256];
+	CodeTables() {
+		for (int b = 0; b < 256; ++b) {
+			const int channel = seqonehot::base2channel((unsigned char)b);
+			fwd[b] = channel < 0 ? 4 : channel;
+			rev[b] = channel < 0 ? 4 : 3 - channel;
+		}
+	}
+};
+
+static const CodeTables &code_tables()
+{
+	static const CodeTables tables;
+	return tables;
+}
+
+// Writes the codes of seq[0, len) into row n of the num x len matrix out.
+template <typename T>
+static void encode_codes(const char *seq, int64_t len, bool revcomp, int64_t n, int64_t num, T *out)
+{
+	const unsigned char *useq = (const unsigned char *)seq;
+	const unsigned char *tab = revcomp ? code_tables().rev : code_tables().fwd;
+	for (int64_t p = 0; p < len; ++p)
+		out[n + p * num] = (T)tab[useq[revcomp ? len - 1 - p : p]];
+}
+
+// The codes of num windows, as seqonehot::encode_windows gives their one-hot encoding: window i is
+// row first_n + i of out, a matrix of total rows.
+template <typename T>
+static void encode_code_windows(GenomeSeqFetch &seqfetch, const GenomeChromKey &chromkey, const int *chromids,
+								const int64_t *starts, const unsigned char *revcomp, int64_t num, int64_t width,
+								int64_t first_n, int64_t total, T *out)
+{
+	const int64_t block = seqonehot::block_size(width);
+	const CodeTables &tables = code_tables();
+	vector<char> buf(min(block, num) * width);
+	vector<char> tmp;
+	vector<int64_t> order;
+
+	for (int64_t b0 = 0; b0 < num; b0 += block) {
+		const int64_t nb = min(block, num - b0);
+
+		// the reads go in genomic order
+		order.resize(nb);
+		for (int64_t k = 0; k < nb; ++k)
+			order[k] = b0 + k;
+		sort(order.begin(), order.end(), [&](int64_t a, int64_t b) {
+			return chromids[a] != chromids[b] ? chromids[a] < chromids[b] : starts[a] < starts[b];
+		});
+		for (int64_t i : order)
+			seqonehot::read_padded(seqfetch, chromkey, chromids[i], starts[i], width, tmp, &buf[(i - b0) * width]);
+
+		// one position of every window of the block at a time: consecutive writes land next to each other
+		for (int64_t p = 0; p < width; ++p) {
+			T *dst = out + first_n + b0 + p * total;
+			for (int64_t k = 0; k < nb; ++k) {
+				const unsigned char *seq = (const unsigned char *)&buf[k * width];
+				dst[k] = (T)(revcomp[b0 + k] ? tables.rev[seq[width - 1 - p]] : tables.fwd[seq[p]]);
+			}
+		}
+		check_interrupt();
+	}
 }
 
 // The spans of gseq.onehot(mask = ) and gseq.extract(mask = ): _rows (integer, 1-based), _from and
@@ -79,13 +155,17 @@ static void check_mask_spans(SEXP _rows, SEXP _from, SEXP _to, int64_t num, int6
 }
 
 template <typename T>
-static void zero_spans(T *x, SEXP _rows, SEXP _from, SEXP _to, int64_t num)
+static void mask_spans(T *x, SEXP _rows, SEXP _from, SEXP _to, int64_t num, bool codes)
 {
 	int64_t nspans = Rf_xlength(_rows);
 	for (int64_t i = 0; i < nspans; ++i) {
 		int64_t row = INTEGER(_rows)[i] - 1;
 		int64_t to = (int64_t)REAL(_to)[i];
 		for (int64_t pos = (int64_t)REAL(_from)[i] - 1; pos < to; ++pos) {
+			if (codes) {
+				x[row + pos * num] = 4;
+				continue;
+			}
 			T *cell = x + row + pos * 4 * num;
 			cell[0] = cell[num] = cell[2 * num] = cell[3 * num] = 0;
 		}
@@ -96,13 +176,14 @@ static void zero_spans(T *x, SEXP _rows, SEXP _from, SEXP _to, int64_t num)
 
 // _chroms: character (normalized chromosome names), _starts: numeric window starts, _width: the
 // window width, _revcomp: logical (one per window), _pad: TRUE lets a window run past the ends of
-// its chromosome (the outside positions are all zero), _dtype: see OneHotType. _mrows, _mfrom, _mto:
-// the spans of mask = (see check_mask_spans), whose four channels are set to 0 in the new array, or
-// NULL for none.
+// its chromosome (the outside positions are all zero), _dtype: see OneHotType, _codes: TRUE for a
+// matrix of base codes (see CodeTables), where the outside positions are 4. _mrows, _mfrom, _mto: the
+// spans of mask = (see check_mask_spans), whose four channels are set to 0 (codes: 4) in the new
+// array, or NULL for none.
 extern "C" {
 
-SEXP C_gseq_onehot(SEXP _chroms, SEXP _starts, SEXP _width, SEXP _revcomp, SEXP _pad, SEXP _dtype, SEXP _mrows, SEXP _mfrom,
-				   SEXP _mto, SEXP _envir)
+SEXP C_gseq_onehot(SEXP _chroms, SEXP _starts, SEXP _width, SEXP _revcomp, SEXP _pad, SEXP _dtype, SEXP _codes, SEXP _mrows,
+				   SEXP _mfrom, SEXP _mto, SEXP _envir)
 {
 	try {
 		RdbInitializer rdb_init;
@@ -128,6 +209,7 @@ SEXP C_gseq_onehot(SEXP _chroms, SEXP _starts, SEXP _width, SEXP _revcomp, SEXP 
 			verror("Too many windows or too wide windows for an R array");
 
 		bool pad = LOGICAL(_pad)[0] == TRUE;
+		bool codes = codes_flag(_codes);
 		SEXPTYPE type = onehot_sexptype(_dtype);
 		const GenomeChromKey &chromkey = iu.get_chromkey();
 
@@ -151,10 +233,10 @@ SEXP C_gseq_onehot(SEXP _chroms, SEXP _starts, SEXP _width, SEXP _revcomp, SEXP 
 		if (masked)
 			check_mask_spans(_mrows, _mfrom, _mto, num, width);
 
-		iu.verify_max_data_size((uint64_t)num * width, "Result one-hot array");
-		iu.verify_memory_now("gseq.onehot", (uint64_t)num * width, 4 * (type == RAWSXP ? 1 : type == INTSXP ? sizeof(int) : sizeof(double)), "bases");
+		iu.verify_max_data_size((uint64_t)num * width, codes ? "Result matrix of base codes" : "Result one-hot array");
+		iu.verify_memory_now("gseq.onehot", (uint64_t)num * width, (codes ? 1 : 4) * (type == RAWSXP ? 1 : type == INTSXP ? sizeof(int) : sizeof(double)), "bases");
 
-		SEXP answer = alloc_onehot(type, num, width);
+		SEXP answer = alloc_onehot(type, num, width, codes);
 		seqonehot::Strides s = { 1, num, 4 * num };
 
 		GenomeSeqFetch seqfetch;
@@ -177,21 +259,27 @@ SEXP C_gseq_onehot(SEXP _chroms, SEXP _starts, SEXP _width, SEXP _revcomp, SEXP 
 			const int *c = chromids.data() + first;
 			const int64_t *st = starts.data() + first;
 			const unsigned char *rc = revcomp.data() + first;
+			auto encode = [&](auto *out) {
+				if (codes)
+					encode_code_windows(seqfetch, chromkey, c, st, rc, n, width, first, num, out);
+				else
+					seqonehot::encode_windows(seqfetch, chromkey, c, st, rc, n, width, first, out, s, interrupt);
+			};
 			if (type == RAWSXP)
-				seqonehot::encode_windows(seqfetch, chromkey, c, st, rc, n, width, first, RAW(answer), s, interrupt);
+				encode(RAW(answer));
 			else if (type == INTSXP)
-				seqonehot::encode_windows(seqfetch, chromkey, c, st, rc, n, width, first, INTEGER(answer), s, interrupt);
+				encode(INTEGER(answer));
 			else
-				seqonehot::encode_windows(seqfetch, chromkey, c, st, rc, n, width, first, REAL(answer), s, interrupt);
+				encode(REAL(answer));
 		}
 
 		if (masked) {
 			if (type == RAWSXP)
-				zero_spans(RAW(answer), _mrows, _mfrom, _mto, num);
+				mask_spans(RAW(answer), _mrows, _mfrom, _mto, num, codes);
 			else if (type == INTSXP)
-				zero_spans(INTEGER(answer), _mrows, _mfrom, _mto, num);
+				mask_spans(INTEGER(answer), _mrows, _mfrom, _mto, num, codes);
 			else
-				zero_spans(REAL(answer), _mrows, _mfrom, _mto, num);
+				mask_spans(REAL(answer), _mrows, _mfrom, _mto, num, codes);
 		}
 
 		// still protected: ~RdbInitializer unprotects it on the way out
@@ -204,8 +292,9 @@ SEXP C_gseq_onehot(SEXP _chroms, SEXP _starts, SEXP _width, SEXP _revcomp, SEXP 
 	return R_NilValue;
 }
 
-// One-hot of character strings of equal length (NA is not allowed). _revcomp: logical, recycled.
-SEXP C_gseq_onehot_strings(SEXP _seqs, SEXP _revcomp, SEXP _dtype)
+// One-hot (_codes TRUE: base codes) of character strings of equal length (NA is not allowed).
+// _revcomp: logical, recycled.
+SEXP C_gseq_onehot_strings(SEXP _seqs, SEXP _revcomp, SEXP _dtype, SEXP _codes)
 {
 	try {
 		RdbInitializer rdb_init;
@@ -217,6 +306,7 @@ SEXP C_gseq_onehot_strings(SEXP _seqs, SEXP _revcomp, SEXP _dtype)
 
 		int64_t num = Rf_xlength(_seqs);
 		SEXPTYPE type = onehot_sexptype(_dtype);
+		bool codes = codes_flag(_codes);
 		int64_t width = 0;
 
 		for (int64_t i = 0; i < num; ++i) {
@@ -233,19 +323,25 @@ SEXP C_gseq_onehot_strings(SEXP _seqs, SEXP _revcomp, SEXP _dtype)
 		if (num > INT_MAX || width > INT_MAX)
 			verror("Too many or too long sequences for an R array");
 
-		SEXP answer = alloc_onehot(type, num, width);
+		SEXP answer = alloc_onehot(type, num, width, codes);
 		seqonehot::Strides st = { 1, num, 4 * num };
 		int64_t nrc = Rf_xlength(_revcomp);
 
 		for (int64_t i = 0; i < num; ++i) {
 			const char *seq = CHAR(STRING_ELT(_seqs, i));
 			bool rc = LOGICAL(_revcomp)[i % nrc] == TRUE;
+			auto encode = [&](auto *out) {
+				if (codes)
+					encode_codes(seq, width, rc, i, num, out);
+				else
+					seqonehot::encode(seq, width, rc, i, out, st);
+			};
 			if (type == RAWSXP)
-				seqonehot::encode(seq, width, rc, i, RAW(answer), st);
+				encode(RAW(answer));
 			else if (type == INTSXP)
-				seqonehot::encode(seq, width, rc, i, INTEGER(answer), st);
+				encode(INTEGER(answer));
 			else
-				seqonehot::encode(seq, width, rc, i, REAL(answer), st);
+				encode(REAL(answer));
 			if (!(i % 4096))
 				check_interrupt();
 		}

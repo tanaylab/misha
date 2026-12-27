@@ -23,8 +23,15 @@
 #' of the reverse complement of the forward sequence. The encoding is computed
 #' in C++ straight from the sequence store; no character strings are made.
 #'
+#' With \code{codes = TRUE} the result is a matrix of dimensions \code{c(N, L)}
+#' with one code per base: A is 0, C is 1, G is 2, T is 3, and anything else,
+#' masked bases and positions outside the chromosome included, is 4. The codes
+#' are those of pymisha's \code{gseq_onehot(codes=True)}. They start at 0: add 1
+#' to use them as R indices.
+#'
 #' The array takes \code{N * 4 * L} bytes for \code{dtype = "raw"}, 4 times
-#' that for "integer" and 8 times for "double".
+#' that for "integer" and 8 times for "double"; a matrix of codes takes a
+#' quarter of that.
 #'
 #' @param x intervals of equal width (a data frame or the name of an intervals
 #' set), or a character vector of sequences of equal length
@@ -41,7 +48,10 @@
 #' Only for intervals. A row with an NA start or end is an error;
 #' \code{end = Inf} masks to the chromosome end. Fractional coordinates are
 #' rounded down and a negative one is 0.
-#' @return An array of dimensions \code{c(N, 4, L)}.
+#' @param codes if TRUE, return one code per base (0 to 4) instead of the
+#' one-hot encoding (see Details)
+#' @return An array of dimensions \code{c(N, 4, L)}, or a matrix of dimensions
+#' \code{c(N, L)} with \code{codes = TRUE}.
 #' @seealso \code{\link{gseq.extract}}, \code{\link{gextract.windows}}
 #' @keywords ~extract ~DNA ~sequence
 #' @examples
@@ -56,13 +66,19 @@
 #'
 #' gseq.onehot(c("ACGTN", "acgtn"), dtype = "integer")[2, , ]
 #'
+#' # one code per base
+#' gseq.onehot("ACGTN", dtype = "integer", codes = TRUE)
+#'
 #' @export gseq.onehot
-gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "double"), mask = NULL) {
+gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "double"), mask = NULL, codes = FALSE) {
     if (is.null(x)) {
-        stop("Usage: gseq.onehot(x, pad = FALSE, dtype = \"raw\", mask = NULL)", call. = FALSE)
+        stop("Usage: gseq.onehot(x, pad = FALSE, dtype = \"raw\", mask = NULL, codes = FALSE)", call. = FALSE)
     }
     if (!is.logical(pad) || length(pad) != 1 || is.na(pad)) {
         stop("pad must be TRUE or FALSE", call. = FALSE)
+    }
+    if (!is.logical(codes) || length(codes) != 1 || is.na(codes)) {
+        stop("codes must be TRUE or FALSE", call. = FALSE)
     }
     dtype <- .gonehot_dtype(dtype)
     if (!is.null(mask)) {
@@ -73,8 +89,8 @@ gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "doub
         if (!is.null(mask)) {
             stop("mask needs x given as intervals of the genome", call. = FALSE)
         }
-        res <- .gcall("C_gseq_onehot_strings", x, FALSE, dtype)
-        return(.gonehot_dimnames(res))
+        res <- .gcall("C_gseq_onehot_strings", x, FALSE, dtype, codes)
+        return(if (codes) res else .gonehot_dimnames(res))
     }
 
     .gcheckroot()
@@ -99,9 +115,9 @@ gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "doub
     }
     res <- .gcall(
         "C_gseq_onehot", chroms, as.numeric(x$start), as.numeric(w), minus,
-        pad, dtype, spans$row, spans$from, spans$to, .misha_env()
+        pad, dtype, codes, spans$row, spans$from, spans$to, .misha_env()
     )
-    .gonehot_dimnames(res)
+    if (codes) res else .gonehot_dimnames(res)
 }
 
 .gonehot_dtype <- function(dtype) {
@@ -451,7 +467,7 @@ gextract.windows <- function(intervals = NULL,
     if (sequence) {
         x <- .gcall(
             "C_gseq_onehot", chroms[keep], as.numeric(seq_start[keep]), win_len,
-            minus[keep], FALSE, dtype, NULL, NULL, NULL, .misha_env()
+            minus[keep], FALSE, dtype, FALSE, NULL, NULL, NULL, .misha_env()
         )
         x <- .gonehot_dimnames(x)
     }
