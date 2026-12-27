@@ -1,3 +1,7 @@
+# misha (development version)
+
+* **Behavior fix:** `gseq.onehot()`, `gextract.windows()` and `gseq.edit.transplant()` refuse a strand that is not -1, 0, 1, "+", "-", "." or "*", as `gseq.extract()` does; they read it as the plus strand. A column whose name only starts with `strand` (`strand_bias`) is no longer taken as the strand, also in `gseq.extract()` with a `mask`, which masked the wrong bases. Run calls on such intervals again.
+
 # misha 5.25.0
 
 ### Results that change, and what to run again

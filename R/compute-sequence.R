@@ -256,7 +256,7 @@ gseq.extract <- function(intervals = NULL, pad = FALSE, mask = NULL) {
 .gseq_mask_seqs <- function(intervals, seqs, mask) {
     spans <- .gseq_mask_spans(
         as.character(intervals$chrom), intervals$start, intervals$end, nchar(seqs, type = "bytes"),
-        .gonehot_minus(intervals$strand, nrow(intervals)), mask
+        .gonehot_minus(intervals[["strand"]], nrow(intervals)), mask
     )
     if (!nrow(spans)) {
         return(seqs)

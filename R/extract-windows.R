@@ -89,7 +89,7 @@ gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "doub
     }
     w <- .gonehot_width(x$start, x$end)
     chroms <- as.character(.gchroms(as.character(x$chrom)))
-    minus <- .gonehot_minus(x$strand, nrow(x))
+    minus <- .gonehot_minus(x[["strand"]], nrow(x))
     # the masked cells are set to 0 by the C++ code in the array it makes
     spans <- if (!is.null(mask)) .gseq_mask_spans(chroms, x$start, x$end, rep(w, nrow(x)), minus, mask)
     if (is.null(spans) || !nrow(spans)) {
@@ -134,13 +134,32 @@ gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "doub
     w
 }
 
+# A strand column as numbers -1, 0 and 1. Any other value is an error, as where the C++ code reads
+# intervals. Callers take the column with [["strand"]]: $strand of a data frame also matches a column
+# whose name only starts with "strand".
+.gstrand_values <- function(strand) {
+    if (anyNA(strand)) {
+        stop(sprintf("Invalid strand value (NA) at index %d", which(is.na(strand))[1]), call. = FALSE)
+    }
+    if (is.character(strand) || is.factor(strand)) {
+        return(.gparse_strand_vec(strand, "the strand column"))
+    }
+    if (!is.numeric(strand)) {
+        stop("The strand column must hold numbers or labels (\"+\", \"-\", \".\")", call. = FALSE)
+    }
+    bad <- which(!(strand %in% c(-1, 0, 1)))
+    if (length(bad)) {
+        stop(sprintf("Invalid strand value %g at index %d", strand[bad[1]], bad[1]), call. = FALSE)
+    }
+    as.numeric(strand)
+}
+
 # TRUE for the rows with strand -1 or "-"
 .gonehot_minus <- function(strand, n = length(strand)) {
     if (is.null(strand)) {
         return(logical(n))
     }
-    neg <- if (is.numeric(strand)) strand == -1 else as.character(strand) == "-"
-    neg %in% TRUE
+    .gstrand_values(strand) == -1
 }
 
 # The sets of a list of intervals with their strands in one form, so that rbind keeps them: a set
@@ -156,8 +175,7 @@ gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "doub
         if (!("strand" %in% names(iv))) {
             iv$strand <- rep(if (any(numeric)) 0 else ".", nrow(iv))
         } else if (any(numeric) && !is.numeric(iv$strand)) {
-            label <- as.character(iv$strand)
-            iv$strand <- ifelse(label == "-", -1, ifelse(label == "+", 1, 0))
+            iv$strand <- .gstrand_values(iv$strand)
         }
         iv
     })
@@ -353,6 +371,7 @@ gextract.windows <- function(intervals = NULL,
         intervals <- load1(intervals)
     }
     n0 <- nrow(intervals)
+    minus <- .gonehot_minus(if (use_strand) intervals[["strand"]], n0)
     starts <- intervals$start
     ends <- intervals$end
     if (!is.numeric(starts) || !is.numeric(ends) || any(!is.finite(starts)) || any(!is.finite(ends)) ||
@@ -403,11 +422,9 @@ gextract.windows <- function(intervals = NULL,
                 }
                 rm(m)
             }
-            if (use_strand) {
-                neg <- which(.gonehot_minus(intervals$strand, n0)[keep])
-                if (length(neg)) {
-                    y[neg, , ] <- y[neg, , num_bins:1, drop = FALSE]
-                }
+            neg <- which(minus[keep])
+            if (length(neg)) {
+                y[neg, , ] <- y[neg, , num_bins:1, drop = FALSE]
             }
         }
         dimnames(y) <- list(NULL, track_names, NULL)
@@ -434,7 +451,7 @@ gextract.windows <- function(intervals = NULL,
     if (sequence) {
         x <- .gcall(
             "C_gseq_onehot", chroms[keep], as.numeric(seq_start[keep]), win_len,
-            .gonehot_minus(if (use_strand) intervals$strand else NULL, n0)[keep], FALSE, dtype, NULL, NULL, NULL, .misha_env()
+            minus[keep], FALSE, dtype, NULL, NULL, NULL, .misha_env()
         )
         x <- .gonehot_dimnames(x)
     }
@@ -443,8 +460,8 @@ gextract.windows <- function(intervals = NULL,
         chrom = intervals$chrom[keep], start = seq_start[keep], end = seq_start[keep] + win_len,
         stringsAsFactors = FALSE
     )
-    if (!is.null(intervals$strand)) {
-        out$strand <- intervals$strand[keep]
+    if (!is.null(intervals[["strand"]])) {
+        out$strand <- intervals[["strand"]][keep]
     }
     if (!is.null(tracks)) {
         out$signal_start <- sig_start[keep]

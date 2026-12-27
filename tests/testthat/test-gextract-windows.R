@@ -259,6 +259,44 @@ test_that("gextract.windows keeps the strand of a set when other sets have none,
     expect_null(read(list(cbind(pos, score = 1), neg))$intervals$score)
 })
 
+test_that("a strand that is not a strand is an error, as in gseq.extract", {
+    iv <- gintervals(1, c(10000, 20000), c(10012, 20012))
+    good <- cbind(iv, strand = c(1, -1))
+    for (bad in list("-1", "minus", NA_character_, factor("rev"), 5, 0.5, NA_real_, TRUE)) {
+        x <- cbind(iv, strand = bad)
+        expect_error(gseq.extract(x))
+        expect_error(gseq.onehot(x), "strand")
+        expect_error(gextract.windows(x, width = 100), "strand")
+        expect_error(gextract.windows(x, tracks = "dense_track", width = 100, sequence = FALSE), "strand")
+        expect_error(gextract.windows(list(good, x), width = 100), "strand")
+        expect_error(gseq.edit.transplant(iv, x), "strand")
+        # not read
+        expect_identical(gextract.windows(x, width = 100, use_strand = FALSE)$x, gextract.windows(iv, width = 100)$x)
+    }
+    for (plus in list(1, 0, 1L, "+", ".", "*", "", factor("+"))) {
+        expect_identical(gseq.onehot(cbind(iv, strand = plus)), gseq.onehot(iv))
+    }
+    for (minus in list(-1, -1L, "-", factor("-"))) {
+        expect_identical(gseq.onehot(cbind(iv, strand = minus)), gseq.onehot(cbind(iv, strand = -1)))
+    }
+})
+
+test_that("a column whose name only starts with 'strand' is not the strand", {
+    iv <- gintervals(1, c(10000, 20000), c(10012, 20012))
+    other <- cbind(iv, strand_bias = c(-1, 0.3))
+    mask <- gintervals(1, 10000, 10004)
+    expect_identical(gseq.onehot(other), gseq.onehot(iv))
+    expect_identical(gseq.onehot(other, mask = mask), gseq.onehot(iv, mask = mask))
+    expect_identical(gseq.extract(other, mask = mask), gseq.extract(iv, mask = mask))
+    expect_identical(gseq.edit.transplant(iv, other), gseq.edit.transplant(iv, iv))
+    w <- gextract.windows(other, tracks = "dense_track", width = 100, binsize = 10)
+    ref <- gextract.windows(iv, tracks = "dense_track", width = 100, binsize = 10)
+    expect_identical(w$x, ref$x)
+    expect_identical(w$y, ref$y)
+    expect_null(w$intervals[["strand"]])
+    expect_identical(w$intervals$strand_bias, c(-1, 0.3))
+})
+
 test_that("gextract.windows checks its arguments and handles no windows", {
     iv <- gintervals(1, 1000, 1001)
     expect_error(gextract.windows(iv), "Usage")
