@@ -39,7 +39,8 @@ once. Files are downloaded to a directory given by 'path' argument. If
 gdb.init_examples()
 # \donttest{
 outdir <- tempdir()
-gwget("ftp://hgdownload.soe.ucsc.edu/goldenPath/hg19/chromosomes/md5sum.txt", path = outdir)
+# try(): the server may not answer
+try(gwget("ftp://hgdownload.soe.ucsc.edu/goldenPath/hg19/chromosomes/md5sum.txt", path = outdir))
 #> Downloading ftp://hgdownload.soe.ucsc.edu/goldenPath/hg19/chromosomes/md5sum.txt
 # }
 ```

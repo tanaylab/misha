@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">misha</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.24.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">5.25.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -40,307 +40,217 @@
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="development version" id="misha-development-version">misha (development version)<a class="anchor" aria-label="anchor" href="#misha-development-version"></a></h2>
+<h2 class="pkg-version" data-toc-text="5.25.0" id="misha-5250">misha 5.25.0<a class="anchor" aria-label="anchor" href="#misha-5250"></a></h2>
 <div class="section level4">
-<h4 id="features-development-version">Features<a class="anchor" aria-label="anchor" href="#features-development-version"></a></h4>
-<ul><li>New <code><a href="../reference/gtrack.2d.gen_insu_track.html">gtrack.2d.gen_insu_track()</a></code> creates a Dense insulation track from one or more 2D contact tracks.</li>
+<h4 id="results-that-change-and-what-to-run-again-5-25-0">Results that change, and what to run again<a class="anchor" aria-label="anchor" href="#results-that-change-and-what-to-run-again-5-25-0"></a></h4>
+<p>Peaks, distributions and virtual tracks:</p>
+<ul><li>
+<strong>Values at a break</strong> are always counted in the bin that ends at it, <code>(x1, x2]</code>. With evenly spaced breaks that have fractional steps or a fractional first break (<code>seq(0.1, 1, by = 0.1)</code>), <code><a href="../reference/gdist.html">gdist()</a></code>, <code><a href="../reference/gpartition.html">gpartition()</a></code>, <code><a href="../reference/glookup.html">glookup()</a></code>, <code><a href="../reference/gtrack.lookup.html">gtrack.lookup()</a></code>, <code><a href="../reference/gbins.summary.html">gbins.summary()</a></code>, <code><a href="../reference/gbins.quantiles.html">gbins.quantiles()</a></code>, <code><a href="../reference/gcis_decay.html">gcis_decay()</a></code> and <code>global.percentile</code> virtual tracks could count such a value in the next bin. With far outer breaks at equal distances (-1e9, 0.1, 1e9) a value next to a break could fall on the wrong side of it. Run such calls again on tracks of rounded values; other values, whole-number breaks and unevenly spaced breaks were right.</li>
 <li>
-<code><a href="../reference/gtrack.2d.gen_insu_track.html">gtrack.2d.gen_insu_track()</a></code> takes <code>ignore_below</code>, as the lab’s Hi-C scripts pass it.</li>
-<li>New <code><a href="../reference/gpileup.html">gpileup()</a></code> sums the cis contacts of POINTS tracks on a grid around each anchor, as in PyMisha, without building a rectangle per anchor and cell. Replicate tracks can be pooled, anchors summed, and chromosomes run in parallel.</li>
+<strong>Segments:</strong> <code><a href="../reference/gsegment.html">gsegment()</a></code> no longer extends a segment over the gaps of the scope: each interval of <code>intervals</code> has segments of its own. Run it again for scopes of several intervals on a chromosome.</li>
 <li>
-<code><a href="../reference/gtrack.2d.import_contacts.html">gtrack.2d.import_contacts()</a></code> reads 4DN <code>.pairs</code> files (plain, gzipped or bgzipped) and gains <code>min.mapq</code>.</li>
+<strong>Wilcoxon tests:</strong> <code><a href="../reference/gwilcox.html">gwilcox()</a></code> returns chromosome coordinates also for a scope that does not start at 0, its intervals end within the scope, and those of different scope intervals are not merged. With <code>intervals.set.out</code> it saves the intervals of all the scope intervals of a chromosome, not only of the last one. Run it again for such scopes; those of whole chromosomes were right, except for an interval that could run past the end of its chromosome.</li>
 <li>
-<code><a href="../reference/gtrack.2d.import_contacts.html">gtrack.2d.import_contacts()</a></code> accepts <code>fends</code> with <code>.pairs</code> files: reads are assigned to restriction fragment ends.</li>
-<li>New <code><a href="../reference/gtrack.2d.export_cool.html">gtrack.2d.export_cool()</a></code> writes 2D contact tracks to <code>.cool</code> and <code>.mcool</code> files, for cooler, cooltools and HiGlass (needs the hdf5r package).</li>
-<li>New <code><a href="../reference/gdb.install_redb.html">gdb.install_redb()</a></code> creates the restriction fragment files and tracks of a genome and an enzyme, as umi4cPackage’s Perl scripts do.</li>
-<li>The Genomes vignette explains how to get a mappability track for a genome, for the <code>mapab_track</code> of <code><a href="../reference/gdb.install_redb.html">gdb.install_redb()</a></code>.</li>
-<li>New <code><a href="../reference/gtrack.2d.import_cool.html">gtrack.2d.import_cool()</a></code> creates a 2D rectangles track from a <code>.cool</code> or <code>.mcool</code> contact matrix, counts or balanced values (needs the hdf5r package).</li>
+<strong>Big intervals sets:</strong> <code><a href="../reference/gintervals.summary.html">gintervals.summary()</a></code> and <code><a href="../reference/gintervals.quantiles.html">gintervals.quantiles()</a></code> of a sparse track saved as a big intervals set gave the values of a whole chromosome to its first interval. Intervals with chromosome aliases (<code>1</code> for <code>chr1</code>) were left out, without an error, where a function goes over a big intervals set or writes one (<code><a href="../reference/gintervals.intersect.html">gintervals.intersect()</a></code>, <code><a href="../reference/gintervals.diff.html">gintervals.diff()</a></code>, <code><a href="../reference/gintervals.neighbors.html">gintervals.neighbors()</a></code>, <code>intervals.set.out</code>). Run such calls again.</li>
+<li>
+<strong>Filtered virtual tracks:</strong> <code>max.pos.abs</code>, <code>max.pos.relative</code>, <code>min.pos.abs</code> and <code>min.pos.relative</code> with a filter that splits the interval returned a wrong position or <code>NaN</code> on indexed tracks, and <code>quantile</code> with a filter did not weigh all the unmasked values equally when they are more than <code>gmax.data.size</code> (10,000 for a data frame source). Run such calls again.</li>
+<li>
+<strong>Nearest values:</strong> <code>nearest</code> virtual tracks of a sparse or array track, next to another virtual track of the same track, returned the first value of the chromosome instead of the average of an interval that holds it.</li>
+<li>
+<strong>Projected 2D iterators:</strong> virtual tracks of one indexed dense or sparse track with <code>gvtrack.iterator(dim = 1)</code> and <code>dim = 2</code> could read one of them from the wrong chromosome in a scan over several chromosome pairs. Run such scans again.</li>
+<li>
+<strong>Data frame sources</strong> of virtual tracks: a factor column is not taken as the values, which are those of the first other numeric column; run such calls again. <code>quantile</code> virtual tracks are exact up to <code>gmax.data.size</code> values in an interval, as for tracks, not up to 10,000. <code>min</code> and <code>max</code> of infinite values are infinite, not <code>NaN</code>. With a filter, a part that holds both <code>Inf</code> and <code>-Inf</code> is counted; it gave <code>NaN</code>, or 0 for <code>size</code> and <code>exists</code>.</li>
+<li>
+<strong>Neighbor counts:</strong> <code>neighbor.count</code> virtual tracks count a source interval at distance exactly <code>params</code>, as <code>distance.edge</code> and <code><a href="../reference/gintervals.neighbors.html">gintervals.neighbors()</a></code> report it.</li>
+<li>
+<strong>Infinite values:</strong> a quantile that falls on an infinite value is that infinity instead of <code>NaN</code>. <code><a href="../reference/gtrack.smooth.html">gtrack.smooth()</a></code> of an expression with an infinite value, such as <code><a href="https://rdrr.io/r/base/Log.html" class="external-link">log2()</a></code> of 0, changes only the bins whose window holds it; many bins outside the window were <code>NaN</code> too. Make such tracks again.</li>
+<li>
+<strong>Sliding windows:</strong> <code>sum</code> virtual tracks of a dense track stayed wrong to the end of the chromosome after a value over 10^12 times larger than the others left the window.</li>
+<li>
+<strong>The “tracks” strategy:</strong> <code><a href="../reference/gextract.html">gextract()</a></code> with <code>options(gmultitasking.strategy = "tracks")</code> and no iterator could put values on the wrong rows when the expressions have different iterators.</li>
+<li>
+<strong>Ended processes:</strong> a child process of a multitasked call that is ended by SIGTERM from outside is an error, as one ended by SIGKILL was; <code><a href="../reference/gsummary.html">gsummary()</a></code>, <code><a href="../reference/gscreen.html">gscreen()</a></code> and <code><a href="../reference/gdist.html">gdist()</a></code> returned wrong results. A misha call that finds no rows, made by a function in a track expression or in <code><a href="../reference/gintervals.mapply.html">gintervals.mapply()</a></code>, no longer ends the child process that makes it, which lost that process’s results.</li>
+</ul><p>Motifs and sequences:</p>
+<ul><li>
+<strong>Edit distances:</strong> <code>pwm.edit_distance</code>, <code>pwm.edit_distance.pos</code> and <code>pwm.max.edit_distance</code> returned <code>NA</code> for most windows that need 5 or more substitutions with <code>max_edits</code> of 5 or more, and too small counts for motifs of about 85 columns and more without <code>max_edits</code>. Run such calls again; calls with <code>max_indels</code> were right.</li>
+<li>
+<strong>Edits below a threshold</strong> (<code>direction = "below"</code>): with <code>bidirect = TRUE</code>, <code>pwm.edit_distance</code>, <code>pwm.edit_distance.pos</code>, <code>pwm.max.edit_distance</code> and <code><a href="../reference/gseq.pwm_edits.html">gseq.pwm_edits()</a></code> count the substitutions that bring both strands below the threshold together; they could return too few. <code>pwm.edit_distance.lse</code> and <code>pwm.edit_distance.lse.pos</code> returned <code>NA</code> or too few edits when the threshold is far below the score (about 30 log units or more, or a sharp PSSM with <code>prior = 0</code>). Run such calls again.</li>
+<li>
+<strong>Zeros in the PSSM</strong> with <code>prior = 0</code>: one substitution to a base of probability 0 is enough for <code>direction = "below"</code> in <code><a href="../reference/gseq.pwm_edits.html">gseq.pwm_edits()</a></code>, which returned too many edits or no row. <code>pwm.n_mutations</code>, <code>pwm.edit_distance.lse</code> and <code>pwm.edit_distance.lse.pos</code> are right for such PSSMs too, in both directions.</li>
+<li>
+<strong>Best possible score:</strong> a <code>score.thresh</code> equal to it (the lowest, with <code>direction = "below"</code>) asks for the best base in every column, in the <code>pwm.edit_distance</code> virtual tracks, <code>pwm.n_mutations</code> and <code><a href="../reference/gseq.pwm_edits.html">gseq.pwm_edits()</a></code>. Rounding decided before: many windows were <code>NA</code>, and others with than without <code>max_edits</code>.</li>
+<li>
+<strong>Strand of windows:</strong> <code><a href="../reference/gextract.windows.html">gextract.windows()</a></code> of a list of interval sets of which some have a <code>strand</code> column and some do not (such as stranded peaks with an unstranded background), or of which some give the strand as numbers and others as labels, read the minus-strand rows as plus strand, in both <code>x</code> and <code>y</code>. Extract again what such calls gave: models trained on it saw the minus-strand windows unreversed.</li>
+<li>
+<strong>PWM energy tracks:</strong> <code><a href="../reference/gtrack.create_pwm_energy.html">gtrack.create_pwm_energy()</a></code> reads the rows of a PSSM set’s <code>.data</code> file in any order; rows out of order gave the track of another motif. It also divides each PSSM row by its sum before it adds the prior, so its values are those of the <code>pwm</code> virtual track also for rows that do not sum to 1. Make such tracks again.</li>
+<li>
+<strong>Neutral characters:</strong> <code>gseq.pwm(neutral_chars_policy = "na")</code> returns <code>NA</code> for a sequence with one of <code>neutral_chars</code> anywhere in a scanned window, as documented. After another character that is not scored (<code>"RAN"</code> with <code>neutral_chars = "N"</code>) the window was left out. The other policies do not change.</li>
+<li>
+<strong>Masked k-mers:</strong> <code><a href="../reference/gseq.kmer.dist.html">gseq.kmer.dist()</a></code> with a <code>mask</code> leaves out the masked bases of strand -1 intervals; it left out those at the mirrored positions.</li>
+</ul><p>Synthetic genomes:</p>
+<ul><li>
+<code><a href="../reference/gsynth.random.html">gsynth.random()</a></code>, <code><a href="../reference/gsynth.sample.html">gsynth.sample()</a></code> and <code><a href="../reference/gsynth.replace_kmer.html">gsynth.replace_kmer()</a></code> with <code>output_format = "vector"</code> return the sequences in the order of the rows of <code>intervals</code>; for intervals not sorted by chromosome and start it was genome order. Each interval keeps its sequence. Check earlier results that paired these sequences with the rows of unsorted intervals.</li>
+<li>
+<code><a href="../reference/gsynth.sample.html">gsynth.sample()</a></code> returns other sequences than before for a given seed: it draws the bases without a k-mer context (the first <code>k</code> of an interval, those after an N) from the model’s base composition instead of uniformly, and so also the base after a context its bin never saw in a model trained with <code>pseudocount = 0</code>; that was always T.</li>
+<li>
+<code><a href="../reference/gsynth.random.html">gsynth.random()</a></code> and <code><a href="../reference/gsynth.sample.html">gsynth.sample()</a></code> do not draw a base of probability 0. T was drawn about once in 3e7 bases whatever its probability.</li>
+<li>
+<code><a href="../reference/gsynth.score.html">gsynth.score()</a></code> takes a bin as sparse only when it has no context at all; with <code>pseudocount = 0</code> one context the bin never saw made the whole bin sparse. Score such models again.</li>
+<li>
+<code><a href="../reference/gsynth.save.html">gsynth.save()</a></code> writes the breaks of the model so that they read back exactly. Breaks taken from track values (quantiles) moved, and bins of the loaded model held another stratum: save such models again from the trained ones, or train them again.</li>
+</ul><p>2D tracks:</p>
+<ul><li>The 2D intervals cut to a <code>band</code> no longer include one base past its <code>d2</code> diagonal. Shifted 2D virtual tracks change slightly.</li>
+<li>Computed 2D tracks of expected contacts from fragment ends count the pairs inside a <code>band</code>, not those outside it. Run such calls again.</li>
+<li>
+<code><a href="../reference/gextract.html">gextract()</a></code> of the intervals of a 2D track with an iterator of rectangles returns in several processes the <code>intervalID</code> it returns in one; it counted from 1 in each process.</li>
+</ul><p>Imports, liftover and genomes:</p>
+<ul><li>
+<code>gintervals.liftover(canonic = TRUE)</code> with <code>value_col</code> merged adjacent pieces of different values, which kept the first value and lost the others. <code><a href="../reference/gtrack.liftover.html">gtrack.liftover()</a></code> dropped one of two values where chains with the same id on two source chromosomes (joined chain files) land on one target. Run such calls again.</li>
+<li>
+<code><a href="../reference/gtrack.import.html">gtrack.import()</a></code> of a BED file stopped at a row with more columns than the ones before it, which left the rest of the file out of the track. A read error in the middle of an input file of <code><a href="../reference/gtrack.2d.import.html">gtrack.2d.import()</a></code>, <code><a href="../reference/gtrack.2d.import_contacts.html">gtrack.2d.import_contacts()</a></code> and other text importers did the same, and is now an error. Import such files again.</li>
+<li>
+<code><a href="../reference/gtrack.2d.import_contacts.html">gtrack.2d.import_contacts()</a></code> skips the lines of a <code>.pairs</code> file that are marked as duplicates (<code>pair_type</code> DD) and reports their number.</li>
+<li>
+<code><a href="../reference/gintervals.import_bed.html">gintervals.import_bed()</a></code> keeps names that look like numbers as they are (<code>0012</code> became <code>12</code>).</li>
+<li>The <code>utr5</code> and <code>utr3</code> sets of <code><a href="../reference/gintervals.import_genes.html">gintervals.import_genes()</a></code> are the parts of the exons outside the coding region (they were 1 bp). Import such sets again.</li>
+<li>
+<code><a href="../reference/gdb.build_genome.html">gdb.build_genome()</a></code> from NCBI names the contigs of a GCA assembly by <code>chrom_naming</code> and writes valid aliases for them.</li>
+<li>
+<code><a href="../reference/gintervals.2d.union.html">gintervals.2d.union()</a></code> and <code><a href="../reference/gintervals.2d.intersect.html">gintervals.2d.intersect()</a></code> resolve chromosome aliases; they returned <code>NA</code> chromosomes or no rows.</li>
+</ul></div>
+<div class="section level4">
+<h4 id="behavior-changes-5-25-0">Behavior changes<a class="anchor" aria-label="anchor" href="#behavior-changes-5-25-0"></a></h4>
+<ul><li>The default <code>gmax.processes</code>, and the processes and threads of a call, count the CPUs the R session may use (its affinity mask and cgroup limit) instead of all the CPUs of the node. A session that may use fewer CPUs than the node has (a batch job, a container) uses all of them by default, at most 32, not 70%, and its default <code>gmax.data.size</code> can be smaller.</li>
+<li>In a session with a memory limit the default <code>gmax.data.size</code> and <code>gmax.mem.usage</code> and the memory for the results of child processes follow the limit, not the RAM of the node. A call that needs more than the limit leaves fails with an error, or samples in <code><a href="../reference/gquantiles.html">gquantiles()</a></code>, instead of the session being killed.</li>
+<li>Scans of 2D tracks use much less memory by default: option <code>gtrack.num.chunks</code> is now 1000 instead of 0 (unlimited). Set <code>options(gtrack.num.chunks = 0)</code> for the old behavior.</li>
+<li>
+<code><a href="../reference/gtrack.modify.html">gtrack.modify()</a></code> calls of several processes on one track are all kept: a call waits for the one before it. Modifications could be lost.</li>
+<li>Conversions to the indexed format of one database, track or interval set take turns with each other and with <code><a href="../reference/gtrack.modify.html">gtrack.modify()</a></code> and <code><a href="../reference/gintervals.update.html">gintervals.update()</a></code>, also with those of PyMisha; its sequence, values or intervals could be lost. These calls leave small hidden lock files in the directories.</li>
+<li>misha’s compiled routines are internal and can no longer be called by name, as in <code>.Call("gextract", ...)</code>.</li>
+<li>
+<code><a href="../reference/gintervals.annotate.html">gintervals.annotate()</a></code> saves its result to <code>intervals.set.out</code> also when no neighbor is found.</li>
+<li>
+<code><a href="../reference/gtrack.liftover.html">gtrack.liftover()</a></code> by a chain that names none of the source track’s chromosomes warns and writes an empty track of the source’s type.</li>
+<li>An import of a bgzipped text file that does not end with the BGZF end-of-file block warns that the file may be cut short.</li>
+<li>Now an error:
+<ul><li>A track expression that holds more than one R expression (<code>"a; b"</code>); only the first was evaluated.</li>
+<li>An output of <code><a href="../reference/ggenome.implant.html">ggenome.implant()</a></code> or <code><a href="../reference/ggenome.transplant.html">ggenome.transplant()</a></code> that is a file they read (the reference FASTA, the donor, their <code>.fai</code>) or a file of the current database, which was emptied and deleted, and a <code>trackdb_path</code> that is the output directory or one above it.</li>
+<li>A FASTA record whose header has no name (<code>&gt; chr1</code>), or bases before the first record, in <code><a href="../reference/ggenome.implant.html">ggenome.implant()</a></code>. Their bases were added to the record after them, which moved every coordinate of that chromosome: make such genomes again.</li>
+<li>A damaged or unreadable file of the source track in <code><a href="../reference/gtrack.liftover.html">gtrack.liftover()</a></code>, which left its chromosome out.</li>
+<li>A 2D track file that was cut short or damaged, which was read as a part of its contacts or crashed R; a damaged track index in <code><a href="../reference/gtrack.info.html">gtrack.info()</a></code>; and a dense track without a bin size or an array track with a damaged count, which could end the R session.</li>
+<li>An empty coordinate in a tab-delimited file in <code><a href="../reference/gtrack.import.html">gtrack.import()</a></code>; an empty start was read as 0.</li>
+<li>Text, negative values or positions, and a motif without data in the PSSM set of <code><a href="../reference/gtrack.create_pwm_energy.html">gtrack.create_pwm_energy()</a></code>.</li>
+<li>Missing, infinite and negative <code>spat.factor</code> in <code><a href="../reference/gseq.pwm.html">gseq.pwm()</a></code>, and fractional coordinates in the <code>gseq.edit.*</code> builders and <code><a href="../reference/gtrack.writer.html">gtrack.writer()</a></code>.</li>
+<li>
+<code>dim</code> for a virtual track of a data frame or of sequence under a 1D iterator, where it was ignored.</li>
+<li>A read-only attribute, or a track that cannot be written, in the table of <code><a href="../reference/gtrack.attr.import.html">gtrack.attr.import()</a></code>: no track is changed.</li>
+<li>Sequence before the first header and contig names over 1024 characters in <code><a href="../reference/gdb.create.html">gdb.create()</a></code>.</li>
+</ul></li>
+</ul></div>
+<div class="section level4">
+<h4 id="features-5-25-0">Features<a class="anchor" aria-label="anchor" href="#features-5-25-0"></a></h4>
+<ul><li>New <code><a href="../reference/gtrack.2d.gen_insu_track.html">gtrack.2d.gen_insu_track()</a></code> creates a Dense insulation track from one or more 2D contact tracks. <code>ignore_below</code> leaves out the contacts near the diagonal.</li>
+<li>New <code><a href="../reference/gpileup.html">gpileup()</a></code> sums the cis contacts of POINTS tracks on a grid around each anchor. Replicate tracks can be pooled, anchors summed, and chromosomes run in parallel.</li>
+<li>New <code><a href="../reference/gtrack.2d.import_cool.html">gtrack.2d.import_cool()</a></code> creates a 2D rectangles track from a <code>.cool</code> or <code>.mcool</code> contact matrix, counts or balanced values, and new <code><a href="../reference/gtrack.2d.export_cool.html">gtrack.2d.export_cool()</a></code> writes 2D contact tracks to such files, for cooler, cooltools and HiGlass. Both need the hdf5r package.</li>
+<li>
+<code><a href="../reference/gtrack.2d.import_contacts.html">gtrack.2d.import_contacts()</a></code> reads 4DN <code>.pairs</code> files (plain, gzipped or bgzipped), also with <code>fends</code>, and gains <code>min.mapq</code>.</li>
+<li>New <code><a href="../reference/gdb.install_redb.html">gdb.install_redb()</a></code> creates the restriction fragment files and tracks of a genome and an enzyme, as umi4cPackage’s Perl scripts do. The Genomes vignette explains how to get a mappability track for its <code>mapab_track</code>.</li>
 <li>New <code><a href="../reference/gtrack.prefetch.html">gtrack.prefetch()</a></code> reads the files of tracks into the page cache ahead of use, so that scans of tracks on a network file system are faster.</li>
 <li>
-<code><a href="../reference/gextract.matrix.html">gextract.matrix()</a></code> takes 2D intervals of one size with <code>iterator = c(w, h)</code> and <code>band</code>, and returns one matrix of cells per interval.</li>
-<li>
-<code><a href="../reference/gextract.matrix.html">gextract.matrix()</a></code> gains <code>pad</code>: with <code>pad = TRUE</code> an interval may run past the ends of its chromosome, and its bins outside are NaN.</li>
-<li>Scans of 2D tracks use much less memory by default: option <code>gtrack.num.chunks</code> is now 1000 instead of 0 (unlimited). Set <code>options(gtrack.num.chunks = 0)</code> for the old behaviour.</li>
+<code><a href="../reference/gextract.matrix.html">gextract.matrix()</a></code> takes 2D intervals of one size with <code>iterator = c(w, h)</code> and <code>band</code>, and returns one matrix of cells per interval. With <code>pad = TRUE</code> an interval may run past the ends of its chromosome, and its bins outside are NaN.</li>
 <li>
 <code><a href="../reference/gextract.html">gextract()</a></code> gains <code>keep_order</code>, which returns the rows in the order of the input intervals.</li>
 <li>
-<code><a href="../reference/gvtrack.create.html">gvtrack.create()</a></code> accepts <code>exists</code>, <code>size</code>, <code>first</code>, <code>last</code> and <code>sample</code> for 2D tracks.</li>
-<li>
-<code><a href="../reference/gvtrack.create.html">gvtrack.create()</a></code> accepts <code>quantile</code> for rectangles and points tracks: each contact in the interval counts once.</li>
+<code><a href="../reference/gvtrack.create.html">gvtrack.create()</a></code> accepts <code>exists</code>, <code>size</code>, <code>first</code>, <code>last</code>, <code>sample</code> and <code>quantile</code> for 2D tracks. In <code>quantile</code> each contact in the interval counts once.</li>
+<li>Chromosome aliases of <code>chrom_aliases.tsv</code> are accepted wherever a chromosome is named, including interval data frames given to <code><a href="../reference/gextract.html">gextract()</a></code>, <code><a href="../reference/gscreen.html">gscreen()</a></code> and the set operations, and imported files.</li>
+<li>Scripts written for misha before 4.2.0 that pass <code>ALLGENOME</code>, <code>ALLGENOME[[1]]</code> or <code>ALLGENOME[[2]]</code> as the intervals of a function run again, with a deprecation warning.</li>
 </ul></div>
 <div class="section level4">
-<h4 id="fixes-development-version">Fixes<a class="anchor" aria-label="anchor" href="#fixes-development-version"></a></h4>
-<ul><li>
-<code><a href="../reference/gtrack.export_bedgraph.html">gtrack.export_bedgraph()</a></code> and <code><a href="../reference/gsynth.save.html">gsynth.save()</a></code> report a failed write (a full disk, a quota) and leave what was at the path as it was; a truncated <code>.gz</code> file or model was left behind a call that returned normally.</li>
+<h4 id="fixes-5-25-0">Fixes<a class="anchor" aria-label="anchor" href="#fixes-5-25-0"></a></h4>
+<p>Files that were deleted, damaged or left partial:</p>
+<ul><li>A failed write (a full disk, a quota) is reported, and what was at the path stays as it was: in <code><a href="../reference/gtrack.export_bedgraph.html">gtrack.export_bedgraph()</a></code>, <code><a href="../reference/gsynth.save.html">gsynth.save()</a></code>, <code><a href="../reference/gsynth.replace_kmer.html">gsynth.replace_kmer()</a></code>, <code><a href="../reference/ggenome.implant.html">ggenome.implant()</a></code>, <code>gextract(file = )</code>, <code>gtrack.array.extract(file = )</code>, <code><a href="../reference/gtrack.copy.html">gtrack.copy()</a></code>, <code><a href="../reference/gtrack.smooth.html">gtrack.smooth()</a></code>, and in the calls that write attributes, track variables, array column names and interval sets.</li>
 <li>
-<code>gsynth.save(compress = TRUE)</code> saves to the name it is given; a name without an extension got <code>.zip</code> added.</li>
+<code><a href="../reference/gtrack.attr.set.html">gtrack.attr.set()</a></code>, <code><a href="../reference/gtrack.attr.import.html">gtrack.attr.import()</a></code>, <code><a href="../reference/gintervals.attr.set.html">gintervals.attr.set()</a></code>, <code><a href="../reference/gintervals.attr.import.html">gintervals.attr.import()</a></code> and <code><a href="../reference/gintervals.update.html">gintervals.update()</a></code> from several processes at once are all kept.</li>
+<li>A <code><a href="../reference/gintervals.update.html">gintervals.update()</a></code> that fails to make a big intervals set small, or a small one big, keeps the set. In a directory the user cannot write to, its data were deleted.</li>
 <li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gtrack.create_pwm_energy.html">gtrack.create_pwm_energy()</a></code> reads the rows of a PSSM set’s <code>.data</code> file in any order; rows out of order gave the track of another motif. Text, negative values or positions, and a motif without data are errors.</li>
+<code>gdb.install_intervals(overwrite = TRUE)</code> keeps the existing sets when the new ones cannot be saved, stops on a gzip file cut short or a RepeatMasker file that is not one, and removes the existing sets, those of repeat classes included, that the new source does not have.</li>
 <li>
-<code><a href="../reference/gdb.create.html">gdb.create()</a></code> reads FASTA files with CR line ends, and refuses sequence before the first header and contig names over 1024 characters.</li>
-<li>An import of a bgzipped text file that does not end with the BGZF end-of-file block warns that the file may be cut short.</li>
-<li>
-<code><a href="../reference/gtrack.info.html">gtrack.info()</a></code> of a track with a damaged index is an error.</li>
-<li>
-<code><a href="../reference/gtrack.import.html">gtrack.import()</a></code> refuses an empty coordinate in a tab-delimited file; an empty start was read as 0.</li>
-<li>
-<code><a href="../reference/gtrack.import_set.html">gtrack.import_set()</a></code> reports a failed file that has the name of an imported file of another directory.</li>
-<li>The import, export and <code>file =</code> arguments accept paths that start with <code>~</code>.</li>
-<li>
-<code><a href="../reference/gseq.pwm.html">gseq.pwm()</a></code> takes an integer <code>spat.factor</code>, whose error left Ctrl-C disabled for the rest of the session, and refuses missing, infinite and negative factors.</li>
-<li>
-<code><a href="../reference/gseq.pwm.html">gseq.pwm()</a></code>, <code><a href="../reference/gseq.kmer.html">gseq.kmer()</a></code> and <code><a href="../reference/gseq.pwm_edits.html">gseq.pwm_edits()</a></code>: <code>neutral_chars</code> and <code>gap_chars</code> may be in lower case, <code>spat.min</code>, <code>spat.max</code> and <code>extend</code> near the largest integer do not overflow, empty results have the columns of the others, and intervals named by a chromosome alias are clipped at the chromosome end.</li>
-<li>
-<strong>Behavior fix:</strong> <code>gseq.pwm(neutral_chars_policy = "na")</code> returns <code>NA</code> for a sequence with one of <code>neutral_chars</code> anywhere in a scanned window, as documented. After another character that is not scored (<code>"RAN"</code> with <code>neutral_chars = "N"</code>) the window was left out instead. The other policies and calls without <code>neutral_chars</code> do not change.</li>
-<li>
-<code><a href="../reference/gvtrack.create.html">gvtrack.create()</a></code> of a potts function accepts <code>e =</code> as an argument.</li>
-<li>
-<code><a href="../reference/gseq.kmer.dist.html">gseq.kmer.dist()</a></code> counts the k-mers of intervals of 2^31 bases or more, and <code><a href="../reference/gintervals.to_mat.html">gintervals.to_mat()</a></code> labels coordinates over 2^31.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gsynth.random.html">gsynth.random()</a></code>, <code><a href="../reference/gsynth.sample.html">gsynth.sample()</a></code> and <code><a href="../reference/gsynth.replace_kmer.html">gsynth.replace_kmer()</a></code> with <code>output_format = "vector"</code> return the sequences in the order of the rows of <code>intervals</code>. Intervals not sorted by chromosome and start gave them in genome order (<code><a href="../reference/gsynth.random.html">gsynth.random()</a></code> and <code><a href="../reference/gsynth.replace_kmer.html">gsynth.replace_kmer()</a></code> over more than 1e9 bases excepted). Each interval gets the same sequence as before. Check earlier results that paired these sequences with the rows of unsorted intervals.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gsynth.random.html">gsynth.random()</a></code> and <code><a href="../reference/gsynth.sample.html">gsynth.sample()</a></code> do not draw a base of probability 0. The last base, T, was drawn about once in 3e7 bases whatever its probability; only these bases change for a given seed, with the few that follow them in <code><a href="../reference/gsynth.sample.html">gsynth.sample()</a></code>.</li>
-<li>
-<code><a href="../reference/gsynth.random.html">gsynth.random()</a></code> and <code><a href="../reference/gsynth.replace_kmer.html">gsynth.replace_kmer()</a></code> with <code>output_format = "vector"</code> over more than 1e9 bases stop when a process fails; the text of the error was returned as a sequence, or a sequence was left out.</li>
-<li>The help of <code><a href="../reference/ggenome.implant.html">ggenome.implant()</a></code> and <code><a href="../reference/ggenome.transplant.html">ggenome.transplant()</a></code> describes the <code>strand</code> column of the intervals: with a donor database, the sequence of a row with strand -1 is implanted reverse complemented.</li>
-<li>
-<code><a href="../reference/gquantiles.html">gquantiles()</a></code> and <code>gcor(method = "spearman")</code> work where <code>gmax.data.size</code> allows more values than shared memory can be allocated for, as its default does on a machine of 4 cores and 16 GB: they hold the values in half the RAM, and <code><a href="../reference/gquantiles.html">gquantiles()</a></code> samples beyond it, with a warning. They stopped with “Failed to allocate shared memory”. The same holds for <code>gcor(method = "spearman.exact")</code>, <code><a href="../reference/glookup.html">glookup()</a></code> and <code><a href="../reference/gintervals.mapply.html">gintervals.mapply()</a></code> with a small numeric iterator over a large scope.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gsegment.html">gsegment()</a></code> no longer extends a segment over the gaps of the scope: each interval of <code>intervals</code> has segments of its own.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gintervals.summary.html">gintervals.summary()</a></code> and <code><a href="../reference/gintervals.quantiles.html">gintervals.quantiles()</a></code> of a sparse track saved as a big intervals set no longer give the values of a whole chromosome to its first interval.</li>
-<li>
-<code><a href="../reference/gdist.html">gdist()</a></code>, <code><a href="../reference/gbins.summary.html">gbins.summary()</a></code> and <code><a href="../reference/gbins.quantiles.html">gbins.quantiles()</a></code> stop when the breaks define more than 2^31 - 1 bins, instead of crashing.</li>
-<li>
-<code><a href="../reference/gintervals.quantiles.html">gintervals.quantiles()</a></code> over a 1D and 2D scope with a 2D iterator returns the 2D intervals also in one process.</li>
-<li>
-<strong>Behavior fix:</strong> <code>gintervals.liftover(canonic = TRUE)</code> with <code>value_col</code> no longer merges adjacent pieces of different values, which kept the first value and lost the others.</li>
-<li>
-<code><a href="../reference/gintervals.liftover.html">gintervals.liftover()</a></code> with <code>value_col</code> returns <code>NA</code> instead of -2147483648 as the <code>chain_id</code> of a piece with several chains.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gtrack.liftover.html">gtrack.liftover()</a></code> stops when a file of the source track is damaged or cannot be read, instead of leaving its chromosome out.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gtrack.liftover.html">gtrack.liftover()</a></code> aggregates both values where chains with the same id on two source chromosomes (joined chain files) land on one target; one was dropped.</li>
-<li>
-<code><a href="../reference/gtrack.liftover.html">gtrack.liftover()</a></code> by a chain that names none of the source track’s chromosomes warns and writes an empty track of the source’s type. The one of an indexed dense track had no bin size and ended the R session when it was read, a 2D one was a sparse track, and a source of one file per chromosome was an error.</li>
-<li>Reading a dense track without a bin size is an error instead of ending the R session.</li>
-<li>
-<strong>Behavior fix:</strong> a value equal to a break is always counted in the bin that ends at it, <code>(x1, x2]</code>. With evenly spaced breaks that have fractional steps or a fractional first break (<code>seq(0.1, 1, by = 0.1)</code>), <code><a href="../reference/gdist.html">gdist()</a></code>, <code><a href="../reference/gpartition.html">gpartition()</a></code>, <code><a href="../reference/glookup.html">glookup()</a></code>, <code><a href="../reference/gtrack.lookup.html">gtrack.lookup()</a></code>, <code><a href="../reference/gbins.summary.html">gbins.summary()</a></code>, <code><a href="../reference/gbins.quantiles.html">gbins.quantiles()</a></code>, <code><a href="../reference/gcis_decay.html">gcis_decay()</a></code> and <code>global.percentile</code> virtual tracks could count it in the next bin. With far outer breaks at equal distances (-1e9, 0.1, 1e9) a value next to a break, such as 0.1 as a track stores it, could be counted on the wrong side of it. Other values, whole-number breaks and unevenly spaced breaks were right.</li>
-<li>
-<code><a href="../reference/gintervals.import_gff.html">gintervals.import_gff()</a></code> reads GFF3 files with strand <code>?</code> (loaded as 0) and with sequences after a <code>##FASTA</code> line; both were errors.</li>
-<li>
-<strong>Behavior fix:</strong> intervals with chromosome aliases (<code>1</code> for <code>chr1</code>) are no longer left out, without an error, where a function goes over a big intervals set or writes one (<code><a href="../reference/gintervals.intersect.html">gintervals.intersect()</a></code>, <code><a href="../reference/gintervals.diff.html">gintervals.diff()</a></code>, <code><a href="../reference/gintervals.neighbors.html">gintervals.neighbors()</a></code>, <code>intervals.set.out</code>).</li>
-<li>
-<code><a href="../reference/gintervals.load.html">gintervals.load()</a></code> of an updated indexed big set of a loaded dataset returns the updated rows; it returned the old ones.</li>
-<li>Processes that update different chromosomes of one big intervals set at once with <code><a href="../reference/gintervals.update.html">gintervals.update()</a></code> all keep their rows; those of one could be left out by <code><a href="../reference/gintervals.load.html">gintervals.load()</a></code>.</li>
-<li>A <code><a href="../reference/gintervals.update.html">gintervals.update()</a></code> that fails to make a big intervals set small, or a small one big, keeps the set: in a directory the user cannot write to, its data were deleted. There the set now stays big.</li>
-<li>A 2D track file that was cut short or damaged is an error. It was read as a part of its contacts, or crashed R.</li>
-<li>A read error in the middle of an input file of <code><a href="../reference/gtrack.2d.import.html">gtrack.2d.import()</a></code>, <code><a href="../reference/gtrack.2d.import_contacts.html">gtrack.2d.import_contacts()</a></code> and other text importers is an error; the rest of the file was left out of the track.</li>
-<li>2D scopes no longer crash R in a genome of more than 65,535 contigs.</li>
-<li>
-<strong>Behavior fix:</strong> computed 2D tracks of expected contacts from fragment ends count the pairs inside a <code>band</code>, not those outside it.</li>
-<li>
-<code><a href="../reference/gtrack.2d.gen_insu_track.html">gtrack.2d.gen_insu_track()</a></code>: a contact of infinite value no longer removes the insulation of every later bin of its chromosome.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gintervals.import_bed.html">gintervals.import_bed()</a></code> keeps names that look like numbers as they are (<code>0012</code> became <code>12</code>).</li>
-<li>
-<code><a href="../reference/gintervals.normalize.html">gintervals.normalize()</a></code> takes the name of an intervals set with a vector of sizes.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/ggenome.implant.html">ggenome.implant()</a></code> stops on a FASTA record whose header has no name (<code>&gt; chr1</code>) or on bases before the first record; their bases were added to the record after them, which moved every coordinate of that chromosome.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gsynth.save.html">gsynth.save()</a></code> writes the breaks of the model so that they read back exactly; breaks taken from track values (quantiles) moved, and bins of the loaded model held another stratum.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gsynth.score.html">gsynth.score()</a></code> takes a bin as sparse only when it has no context at all; with <code>pseudocount = 0</code> one context the bin never saw made the whole bin sparse.</li>
-<li>
-<code>gsynth.score(overwrite = TRUE)</code> keeps the existing track if scoring its replacement fails.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/ggenome.implant.html">ggenome.implant()</a></code> and <code><a href="../reference/ggenome.transplant.html">ggenome.transplant()</a></code> refuse an output that is a file they read (the reference FASTA, the donor, their <code>.fai</code>) or a file of the current database; the reference was emptied and then deleted.</li>
-<li>
-<code><a href="../reference/ggenome.implant.html">ggenome.implant()</a></code> replaces its output, its <code>.fai</code> and an existing <code>trackdb_path</code> only once the new ones are complete, and reports a failed write (a full disk, a quota) instead of returning with a truncated FASTA.</li>
-<li>
-<code>gsynth.replace_kmer(output_format = "fasta")</code> reports a failed write instead of leaving a truncated file.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gsynth.sample.html">gsynth.sample()</a></code> of a model trained with <code>pseudocount = 0</code> draws the base after a context its bin never saw from the model’s base composition; it was always T.</li>
-<li>Converting one database, track or interval set to the indexed format in two sessions at once, or while <code><a href="../reference/gtrack.modify.html">gtrack.modify()</a></code> or <code><a href="../reference/gintervals.update.html">gintervals.update()</a></code> changes it, no longer loses its sequence, values or intervals: one session waits for the other. PyMisha takes the same locks.</li>
-<li>
-<code>gdb.install_intervals(overwrite = TRUE)</code> keeps the existing sets when the new ones cannot be saved, and stops on a gzip file cut short or a RepeatMasker file that is not one.</li>
+<code>gsynth.score(overwrite = TRUE)</code> and <code>gdb.install_gc_track(overwrite = TRUE)</code> keep the existing track if making its replacement fails.</li>
 <li>
 <code>gdir.rm("link/", recursive = TRUE)</code> removes the link, not the files it leads to.</li>
 <li>
-<code><a href="../reference/gtrack.mv.html">gtrack.mv()</a></code> no longer deletes a track that another session creates in the directory it leaves empty.</li>
+<code><a href="../reference/gtrack.mv.html">gtrack.mv()</a></code> no longer deletes a track that another session creates in the directory it leaves empty, and <code><a href="../reference/gtrack.copy.html">gtrack.copy()</a></code> without <code>overwrite = TRUE</code> no longer replaces one that another session creates during the copy.</li>
 <li>The unfinished track of a session that still runs is no longer removed after 24 hours.</li>
 <li>
-<code><a href="../reference/gdb.create.html">gdb.create()</a></code> keeps the chromosome aliases of the loaded database.</li>
+<code><a href="../reference/gdb.create.html">gdb.create()</a></code> keeps the chromosome aliases of the loaded database, and reads FASTA files with CR line ends.</li>
 <li>
-<code><a href="../reference/gtrack.attr.import.html">gtrack.attr.import()</a></code> removes an attribute whose value is <code>NA</code> instead of storing <code>"NA"</code>.</li>
-<li>A child process of a multitasked call that is ended by SIGTERM from outside is an error, as one ended by SIGKILL was; <code><a href="../reference/gsummary.html">gsummary()</a></code>, <code><a href="../reference/gscreen.html">gscreen()</a></code> and <code><a href="../reference/gdist.html">gdist()</a></code> returned wrong results.</li>
-<li>A misha call that finds no rows, made by a function in a track expression or by the function of <code><a href="../reference/gintervals.mapply.html">gintervals.mapply()</a></code>, no longer ends the child process that makes it, which lost that process’s results.</li>
-<li>The <code>sum</code> virtual track of a Dense track is right after a value over 10^12 times larger than the others has left a sliding window; it stayed wrong to the end of the chromosome.</li>
+<code><a href="../reference/gsynth.random.html">gsynth.random()</a></code> and <code><a href="../reference/gsynth.replace_kmer.html">gsynth.replace_kmer()</a></code> with <code>output_format = "vector"</code> over more than 1e9 bases stop when a process fails; the text of the error was returned as a sequence, or a sequence was left out.</li>
+</ul><p>Interval sets and imports:</p>
+<ul><li>
+<code><a href="../reference/gintervals.load.html">gintervals.load()</a></code> of an updated indexed big set of a loaded dataset returns the updated rows; it returned the old ones.</li>
 <li>
-<code><a href="../reference/gextract.html">gextract()</a></code> with <code>options(gmultitasking.strategy = "tracks")</code> and no iterator takes the iterator from all the expressions; values could land on the wrong rows.</li>
+<code>gwilcox(intervals.set.out = )</code> saves a valid set when the last chromosome of the scope has no significant interval, and <code>gtrack.array.extract(intervals.set.out = )</code> works on an empty result.</li>
 <li>
-<strong>Behavior fix:</strong> <code>max.pos.abs</code>, <code>max.pos.relative</code>, <code>min.pos.abs</code> and <code>min.pos.relative</code> virtual tracks with a filter that splits the interval return the right position on indexed tracks; they returned a wrong one or <code>NaN</code>.</li>
+<code><a href="../reference/gintervals.import_gff.html">gintervals.import_gff()</a></code> reads GFF3 files with strand <code>?</code> (loaded as 0) and with sequences after a <code>##FASTA</code> line.</li>
 <li>
-<strong>Behavior fix:</strong> <code>nearest</code> virtual tracks of a sparse or array track return the average of an interval that holds the first value of the chromosome also next to another virtual track of the same track; they returned that first value.</li>
+<code><a href="../reference/gintervals.liftover.html">gintervals.liftover()</a></code> with <code>value_col</code> returns <code>NA</code> instead of -2147483648 as the <code>chain_id</code> of a piece with several chains.</li>
 <li>
-<strong>Behavior fix:</strong> <code>quantile</code> virtual tracks with a filter weigh all the unmasked values equally also when they are more than <code>gmax.data.size</code> (10,000 for a data frame source); the result was far off.</li>
+<code><a href="../reference/gintervals.normalize.html">gintervals.normalize()</a></code> takes the name of an intervals set with a vector of sizes.</li>
 <li>
-<strong>Behavior fix:</strong> <code>quantile</code> virtual tracks of a data frame source are exact up to <code>gmax.data.size</code> values in an interval, as for tracks, not up to 10,000.</li>
-<li>
-<strong>Behavior fix:</strong> a factor column of a data frame source of a virtual track is not taken as its values.</li>
-<li>
-<code>distance.edge</code> virtual tracks accept a data frame source with a numeric column, as <code>distance</code> does.</li>
-<li>Virtual tracks of a data frame source or of sequence that specify <code>dim</code> fail under a 1D iterator, as those of a track do; <code>dim</code> was ignored.</li>
-<li>
-<strong>Wrong windows fixed:</strong> <code><a href="../reference/gextract.windows.html">gextract.windows()</a></code> of a list of interval sets of which some have a <code>strand</code> column and some do not (such as stranded peaks with an unstranded background) read the minus-strand rows as plus strand, in both <code>x</code> and <code>y</code>. It also did when one set gave the strand as numbers and another as labels (<code>"-"</code>). Now each row is read on its own strand. Extract again what such calls gave: models trained on it saw the minus-strand windows unreversed.</li>
-<li>
-<strong>Behavior fix:</strong> <code>pwm.edit_distance</code>, <code>pwm.edit_distance.pos</code> and <code>pwm.max.edit_distance</code> with <code>max_edits</code> of 5 or more count the windows that need 5 or more substitutions; most of them came back as <code>NA</code>. Calls with <code>max_indels</code> were right.</li>
-<li>
-<strong>Behavior fix:</strong> <code>pwm.edit_distance</code>, <code>pwm.edit_distance.pos</code> and <code>pwm.max.edit_distance</code> without <code>max_edits</code> are right for motifs of about 85 columns and more; their counts were too small.</li>
-<li>A very large <code>max_edits</code> in these virtual tracks (such as <code>.Machine$integer.max</code>) means no limit; it ended the R session.</li>
-<li>
-<strong>Behavior fix:</strong> <code>pwm.edit_distance.lse</code> and <code>pwm.edit_distance.lse.pos</code> with <code>direction = "below"</code> are right when the threshold is far below the score (about 30 log units or more, or a sharp PSSM with <code>prior = 0</code>); they returned <code>NA</code> or too few edits.</li>
-<li>
-<strong>Behavior fix:</strong> a <code>score.thresh</code> equal to the motif’s best possible score (its lowest, with <code>direction = "below"</code>) asks for the best base in every column, in the <code>pwm.edit_distance</code> virtual tracks, <code>pwm.n_mutations</code> and <code><a href="../reference/gseq.pwm_edits.html">gseq.pwm_edits()</a></code>. Rounding decided before: many windows were <code>NA</code>, and others with than without <code>max_edits</code>.</li>
-<li>Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.</li>
-<li>
-<strong>Behavior fix:</strong> the 2D intervals cut to a <code>band</code> no longer include one base past its <code>d2</code> diagonal. Shifted 2D virtual tracks change slightly.</li>
-<li>
-<code>gdb.install_gc_track(overwrite = TRUE)</code> keeps the existing track if building its replacement fails.</li>
-<li>The <code>gseq.edit.*</code> builders and <code><a href="../reference/gtrack.writer.html">gtrack.writer()</a></code> refuse fractional coordinates.</li>
-<li>
-<strong>Behavior fix:</strong> <code>pwm.edit_distance</code>, <code>pwm.edit_distance.pos</code>, <code>pwm.max.edit_distance</code> and <code><a href="../reference/gseq.pwm_edits.html">gseq.pwm_edits()</a></code> with <code>direction = "below"</code> and <code>bidirect = TRUE</code> count the substitutions that bring both strands below the threshold together; they could return too few.</li>
-<li>Chromosome aliases of <code>chrom_aliases.tsv</code> are accepted wherever a chromosome is named, including interval data frames given to <code><a href="../reference/gextract.html">gextract()</a></code>, <code><a href="../reference/gscreen.html">gscreen()</a></code> and the set operations, and imported files.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gintervals.2d.union.html">gintervals.2d.union()</a></code> and <code><a href="../reference/gintervals.2d.intersect.html">gintervals.2d.intersect()</a></code> resolve chromosome aliases (<code>1</code> for <code>chr1</code>); they returned <code>NA</code> chromosomes or no rows.</li>
-<li>
-<code><a href="../reference/gseq.kmer.dist.html">gseq.kmer.dist()</a></code> with a <code>mask</code> leaves out the masked bases of strand -1 intervals; it left out those at the mirrored positions.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gdb.build_genome.html">gdb.build_genome()</a></code> from NCBI names the contigs of a GCA assembly by <code>chrom_naming</code> and writes valid aliases for them.</li>
-<li>Opening a database from many sessions at once no longer leaves its <code>.db.cache</code> marked dirty, which made every later session rescan.</li>
-<li>
-<strong>Behavior fix:</strong> <code>neighbor.count</code> virtual tracks count a source interval at distance exactly <code>params</code>, as <code>distance.edge</code> and <code><a href="../reference/gintervals.neighbors.html">gintervals.neighbors()</a></code> report it.</li>
-<li>A <code>.db.cache</code> lock left by a killed session is recognised as stale also when the file server’s clock differs from the host’s.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gintervals.annotate.html">gintervals.annotate()</a></code> saves its result to <code>intervals.set.out</code> also when no neighbor is found.</li>
-<li>
-<strong>Behavior fix:</strong> a quantile that falls on an infinite value is that infinity instead of <code>NaN</code> (<code><a href="../reference/gquantiles.html">gquantiles()</a></code>, <code><a href="../reference/gintervals.quantiles.html">gintervals.quantiles()</a></code>, <code><a href="../reference/gbins.quantiles.html">gbins.quantiles()</a></code> and <code>quantile</code> virtual tracks).</li>
-<li>
-<strong>Behavior fix:</strong> the <code>utr5</code> and <code>utr3</code> sets of <code><a href="../reference/gintervals.import_genes.html">gintervals.import_genes()</a></code> are the parts of the exons outside the coding region (they were 1 bp); sets created earlier need to be imported again.</li>
-<li>
-<code>gtrack.array.extract(intervals.set.out = )</code> no longer fails on an empty result.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gsynth.sample.html">gsynth.sample()</a></code> draws the bases without a k-mer context (the first <code>k</code> of an interval, those after an N) from the model’s base composition instead of uniformly.</li>
-<li>
-<strong>Behavior fix:</strong> the default <code>gmax.processes</code>, and the processes and threads of a call, count the CPUs the R session may use (its affinity mask and cgroup limit) instead of all the CPUs of the node.</li>
-<li>
-<strong>Behavior fix:</strong> in a session with a memory limit (a batch job, a container) the default <code>gmax.data.size</code> and <code>gmax.mem.usage</code> and the memory for the results of child processes follow the limit, not the RAM of the node.</li>
-<li>
-<strong>Behavior fix:</strong> in such a session a call that needs more memory than the limit leaves fails with an error, or samples in <code><a href="../reference/gquantiles.html">gquantiles()</a></code>, instead of the session being killed.</li>
-<li>
-<strong>Behavior fix:</strong> a session that may use fewer CPUs than the node has (a batch job, a container) defaults to <code>gmax.processes</code> of all of them, at most 32, not 70%. With more than 70% of the node’s CPUs, the default <code>gmax.data.size</code> is divided by that count and is smaller.</li>
-<li>Scripts written for misha before 4.2.0 that pass <code>ALLGENOME</code>, <code>ALLGENOME[[1]]</code> or <code>ALLGENOME[[2]]</code> as the intervals of a function run again, with a deprecation warning; many functions failed with “object ‘ALLGENOME’ not found”.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gwilcox.html">gwilcox()</a></code> returns chromosome coordinates also for a scope that does not start at 0, its intervals end within the scope, and those of different scope intervals are not merged.</li>
-<li>
-<code>gwilcox(intervals.set.out = )</code> saves the intervals of all the scope intervals of a chromosome, not only of the last one.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gtrack.create_pwm_energy.html">gtrack.create_pwm_energy()</a></code> divides each PSSM row by its sum before it adds the prior, so its values are those of the <code>pwm</code> virtual track also for rows that do not sum to 1.</li>
-<li>
-<code>gwilcox(intervals.set.out = )</code> saves a valid set when the last chromosome of the scope has no significant interval; such a set could not be loaded.</li>
-<li>
-<code>gtrack.info(validate = TRUE)</code> works on indexed 2D tracks.</li>
-<li>
-<code>gdb.install_intervals(overwrite = TRUE)</code> removes an existing set also when the source has no intervals for it.</li>
-<li>
-<code><a href="../reference/ggenome.implant.html">ggenome.implant()</a></code> and <code><a href="../reference/ggenome.transplant.html">ggenome.transplant()</a></code> refuse a <code>trackdb_path</code> that is the output directory or one above it; with <code>overwrite = TRUE</code> that directory was deleted.</li>
-<li>Errors that name a track which is on disk but not known to the session, such as one another session created, say so and suggest <code><a href="../reference/gdb.reload.html">gdb.reload()</a></code>.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gtrack.2d.import_contacts.html">gtrack.2d.import_contacts()</a></code> skips the lines of a <code>.pairs</code> file that are marked as duplicates (<code>pair_type</code> DD) and reports their number.</li>
-<li>A failed write of track or interval set attributes, a track variable, the read-only attributes, the column names of an array track or an updated interval set (<code><a href="../reference/gintervals.update.html">gintervals.update()</a></code>) leaves the old file as it was. It was lost or cut off.</li>
-<li>
-<code><a href="../reference/gtrack.attr.set.html">gtrack.attr.set()</a></code>, <code><a href="../reference/gtrack.attr.import.html">gtrack.attr.import()</a></code>, <code><a href="../reference/gintervals.attr.set.html">gintervals.attr.set()</a></code>, <code><a href="../reference/gintervals.attr.import.html">gintervals.attr.import()</a></code> and updates of small sets by <code><a href="../reference/gintervals.update.html">gintervals.update()</a></code> from several processes at once are all kept; most were lost.</li>
-<li>Multitasked <code><a href="../reference/gquantiles.html">gquantiles()</a></code> and <code><a href="../reference/gintervals.quantiles.html">gintervals.quantiles()</a></code> are exact up to <code>gmax.data.size</code> values, as in one process; they sampled as soon as one process had more than its share.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gtrack.attr.import.html">gtrack.attr.import()</a></code> checks the whole table first: one that changes a read-only attribute, or names a track that cannot be written, changes no track.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gtrack.import.html">gtrack.import()</a></code> of a BED file no longer stops at a row with more columns than the ones before it, which left the rest of the file out of the track.</li>
-<li>Ctrl-C is no longer lost when it comes as a call ends, or before a misha call that a track expression makes; a script used to carry on.</li>
-<li>Ctrl-C stops <code><a href="../reference/gdb.convert_to_indexed.html">gdb.convert_to_indexed()</a></code>; it was reported as a failure of one track and the conversion went on.</li>
-<li>The processes of a multitasked call end with the R process that made it (on Linux), such as a worker of <code><a href="https://rdrr.io/r/parallel/mclapply.html" class="external-link">parallel::mclapply()</a></code> that is killed or interrupted; they ran on, and <code>mclapply()</code> could wait for them.</li>
-<li>
-<code>gintervals.ls(db = )</code> lists the sets of the database when no dataset is loaded; in a new session it returned none.</li>
-<li>
-<code>gdb.install_intervals(overwrite = TRUE)</code> removes the <code>rmsk_&lt;class&gt;</code> sets of repeat classes that the new source does not have.</li>
-<li>
-<strong>Behavior fix:</strong> a filtered virtual track of an intervals data frame counts the values of an unmasked part that holds both <code>Inf</code> and <code>-Inf</code>; it returned <code>NaN</code>, or 0 for <code>size</code> and <code>exists</code>.</li>
-<li>
-<strong>Behavior fix:</strong> for data frame sources <code>min</code> of infinite values is <code>Inf</code> and <code>max</code> of <code>-Inf</code> values is <code>-Inf</code>, not <code>NaN</code>.</li>
-<li>
-<strong>Behavior fix:</strong> with zeros in the PSSM and <code>prior = 0</code>, <code>gseq.pwm_edits(direction = "below")</code> counts one substitution to a base of probability 0 as enough; it returned too many edits or no row.</li>
-<li>
-<strong>Behavior fix:</strong> <code>pwm.n_mutations</code>, <code>pwm.edit_distance.lse</code> and <code>pwm.edit_distance.lse.pos</code> virtual tracks are right for such PSSMs too, in both directions.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gtrack.modify.html">gtrack.modify()</a></code> calls of several processes on one track are all kept: a call waits for the one before it. In an indexed database modifications of different chromosomes were lost, in the per-chromosome format those of one chromosome.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gtrack.smooth.html">gtrack.smooth()</a></code> of an expression with an infinite value, such as <code><a href="https://rdrr.io/r/base/Log.html" class="external-link">log2()</a></code> of 0, changes only the bins whose window holds it; many bins outside the window were <code>NaN</code> too.</li>
-<li>
-<code><a href="../reference/gtrack.smooth.html">gtrack.smooth()</a></code> reports a disk that fills while the last bins of a chromosome are written; it ended the R session.</li>
-<li>
-<code><a href="../reference/gtrack.copy.html">gtrack.copy()</a></code> reports an error of the file system that shows only when the copy is closed; it could leave a copy with wrong values.</li>
-<li>
-<code><a href="../reference/gtrack.copy.html">gtrack.copy()</a></code> without <code>overwrite = TRUE</code> is an error when another session creates the destination track during the copy; it replaced that track.</li>
-<li>A damaged count in the file of an array track is an error; it could end the R session.</li>
-<li>
-<strong>Behavior fix:</strong> virtual tracks of one indexed dense or sparse track projected with <code>gvtrack.iterator(dim = 1)</code> and <code>dim = 2</code> keep to their own chromosomes; a 2D scan over several chromosome pairs could read one of them from the wrong chromosome.</li>
-<li>
-<code>gextract(file = )</code> and <code>gtrack.array.extract(file = )</code> report a failed write, as on a full disk, also for a small file; it was lost.</li>
-<li>
-<strong>Behavior fix:</strong> <code><a href="../reference/gextract.html">gextract()</a></code> of the intervals of a 2D track with an iterator of rectangles returns in several processes the <code>intervalID</code> it returns in one; it counted from 1 in each process.</li>
-<li>
-<code><a href="../reference/gextract.html">gextract()</a></code> with an iterator of rectangles and a <code>band</code> no longer runs forever when the scope is a 2D track or a big intervals set whose last interval is outside the band.</li>
+<code>gintervals.ls(db = )</code> lists the sets of the database when no dataset is loaded.</li>
 <li>
 <code>gextract(intervals_join = "intervals")</code> keeps the class of <code>Date</code>, <code>POSIXct</code> and other such columns.</li>
 <li>
-<strong>Behavior fix:</strong> a track expression that holds more than one R expression (<code>"a; b"</code>) is an error; only the first was evaluated.</li>
+<code><a href="../reference/gtrack.import_set.html">gtrack.import_set()</a></code> reports a failed file that has the name of an imported file of another directory.</li>
+<li>
+<code><a href="../reference/gtrack.attr.import.html">gtrack.attr.import()</a></code> removes an attribute whose value is <code>NA</code> instead of storing <code>"NA"</code>.</li>
+<li>The import, export and <code>file =</code> arguments accept paths that start with <code>~</code>, and <code>gsynth.save(compress = TRUE)</code> saves to the name it is given instead of adding <code>.zip</code>.</li>
+</ul><p>Memory and large genomes:</p>
+<ul><li>
+<code><a href="../reference/gquantiles.html">gquantiles()</a></code> and <code>gcor(method = "spearman")</code> work where <code>gmax.data.size</code> allows more values than shared memory can be allocated for, as its default does on a machine of 4 cores and 16 GB: they hold the values in half the RAM, and <code><a href="../reference/gquantiles.html">gquantiles()</a></code> samples beyond it, with a warning. They stopped with “Failed to allocate shared memory”. The same holds for <code>gcor(method = "spearman.exact")</code>, <code><a href="../reference/glookup.html">glookup()</a></code> and <code><a href="../reference/gintervals.mapply.html">gintervals.mapply()</a></code> with a small numeric iterator over a large scope.</li>
+<li>Multitasked <code><a href="../reference/gquantiles.html">gquantiles()</a></code> and <code><a href="../reference/gintervals.quantiles.html">gintervals.quantiles()</a></code> are exact up to <code>gmax.data.size</code> values, as in one process; they sampled as soon as one process had more than its share.</li>
+<li>2D scopes no longer crash R in a genome of more than 65,535 contigs, nor do <code><a href="../reference/gdist.html">gdist()</a></code>, <code><a href="../reference/gbins.summary.html">gbins.summary()</a></code> and <code><a href="../reference/gbins.quantiles.html">gbins.quantiles()</a></code> with breaks that define more than 2^31 - 1 bins, which are an error.</li>
+<li>
+<code><a href="../reference/gseq.kmer.dist.html">gseq.kmer.dist()</a></code> counts the k-mers of intervals of 2^31 bases or more, and <code><a href="../reference/gintervals.to_mat.html">gintervals.to_mat()</a></code> labels coordinates over 2^31.</li>
+</ul><p>Sessions and processes:</p>
+<ul><li>Ctrl-C is no longer lost when it comes as a call ends, or before a misha call that a track expression makes, and it stops <code><a href="../reference/gdb.convert_to_indexed.html">gdb.convert_to_indexed()</a></code>. A <code><a href="../reference/gseq.pwm.html">gseq.pwm()</a></code> call that stops on its arguments no longer disables it.</li>
+<li>The processes of a multitasked call end with the R process that made it (on Linux), such as a worker of <code><a href="https://rdrr.io/r/parallel/mclapply.html" class="external-link">parallel::mclapply()</a></code> that is killed or interrupted.</li>
+<li>Opening a database from many sessions at once no longer leaves its <code>.db.cache</code> marked dirty, which made every later session rescan. A lock of it left by a killed session is recognized as stale also when the file server’s clock differs from the host’s.</li>
+<li>Errors that name a track which is on disk but not known to the session, such as one another session created, say so and suggest <code><a href="../reference/gdb.reload.html">gdb.reload()</a></code>.</li>
+</ul><p>Other errors and crashes:</p>
+<ul><li>
+<code><a href="../reference/gseq.pwm.html">gseq.pwm()</a></code>, <code><a href="../reference/gseq.kmer.html">gseq.kmer()</a></code> and <code><a href="../reference/gseq.pwm_edits.html">gseq.pwm_edits()</a></code>: <code>neutral_chars</code> and <code>gap_chars</code> may be in lower case, <code>spat.min</code>, <code>spat.max</code> and <code>extend</code> near the largest integer do not overflow, empty results have the columns of the others, and intervals named by a chromosome alias are clipped at the chromosome end. <code><a href="../reference/gseq.pwm.html">gseq.pwm()</a></code> takes an integer <code>spat.factor</code>.</li>
+<li>A very large <code>max_edits</code> in the edit distance virtual tracks (such as <code>.Machine$integer.max</code>) means no limit; it ended the R session.</li>
+<li>Edits of sequence virtual tracks keep all their bases past the end of a sequence file shorter than its chromosome.</li>
+<li>
+<code><a href="../reference/gvtrack.create.html">gvtrack.create()</a></code> of a potts function accepts <code>e =</code> as an argument, and <code>distance.edge</code> virtual tracks accept a data frame source with a numeric column, as <code>distance</code> does.</li>
+<li>
+<code><a href="../reference/gextract.html">gextract()</a></code> with an iterator of rectangles and a <code>band</code> no longer runs forever when the scope is a 2D track or a big intervals set whose last interval is outside the band.</li>
+<li>
+<code><a href="../reference/gintervals.quantiles.html">gintervals.quantiles()</a></code> over a 1D and 2D scope with a 2D iterator returns the 2D intervals also in one process.</li>
+<li>
+<code>gtrack.info(validate = TRUE)</code> works on indexed 2D tracks.</li>
+<li>The help of <code><a href="../reference/ggenome.implant.html">ggenome.implant()</a></code> and <code><a href="../reference/ggenome.transplant.html">ggenome.transplant()</a></code> describes the <code>strand</code> column of the intervals: with a donor database, the sequence of a row with strand -1 is implanted reverse complemented.</li>
 </ul></div>
 <div class="section level4">
-<h4 id="performance-development-version">Performance<a class="anchor" aria-label="anchor" href="#performance-development-version"></a></h4>
+<h4 id="performance-5-25-0">Performance<a class="anchor" aria-label="anchor" href="#performance-5-25-0"></a></h4>
+<p>Results are unchanged.</p>
 <ul><li>
-<code><a href="../reference/gtrack.attr.export.html">gtrack.attr.export()</a></code> and <code><a href="../reference/gtrack.ls.html">gtrack.ls()</a></code> with attribute filters read the attributes of many tracks on several threads: over 10 times faster for tracks on a network file system that were not read before.</li>
+<code><a href="../reference/gtrack.attr.export.html">gtrack.attr.export()</a></code> and <code><a href="../reference/gtrack.ls.html">gtrack.ls()</a></code> with attribute filters are over 10 times faster for tracks on a network file system that were not read before, and <code><a href="../reference/gdb.reload.html">gdb.reload()</a></code>, and <code><a href="../reference/gdb.init.html">gsetroot()</a></code> when it has to scan the database, 2 to 3 times.</li>
+<li>Small calls have less overhead: calls that name an intervals set or a track, set operations on a few intervals, <code><a href="../reference/gvtrack.create.html">gvtrack.create()</a></code>, <code><a href="../reference/gtrack.info.html">gtrack.info()</a></code>, and writes of attributes and track variables. Calls on dense tracks start 2 to 5 times faster in a genome with hundreds of contigs, such as hg38 with its 455.</li>
+<li>Multitasked scans (<code><a href="../reference/gsummary.html">gsummary()</a></code>, <code><a href="../reference/gdist.html">gdist()</a></code>, <code><a href="../reference/gquantiles.html">gquantiles()</a></code>, <code><a href="../reference/gscreen.html">gscreen()</a></code> and others) are 15 to 25% faster, and <code>gextract(file = )</code> writes a tab-delimited file 1.5 to 4 times faster.</li>
+<li>Scattered intervals of dense tracks and of the sequence (<code><a href="../reference/gextract.html">gextract()</a></code>, <code><a href="../reference/gextract.windows.html">gextract.windows()</a></code>, <code><a href="../reference/gseq.extract.html">gseq.extract()</a></code>, <code><a href="../reference/gseq.onehot.html">gseq.onehot()</a></code>) read several times faster when their files are not in the page cache.</li>
 <li>
-<code><a href="../reference/gdb.reload.html">gdb.reload()</a></code>, and <code><a href="../reference/gdb.init.html">gsetroot()</a></code> when it has to scan the database, list the directories of tracks on several threads: 2 to 3 times faster on a database of 68,000 tracks on a network file system.</li>
+<code><a href="../reference/gextract.html">gextract()</a></code> and the other scans of a 2D track over scattered intervals read only the contacts the intervals reach, and are many times faster with less memory. Scans of a 2D track over its own contacts are several times faster, and 2D virtual tracks, <code><a href="../reference/gextract.matrix.html">gextract.matrix()</a></code> and a 2D track read at the contacts of another 1.3 to 5 times.</li>
 <li>
-<code><a href="../reference/gintervals.rm.html">gintervals.rm()</a></code> of a small interval set, and saving over one, no longer start a process to remove its file.</li>
-<li>Functions that take a named interval set (<code><a href="../reference/gintervals.load.html">gintervals.load()</a></code>, the set operations, <code><a href="../reference/gextract.html">gextract()</a></code> and others) no longer look up the names of the owner and the group of its file, which took about 0.5 ms per call where users are listed on a network server.</li>
+<code><a href="../reference/gseq.kmer.dist.html">gseq.kmer.dist()</a></code> is several times faster (the whole human genome at <code>k = 6</code> in 5 s instead of 37 s), and so is <code><a href="../reference/gseq.pwm.html">gseq.pwm()</a></code> of up to tens of thousands of sequences, as in a loop over a motif library.</li>
 <li>
-<code><a href="../reference/gseq.kmer.dist.html">gseq.kmer.dist()</a></code> is several times faster (the whole human genome at <code>k = 6</code> in 5 s instead of 37 s); results are unchanged.</li>
+<code>pwm.edit_distance.lse</code> and <code>pwm.edit_distance.lse.pos</code> virtual tracks are several times faster, and <code>kmer.count</code>, <code>kmer.frac</code>, <code>masked.count</code> and <code>masked.frac</code> 1.3 to 6 times.</li>
+<li>A single <code>avg</code>, <code>nearest</code>, <code>min</code> or <code>max</code> virtual track of a dense track with <code>sshift</code>/<code>eshift</code> wider than the iterator’s step is 7 to 11 times faster for a 10 kb window over 20 bp bins.</li>
 <li>
-<code><a href="../reference/gseq.pwm.html">gseq.pwm()</a></code> starts only as many processes as its sequences are worth, and one for a small input: scoring up to tens of thousands of sequences, as in a loop over a motif library, is several times faster. Results are unchanged.</li>
-<li>Calls on dense tracks (<code><a href="../reference/gextract.html">gextract()</a></code>, <code><a href="../reference/gsummary.html">gsummary()</a></code>, <code><a href="../reference/gscreen.html">gscreen()</a></code> and others) and <code><a href="../reference/gtrack.info.html">gtrack.info()</a></code> start 2-5 times faster in a genome with hundreds of contigs, such as hg38 with its 455.</li>
-<li>
-<code><a href="../reference/gtrack.exists.html">gtrack.exists()</a></code>, <code><a href="../reference/gvtrack.create.html">gvtrack.create()</a></code> and the other functions that take a track name look it up several times faster in a database of many tracks.</li>
-<li>Writes of track attributes, track variables and the other metadata files are 10-15% faster on a network file system.</li>
-<li>Calls that do little work (set operations on a few intervals, <code><a href="../reference/gvtrack.create.html">gvtrack.create()</a></code>, <code><a href="../reference/gtrack.info.html">gtrack.info()</a></code>) have less fixed overhead.</li>
-<li>Scattered intervals of dense tracks and of the sequence (<code><a href="../reference/gextract.html">gextract()</a></code>, <code><a href="../reference/gextract.windows.html">gextract.windows()</a></code>, <code><a href="../reference/gseq.extract.html">gseq.extract()</a></code>, <code><a href="../reference/gseq.onehot.html">gseq.onehot()</a></code>) read several times faster when their files are not in the page cache, as on a network file system.</li>
-<li>A region of a 2D track is read without reading the rest of its chromosome pair, so extracting it takes less time and memory.</li>
-<li>2D virtual tracks over a grid or many intervals, <code><a href="../reference/gextract.matrix.html">gextract.matrix()</a></code>, and a 2D track read at the contacts of another are 1.3 to 5 times faster.</li>
-<li>
-<code><a href="../reference/gextract.html">gextract()</a></code> and the other scans of a 2D track over scattered 2D intervals read only the contacts the intervals reach, and are many times faster.</li>
-<li>Scans of a rectangles or points 2D track over its own contacts (<code><a href="../reference/gextract.html">gextract()</a></code>, <code><a href="../reference/gquantiles.html">gquantiles()</a></code>, <code><a href="../reference/gsummary.html">gsummary()</a></code>, <code><a href="../reference/gcis_decay.html">gcis_decay()</a></code>) are several times faster.</li>
-<li>A 2D track read at the contacts of another 2D track, or through shifted 2D virtual tracks, takes up to a fifth less time.</li>
+<code><a href="../reference/gvtrack.filter.html">gvtrack.filter()</a></code> with the name of an intervals set reads the set once per session while its file is unchanged.</li>
 <li>
 <code><a href="../reference/gtrack.import.html">gtrack.import()</a></code> reads, unzips and writes a file a block at a time: its memory no longer grows with the file, and compressed text is not unzipped to disk first.</li>
-<li>
-<code><a href="../reference/gvtrack.filter.html">gvtrack.filter()</a></code> with the name of an intervals set reads the set once per session, not at every call, while its file is unchanged.</li>
-<li>
-<code>pwm.edit_distance.lse</code> and <code>pwm.edit_distance.lse.pos</code> virtual tracks are several times faster; the values are unchanged.</li>
-<li>
-<code>kmer.count</code>, <code>kmer.frac</code>, <code>masked.count</code> and <code>masked.frac</code> virtual tracks are 1.3 to 6 times faster; the values are unchanged.</li>
-<li>A single <code>avg</code>, <code>nearest</code>, <code>min</code> or <code>max</code> virtual track of a dense track with <code>sshift</code>/<code>eshift</code> wider than the iterator’s step is computed from the previous window instead of reading each window whole: 7 to 11 times faster for a 10 kb window over 20 bp bins; the values are unchanged.</li>
-<li>Multitasked scans (<code><a href="../reference/gsummary.html">gsummary()</a></code>, <code><a href="../reference/gdist.html">gdist()</a></code>, <code><a href="../reference/gquantiles.html">gquantiles()</a></code>, <code><a href="../reference/gscreen.html">gscreen()</a></code> and others) are 15 to 25% faster; results are unchanged.</li>
-<li>
-<code>gextract(file = )</code> writes a tab-delimited file 1.5 to 4 times faster; the file is unchanged.</li>
 </ul></div>
 </div>
     <div class="section level2">

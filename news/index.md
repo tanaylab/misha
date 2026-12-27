@@ -1,151 +1,450 @@
 # Changelog
 
-## misha (development version)
+## misha 5.25.0
+
+#### Results that change, and what to run again
+
+Peaks, distributions and virtual tracks:
+
+- **Values at a break** are always counted in the bin that ends at it,
+  `(x1, x2]`. With evenly spaced breaks that have fractional steps or a
+  fractional first break (`seq(0.1, 1, by = 0.1)`),
+  [`gdist()`](https://tanaylab.github.io/misha/reference/gdist.md),
+  [`gpartition()`](https://tanaylab.github.io/misha/reference/gpartition.md),
+  [`glookup()`](https://tanaylab.github.io/misha/reference/glookup.md),
+  [`gtrack.lookup()`](https://tanaylab.github.io/misha/reference/gtrack.lookup.md),
+  [`gbins.summary()`](https://tanaylab.github.io/misha/reference/gbins.summary.md),
+  [`gbins.quantiles()`](https://tanaylab.github.io/misha/reference/gbins.quantiles.md),
+  [`gcis_decay()`](https://tanaylab.github.io/misha/reference/gcis_decay.md)
+  and `global.percentile` virtual tracks could count such a value in the
+  next bin. With far outer breaks at equal distances (-1e9, 0.1, 1e9) a
+  value next to a break could fall on the wrong side of it. Run such
+  calls again on tracks of rounded values; other values, whole-number
+  breaks and unevenly spaced breaks were right.
+- **Segments:**
+  [`gsegment()`](https://tanaylab.github.io/misha/reference/gsegment.md)
+  no longer extends a segment over the gaps of the scope: each interval
+  of `intervals` has segments of its own. Run it again for scopes of
+  several intervals on a chromosome.
+- **Wilcoxon tests:**
+  [`gwilcox()`](https://tanaylab.github.io/misha/reference/gwilcox.md)
+  returns chromosome coordinates also for a scope that does not start at
+  0, its intervals end within the scope, and those of different scope
+  intervals are not merged. With `intervals.set.out` it saves the
+  intervals of all the scope intervals of a chromosome, not only of the
+  last one. Run it again for such scopes; those of whole chromosomes
+  were right, except for an interval that could run past the end of its
+  chromosome.
+- **Big intervals sets:**
+  [`gintervals.summary()`](https://tanaylab.github.io/misha/reference/gintervals.summary.md)
+  and
+  [`gintervals.quantiles()`](https://tanaylab.github.io/misha/reference/gintervals.quantiles.md)
+  of a sparse track saved as a big intervals set gave the values of a
+  whole chromosome to its first interval. Intervals with chromosome
+  aliases (`1` for `chr1`) were left out, without an error, where a
+  function goes over a big intervals set or writes one
+  ([`gintervals.intersect()`](https://tanaylab.github.io/misha/reference/gintervals.intersect.md),
+  [`gintervals.diff()`](https://tanaylab.github.io/misha/reference/gintervals.diff.md),
+  [`gintervals.neighbors()`](https://tanaylab.github.io/misha/reference/gintervals.neighbors.md),
+  `intervals.set.out`). Run such calls again.
+- **Filtered virtual tracks:** `max.pos.abs`, `max.pos.relative`,
+  `min.pos.abs` and `min.pos.relative` with a filter that splits the
+  interval returned a wrong position or `NaN` on indexed tracks, and
+  `quantile` with a filter did not weigh all the unmasked values equally
+  when they are more than `gmax.data.size` (10,000 for a data frame
+  source). Run such calls again.
+- **Nearest values:** `nearest` virtual tracks of a sparse or array
+  track, next to another virtual track of the same track, returned the
+  first value of the chromosome instead of the average of an interval
+  that holds it.
+- **Projected 2D iterators:** virtual tracks of one indexed dense or
+  sparse track with `gvtrack.iterator(dim = 1)` and `dim = 2` could read
+  one of them from the wrong chromosome in a scan over several
+  chromosome pairs. Run such scans again.
+- **Data frame sources** of virtual tracks: a factor column is not taken
+  as the values, which are those of the first other numeric column; run
+  such calls again. `quantile` virtual tracks are exact up to
+  `gmax.data.size` values in an interval, as for tracks, not up to
+  10,000. `min` and `max` of infinite values are infinite, not `NaN`.
+  With a filter, a part that holds both `Inf` and `-Inf` is counted; it
+  gave `NaN`, or 0 for `size` and `exists`.
+- **Neighbor counts:** `neighbor.count` virtual tracks count a source
+  interval at distance exactly `params`, as `distance.edge` and
+  [`gintervals.neighbors()`](https://tanaylab.github.io/misha/reference/gintervals.neighbors.md)
+  report it.
+- **Infinite values:** a quantile that falls on an infinite value is
+  that infinity instead of `NaN`.
+  [`gtrack.smooth()`](https://tanaylab.github.io/misha/reference/gtrack.smooth.md)
+  of an expression with an infinite value, such as
+  [`log2()`](https://rdrr.io/r/base/Log.html) of 0, changes only the
+  bins whose window holds it; many bins outside the window were `NaN`
+  too. Make such tracks again.
+- **Sliding windows:** `sum` virtual tracks of a dense track stayed
+  wrong to the end of the chromosome after a value over 10^12 times
+  larger than the others left the window.
+- **The “tracks” strategy:**
+  [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md)
+  with `options(gmultitasking.strategy = "tracks")` and no iterator
+  could put values on the wrong rows when the expressions have different
+  iterators.
+- **Ended processes:** a child process of a multitasked call that is
+  ended by SIGTERM from outside is an error, as one ended by SIGKILL
+  was;
+  [`gsummary()`](https://tanaylab.github.io/misha/reference/gsummary.md),
+  [`gscreen()`](https://tanaylab.github.io/misha/reference/gscreen.md)
+  and [`gdist()`](https://tanaylab.github.io/misha/reference/gdist.md)
+  returned wrong results. A misha call that finds no rows, made by a
+  function in a track expression or in
+  [`gintervals.mapply()`](https://tanaylab.github.io/misha/reference/gintervals.mapply.md),
+  no longer ends the child process that makes it, which lost that
+  process’s results.
+
+Motifs and sequences:
+
+- **Edit distances:** `pwm.edit_distance`, `pwm.edit_distance.pos` and
+  `pwm.max.edit_distance` returned `NA` for most windows that need 5 or
+  more substitutions with `max_edits` of 5 or more, and too small counts
+  for motifs of about 85 columns and more without `max_edits`. Run such
+  calls again; calls with `max_indels` were right.
+- **Edits below a threshold** (`direction = "below"`): with
+  `bidirect = TRUE`, `pwm.edit_distance`, `pwm.edit_distance.pos`,
+  `pwm.max.edit_distance` and
+  [`gseq.pwm_edits()`](https://tanaylab.github.io/misha/reference/gseq.pwm_edits.md)
+  count the substitutions that bring both strands below the threshold
+  together; they could return too few. `pwm.edit_distance.lse` and
+  `pwm.edit_distance.lse.pos` returned `NA` or too few edits when the
+  threshold is far below the score (about 30 log units or more, or a
+  sharp PSSM with `prior = 0`). Run such calls again.
+- **Zeros in the PSSM** with `prior = 0`: one substitution to a base of
+  probability 0 is enough for `direction = "below"` in
+  [`gseq.pwm_edits()`](https://tanaylab.github.io/misha/reference/gseq.pwm_edits.md),
+  which returned too many edits or no row. `pwm.n_mutations`,
+  `pwm.edit_distance.lse` and `pwm.edit_distance.lse.pos` are right for
+  such PSSMs too, in both directions.
+- **Best possible score:** a `score.thresh` equal to it (the lowest,
+  with `direction = "below"`) asks for the best base in every column, in
+  the `pwm.edit_distance` virtual tracks, `pwm.n_mutations` and
+  [`gseq.pwm_edits()`](https://tanaylab.github.io/misha/reference/gseq.pwm_edits.md).
+  Rounding decided before: many windows were `NA`, and others with than
+  without `max_edits`.
+- **Strand of windows:**
+  [`gextract.windows()`](https://tanaylab.github.io/misha/reference/gextract.windows.md)
+  of a list of interval sets of which some have a `strand` column and
+  some do not (such as stranded peaks with an unstranded background), or
+  of which some give the strand as numbers and others as labels, read
+  the minus-strand rows as plus strand, in both `x` and `y`. Extract
+  again what such calls gave: models trained on it saw the minus-strand
+  windows unreversed.
+- **PWM energy tracks:**
+  [`gtrack.create_pwm_energy()`](https://tanaylab.github.io/misha/reference/gtrack.create_pwm_energy.md)
+  reads the rows of a PSSM set’s `.data` file in any order; rows out of
+  order gave the track of another motif. It also divides each PSSM row
+  by its sum before it adds the prior, so its values are those of the
+  `pwm` virtual track also for rows that do not sum to 1. Make such
+  tracks again.
+- **Neutral characters:** `gseq.pwm(neutral_chars_policy = "na")`
+  returns `NA` for a sequence with one of `neutral_chars` anywhere in a
+  scanned window, as documented. After another character that is not
+  scored (`"RAN"` with `neutral_chars = "N"`) the window was left out.
+  The other policies do not change.
+- **Masked k-mers:**
+  [`gseq.kmer.dist()`](https://tanaylab.github.io/misha/reference/gseq.kmer.dist.md)
+  with a `mask` leaves out the masked bases of strand -1 intervals; it
+  left out those at the mirrored positions.
+
+Synthetic genomes:
+
+- [`gsynth.random()`](https://tanaylab.github.io/misha/reference/gsynth.random.md),
+  [`gsynth.sample()`](https://tanaylab.github.io/misha/reference/gsynth.sample.md)
+  and
+  [`gsynth.replace_kmer()`](https://tanaylab.github.io/misha/reference/gsynth.replace_kmer.md)
+  with `output_format = "vector"` return the sequences in the order of
+  the rows of `intervals`; for intervals not sorted by chromosome and
+  start it was genome order. Each interval keeps its sequence. Check
+  earlier results that paired these sequences with the rows of unsorted
+  intervals.
+- [`gsynth.sample()`](https://tanaylab.github.io/misha/reference/gsynth.sample.md)
+  returns other sequences than before for a given seed: it draws the
+  bases without a k-mer context (the first `k` of an interval, those
+  after an N) from the model’s base composition instead of uniformly,
+  and so also the base after a context its bin never saw in a model
+  trained with `pseudocount = 0`; that was always T.
+- [`gsynth.random()`](https://tanaylab.github.io/misha/reference/gsynth.random.md)
+  and
+  [`gsynth.sample()`](https://tanaylab.github.io/misha/reference/gsynth.sample.md)
+  do not draw a base of probability 0. T was drawn about once in 3e7
+  bases whatever its probability.
+- [`gsynth.score()`](https://tanaylab.github.io/misha/reference/gsynth.score.md)
+  takes a bin as sparse only when it has no context at all; with
+  `pseudocount = 0` one context the bin never saw made the whole bin
+  sparse. Score such models again.
+- [`gsynth.save()`](https://tanaylab.github.io/misha/reference/gsynth.save.md)
+  writes the breaks of the model so that they read back exactly. Breaks
+  taken from track values (quantiles) moved, and bins of the loaded
+  model held another stratum: save such models again from the trained
+  ones, or train them again.
+
+2D tracks:
+
+- The 2D intervals cut to a `band` no longer include one base past its
+  `d2` diagonal. Shifted 2D virtual tracks change slightly.
+- Computed 2D tracks of expected contacts from fragment ends count the
+  pairs inside a `band`, not those outside it. Run such calls again.
+- [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md)
+  of the intervals of a 2D track with an iterator of rectangles returns
+  in several processes the `intervalID` it returns in one; it counted
+  from 1 in each process.
+
+Imports, liftover and genomes:
+
+- `gintervals.liftover(canonic = TRUE)` with `value_col` merged adjacent
+  pieces of different values, which kept the first value and lost the
+  others.
+  [`gtrack.liftover()`](https://tanaylab.github.io/misha/reference/gtrack.liftover.md)
+  dropped one of two values where chains with the same id on two source
+  chromosomes (joined chain files) land on one target. Run such calls
+  again.
+- [`gtrack.import()`](https://tanaylab.github.io/misha/reference/gtrack.import.md)
+  of a BED file stopped at a row with more columns than the ones before
+  it, which left the rest of the file out of the track. A read error in
+  the middle of an input file of
+  [`gtrack.2d.import()`](https://tanaylab.github.io/misha/reference/gtrack.2d.import.md),
+  [`gtrack.2d.import_contacts()`](https://tanaylab.github.io/misha/reference/gtrack.2d.import_contacts.md)
+  and other text importers did the same, and is now an error. Import
+  such files again.
+- [`gtrack.2d.import_contacts()`](https://tanaylab.github.io/misha/reference/gtrack.2d.import_contacts.md)
+  skips the lines of a `.pairs` file that are marked as duplicates
+  (`pair_type` DD) and reports their number.
+- [`gintervals.import_bed()`](https://tanaylab.github.io/misha/reference/gintervals.import_bed.md)
+  keeps names that look like numbers as they are (`0012` became `12`).
+- The `utr5` and `utr3` sets of
+  [`gintervals.import_genes()`](https://tanaylab.github.io/misha/reference/gintervals.import_genes.md)
+  are the parts of the exons outside the coding region (they were 1 bp).
+  Import such sets again.
+- [`gdb.build_genome()`](https://tanaylab.github.io/misha/reference/gdb.build_genome.md)
+  from NCBI names the contigs of a GCA assembly by `chrom_naming` and
+  writes valid aliases for them.
+- [`gintervals.2d.union()`](https://tanaylab.github.io/misha/reference/gintervals.2d.union.md)
+  and
+  [`gintervals.2d.intersect()`](https://tanaylab.github.io/misha/reference/gintervals.2d.intersect.md)
+  resolve chromosome aliases; they returned `NA` chromosomes or no rows.
+
+#### Behavior changes
+
+- The default `gmax.processes`, and the processes and threads of a call,
+  count the CPUs the R session may use (its affinity mask and cgroup
+  limit) instead of all the CPUs of the node. A session that may use
+  fewer CPUs than the node has (a batch job, a container) uses all of
+  them by default, at most 32, not 70%, and its default `gmax.data.size`
+  can be smaller.
+- In a session with a memory limit the default `gmax.data.size` and
+  `gmax.mem.usage` and the memory for the results of child processes
+  follow the limit, not the RAM of the node. A call that needs more than
+  the limit leaves fails with an error, or samples in
+  [`gquantiles()`](https://tanaylab.github.io/misha/reference/gquantiles.md),
+  instead of the session being killed.
+- Scans of 2D tracks use much less memory by default: option
+  `gtrack.num.chunks` is now 1000 instead of 0 (unlimited). Set
+  `options(gtrack.num.chunks = 0)` for the old behavior.
+- [`gtrack.modify()`](https://tanaylab.github.io/misha/reference/gtrack.modify.md)
+  calls of several processes on one track are all kept: a call waits for
+  the one before it. Modifications could be lost.
+- Conversions to the indexed format of one database, track or interval
+  set take turns with each other and with
+  [`gtrack.modify()`](https://tanaylab.github.io/misha/reference/gtrack.modify.md)
+  and
+  [`gintervals.update()`](https://tanaylab.github.io/misha/reference/gintervals.update.md),
+  also with those of PyMisha; its sequence, values or intervals could be
+  lost. These calls leave small hidden lock files in the directories.
+- misha’s compiled routines are internal and can no longer be called by
+  name, as in `.Call("gextract", ...)`.
+- [`gintervals.annotate()`](https://tanaylab.github.io/misha/reference/gintervals.annotate.md)
+  saves its result to `intervals.set.out` also when no neighbor is
+  found.
+- [`gtrack.liftover()`](https://tanaylab.github.io/misha/reference/gtrack.liftover.md)
+  by a chain that names none of the source track’s chromosomes warns and
+  writes an empty track of the source’s type.
+- An import of a bgzipped text file that does not end with the BGZF
+  end-of-file block warns that the file may be cut short.
+- Now an error:
+  - A track expression that holds more than one R expression (`"a; b"`);
+    only the first was evaluated.
+  - An output of
+    [`ggenome.implant()`](https://tanaylab.github.io/misha/reference/ggenome.implant.md)
+    or
+    [`ggenome.transplant()`](https://tanaylab.github.io/misha/reference/ggenome.transplant.md)
+    that is a file they read (the reference FASTA, the donor, their
+    `.fai`) or a file of the current database, which was emptied and
+    deleted, and a `trackdb_path` that is the output directory or one
+    above it.
+  - A FASTA record whose header has no name (`> chr1`), or bases before
+    the first record, in
+    [`ggenome.implant()`](https://tanaylab.github.io/misha/reference/ggenome.implant.md).
+    Their bases were added to the record after them, which moved every
+    coordinate of that chromosome: make such genomes again.
+  - A damaged or unreadable file of the source track in
+    [`gtrack.liftover()`](https://tanaylab.github.io/misha/reference/gtrack.liftover.md),
+    which left its chromosome out.
+  - A 2D track file that was cut short or damaged, which was read as a
+    part of its contacts or crashed R; a damaged track index in
+    [`gtrack.info()`](https://tanaylab.github.io/misha/reference/gtrack.info.md);
+    and a dense track without a bin size or an array track with a
+    damaged count, which could end the R session.
+  - An empty coordinate in a tab-delimited file in
+    [`gtrack.import()`](https://tanaylab.github.io/misha/reference/gtrack.import.md);
+    an empty start was read as 0.
+  - Text, negative values or positions, and a motif without data in the
+    PSSM set of
+    [`gtrack.create_pwm_energy()`](https://tanaylab.github.io/misha/reference/gtrack.create_pwm_energy.md).
+  - Missing, infinite and negative `spat.factor` in
+    [`gseq.pwm()`](https://tanaylab.github.io/misha/reference/gseq.pwm.md),
+    and fractional coordinates in the `gseq.edit.*` builders and
+    [`gtrack.writer()`](https://tanaylab.github.io/misha/reference/gtrack.writer.md).
+  - `dim` for a virtual track of a data frame or of sequence under a 1D
+    iterator, where it was ignored.
+  - A read-only attribute, or a track that cannot be written, in the
+    table of
+    [`gtrack.attr.import()`](https://tanaylab.github.io/misha/reference/gtrack.attr.import.md):
+    no track is changed.
+  - Sequence before the first header and contig names over 1024
+    characters in
+    [`gdb.create()`](https://tanaylab.github.io/misha/reference/gdb.create.md).
 
 #### Features
 
 - New
   [`gtrack.2d.gen_insu_track()`](https://tanaylab.github.io/misha/reference/gtrack.2d.gen_insu_track.md)
   creates a Dense insulation track from one or more 2D contact tracks.
-- [`gtrack.2d.gen_insu_track()`](https://tanaylab.github.io/misha/reference/gtrack.2d.gen_insu_track.md)
-  takes `ignore_below`, as the lab’s Hi-C scripts pass it.
+  `ignore_below` leaves out the contacts near the diagonal.
 - New
   [`gpileup()`](https://tanaylab.github.io/misha/reference/gpileup.md)
-  sums the cis contacts of POINTS tracks on a grid around each anchor,
-  as in PyMisha, without building a rectangle per anchor and cell.
+  sums the cis contacts of POINTS tracks on a grid around each anchor.
   Replicate tracks can be pooled, anchors summed, and chromosomes run in
   parallel.
-- [`gtrack.2d.import_contacts()`](https://tanaylab.github.io/misha/reference/gtrack.2d.import_contacts.md)
-  reads 4DN `.pairs` files (plain, gzipped or bgzipped) and gains
-  `min.mapq`.
-- [`gtrack.2d.import_contacts()`](https://tanaylab.github.io/misha/reference/gtrack.2d.import_contacts.md)
-  accepts `fends` with `.pairs` files: reads are assigned to restriction
-  fragment ends.
-- New
-  [`gtrack.2d.export_cool()`](https://tanaylab.github.io/misha/reference/gtrack.2d.export_cool.md)
-  writes 2D contact tracks to `.cool` and `.mcool` files, for cooler,
-  cooltools and HiGlass (needs the hdf5r package).
-- New
-  [`gdb.install_redb()`](https://tanaylab.github.io/misha/reference/gdb.install_redb.md)
-  creates the restriction fragment files and tracks of a genome and an
-  enzyme, as umi4cPackage’s Perl scripts do.
-- The Genomes vignette explains how to get a mappability track for a
-  genome, for the `mapab_track` of
-  [`gdb.install_redb()`](https://tanaylab.github.io/misha/reference/gdb.install_redb.md).
 - New
   [`gtrack.2d.import_cool()`](https://tanaylab.github.io/misha/reference/gtrack.2d.import_cool.md)
   creates a 2D rectangles track from a `.cool` or `.mcool` contact
-  matrix, counts or balanced values (needs the hdf5r package).
+  matrix, counts or balanced values, and new
+  [`gtrack.2d.export_cool()`](https://tanaylab.github.io/misha/reference/gtrack.2d.export_cool.md)
+  writes 2D contact tracks to such files, for cooler, cooltools and
+  HiGlass. Both need the hdf5r package.
+- [`gtrack.2d.import_contacts()`](https://tanaylab.github.io/misha/reference/gtrack.2d.import_contacts.md)
+  reads 4DN `.pairs` files (plain, gzipped or bgzipped), also with
+  `fends`, and gains `min.mapq`.
+- New
+  [`gdb.install_redb()`](https://tanaylab.github.io/misha/reference/gdb.install_redb.md)
+  creates the restriction fragment files and tracks of a genome and an
+  enzyme, as umi4cPackage’s Perl scripts do. The Genomes vignette
+  explains how to get a mappability track for its `mapab_track`.
 - New
   [`gtrack.prefetch()`](https://tanaylab.github.io/misha/reference/gtrack.prefetch.md)
   reads the files of tracks into the page cache ahead of use, so that
   scans of tracks on a network file system are faster.
 - [`gextract.matrix()`](https://tanaylab.github.io/misha/reference/gextract.matrix.md)
   takes 2D intervals of one size with `iterator = c(w, h)` and `band`,
-  and returns one matrix of cells per interval.
-- [`gextract.matrix()`](https://tanaylab.github.io/misha/reference/gextract.matrix.md)
-  gains `pad`: with `pad = TRUE` an interval may run past the ends of
-  its chromosome, and its bins outside are NaN.
-- Scans of 2D tracks use much less memory by default: option
-  `gtrack.num.chunks` is now 1000 instead of 0 (unlimited). Set
-  `options(gtrack.num.chunks = 0)` for the old behaviour.
+  and returns one matrix of cells per interval. With `pad = TRUE` an
+  interval may run past the ends of its chromosome, and its bins outside
+  are NaN.
 - [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md)
   gains `keep_order`, which returns the rows in the order of the input
   intervals.
 - [`gvtrack.create()`](https://tanaylab.github.io/misha/reference/gvtrack.create.md)
-  accepts `exists`, `size`, `first`, `last` and `sample` for 2D tracks.
-- [`gvtrack.create()`](https://tanaylab.github.io/misha/reference/gvtrack.create.md)
-  accepts `quantile` for rectangles and points tracks: each contact in
-  the interval counts once.
+  accepts `exists`, `size`, `first`, `last`, `sample` and `quantile` for
+  2D tracks. In `quantile` each contact in the interval counts once.
+- Chromosome aliases of `chrom_aliases.tsv` are accepted wherever a
+  chromosome is named, including interval data frames given to
+  [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md),
+  [`gscreen()`](https://tanaylab.github.io/misha/reference/gscreen.md)
+  and the set operations, and imported files.
+- Scripts written for misha before 4.2.0 that pass `ALLGENOME`,
+  `ALLGENOME[[1]]` or `ALLGENOME[[2]]` as the intervals of a function
+  run again, with a deprecation warning.
 
 #### Fixes
 
-- [`gtrack.export_bedgraph()`](https://tanaylab.github.io/misha/reference/gtrack.export_bedgraph.md)
+Files that were deleted, damaged or left partial:
+
+- A failed write (a full disk, a quota) is reported, and what was at the
+  path stays as it was: in
+  [`gtrack.export_bedgraph()`](https://tanaylab.github.io/misha/reference/gtrack.export_bedgraph.md),
+  [`gsynth.save()`](https://tanaylab.github.io/misha/reference/gsynth.save.md),
+  [`gsynth.replace_kmer()`](https://tanaylab.github.io/misha/reference/gsynth.replace_kmer.md),
+  [`ggenome.implant()`](https://tanaylab.github.io/misha/reference/ggenome.implant.md),
+  `gextract(file = )`, `gtrack.array.extract(file = )`,
+  [`gtrack.copy()`](https://tanaylab.github.io/misha/reference/gtrack.copy.md),
+  [`gtrack.smooth()`](https://tanaylab.github.io/misha/reference/gtrack.smooth.md),
+  and in the calls that write attributes, track variables, array column
+  names and interval sets.
+- [`gtrack.attr.set()`](https://tanaylab.github.io/misha/reference/gtrack.attr.set.md),
+  [`gtrack.attr.import()`](https://tanaylab.github.io/misha/reference/gtrack.attr.import.md),
+  [`gintervals.attr.set()`](https://tanaylab.github.io/misha/reference/gintervals.attr.set.md),
+  [`gintervals.attr.import()`](https://tanaylab.github.io/misha/reference/gintervals.attr.import.md)
   and
-  [`gsynth.save()`](https://tanaylab.github.io/misha/reference/gsynth.save.md)
-  report a failed write (a full disk, a quota) and leave what was at the
-  path as it was; a truncated `.gz` file or model was left behind a call
-  that returned normally.
-- `gsynth.save(compress = TRUE)` saves to the name it is given; a name
-  without an extension got `.zip` added.
-- **Behavior fix:**
-  [`gtrack.create_pwm_energy()`](https://tanaylab.github.io/misha/reference/gtrack.create_pwm_energy.md)
-  reads the rows of a PSSM set’s `.data` file in any order; rows out of
-  order gave the track of another motif. Text, negative values or
-  positions, and a motif without data are errors.
+  [`gintervals.update()`](https://tanaylab.github.io/misha/reference/gintervals.update.md)
+  from several processes at once are all kept.
+- A
+  [`gintervals.update()`](https://tanaylab.github.io/misha/reference/gintervals.update.md)
+  that fails to make a big intervals set small, or a small one big,
+  keeps the set. In a directory the user cannot write to, its data were
+  deleted.
+- `gdb.install_intervals(overwrite = TRUE)` keeps the existing sets when
+  the new ones cannot be saved, stops on a gzip file cut short or a
+  RepeatMasker file that is not one, and removes the existing sets,
+  those of repeat classes included, that the new source does not have.
+- `gsynth.score(overwrite = TRUE)` and
+  `gdb.install_gc_track(overwrite = TRUE)` keep the existing track if
+  making its replacement fails.
+- `gdir.rm("link/", recursive = TRUE)` removes the link, not the files
+  it leads to.
+- [`gtrack.mv()`](https://tanaylab.github.io/misha/reference/gtrack.mv.md)
+  no longer deletes a track that another session creates in the
+  directory it leaves empty, and
+  [`gtrack.copy()`](https://tanaylab.github.io/misha/reference/gtrack.copy.md)
+  without `overwrite = TRUE` no longer replaces one that another session
+  creates during the copy.
+- The unfinished track of a session that still runs is no longer removed
+  after 24 hours.
 - [`gdb.create()`](https://tanaylab.github.io/misha/reference/gdb.create.md)
-  reads FASTA files with CR line ends, and refuses sequence before the
-  first header and contig names over 1024 characters.
-- An import of a bgzipped text file that does not end with the BGZF
-  end-of-file block warns that the file may be cut short.
-- [`gtrack.info()`](https://tanaylab.github.io/misha/reference/gtrack.info.md)
-  of a track with a damaged index is an error.
-- [`gtrack.import()`](https://tanaylab.github.io/misha/reference/gtrack.import.md)
-  refuses an empty coordinate in a tab-delimited file; an empty start
-  was read as 0.
-- [`gtrack.import_set()`](https://tanaylab.github.io/misha/reference/gtrack.import_set.md)
-  reports a failed file that has the name of an imported file of another
-  directory.
-- The import, export and `file =` arguments accept paths that start with
-  `~`.
-- [`gseq.pwm()`](https://tanaylab.github.io/misha/reference/gseq.pwm.md)
-  takes an integer `spat.factor`, whose error left Ctrl-C disabled for
-  the rest of the session, and refuses missing, infinite and negative
-  factors.
-- [`gseq.pwm()`](https://tanaylab.github.io/misha/reference/gseq.pwm.md),
-  [`gseq.kmer()`](https://tanaylab.github.io/misha/reference/gseq.kmer.md)
-  and
-  [`gseq.pwm_edits()`](https://tanaylab.github.io/misha/reference/gseq.pwm_edits.md):
-  `neutral_chars` and `gap_chars` may be in lower case, `spat.min`,
-  `spat.max` and `extend` near the largest integer do not overflow,
-  empty results have the columns of the others, and intervals named by a
-  chromosome alias are clipped at the chromosome end.
-- **Behavior fix:** `gseq.pwm(neutral_chars_policy = "na")` returns `NA`
-  for a sequence with one of `neutral_chars` anywhere in a scanned
-  window, as documented. After another character that is not scored
-  (`"RAN"` with `neutral_chars = "N"`) the window was left out instead.
-  The other policies and calls without `neutral_chars` do not change.
-- [`gvtrack.create()`](https://tanaylab.github.io/misha/reference/gvtrack.create.md)
-  of a potts function accepts `e =` as an argument.
-- [`gseq.kmer.dist()`](https://tanaylab.github.io/misha/reference/gseq.kmer.dist.md)
-  counts the k-mers of intervals of 2^31 bases or more, and
-  [`gintervals.to_mat()`](https://tanaylab.github.io/misha/reference/gintervals.to_mat.md)
-  labels coordinates over 2^31.
-- **Behavior fix:**
-  [`gsynth.random()`](https://tanaylab.github.io/misha/reference/gsynth.random.md),
-  [`gsynth.sample()`](https://tanaylab.github.io/misha/reference/gsynth.sample.md)
-  and
-  [`gsynth.replace_kmer()`](https://tanaylab.github.io/misha/reference/gsynth.replace_kmer.md)
-  with `output_format = "vector"` return the sequences in the order of
-  the rows of `intervals`. Intervals not sorted by chromosome and start
-  gave them in genome order
-  ([`gsynth.random()`](https://tanaylab.github.io/misha/reference/gsynth.random.md)
-  and
-  [`gsynth.replace_kmer()`](https://tanaylab.github.io/misha/reference/gsynth.replace_kmer.md)
-  over more than 1e9 bases excepted). Each interval gets the same
-  sequence as before. Check earlier results that paired these sequences
-  with the rows of unsorted intervals.
-- **Behavior fix:**
-  [`gsynth.random()`](https://tanaylab.github.io/misha/reference/gsynth.random.md)
-  and
-  [`gsynth.sample()`](https://tanaylab.github.io/misha/reference/gsynth.sample.md)
-  do not draw a base of probability 0. The last base, T, was drawn about
-  once in 3e7 bases whatever its probability; only these bases change
-  for a given seed, with the few that follow them in
-  [`gsynth.sample()`](https://tanaylab.github.io/misha/reference/gsynth.sample.md).
+  keeps the chromosome aliases of the loaded database, and reads FASTA
+  files with CR line ends.
 - [`gsynth.random()`](https://tanaylab.github.io/misha/reference/gsynth.random.md)
   and
   [`gsynth.replace_kmer()`](https://tanaylab.github.io/misha/reference/gsynth.replace_kmer.md)
   with `output_format = "vector"` over more than 1e9 bases stop when a
   process fails; the text of the error was returned as a sequence, or a
   sequence was left out.
-- The help of
-  [`ggenome.implant()`](https://tanaylab.github.io/misha/reference/ggenome.implant.md)
-  and
-  [`ggenome.transplant()`](https://tanaylab.github.io/misha/reference/ggenome.transplant.md)
-  describes the `strand` column of the intervals: with a donor database,
-  the sequence of a row with strand -1 is implanted reverse
-  complemented.
+
+Interval sets and imports:
+
+- [`gintervals.load()`](https://tanaylab.github.io/misha/reference/gintervals.load.md)
+  of an updated indexed big set of a loaded dataset returns the updated
+  rows; it returned the old ones.
+- `gwilcox(intervals.set.out = )` saves a valid set when the last
+  chromosome of the scope has no significant interval, and
+  `gtrack.array.extract(intervals.set.out = )` works on an empty result.
+- [`gintervals.import_gff()`](https://tanaylab.github.io/misha/reference/gintervals.import_gff.md)
+  reads GFF3 files with strand `?` (loaded as 0) and with sequences
+  after a `##FASTA` line.
+- [`gintervals.liftover()`](https://tanaylab.github.io/misha/reference/gintervals.liftover.md)
+  with `value_col` returns `NA` instead of -2147483648 as the `chain_id`
+  of a piece with several chains.
+- [`gintervals.normalize()`](https://tanaylab.github.io/misha/reference/gintervals.normalize.md)
+  takes the name of an intervals set with a vector of sizes.
+- `gintervals.ls(db = )` lists the sets of the database when no dataset
+  is loaded.
+- `gextract(intervals_join = "intervals")` keeps the class of `Date`,
+  `POSIXct` and other such columns.
+- [`gtrack.import_set()`](https://tanaylab.github.io/misha/reference/gtrack.import_set.md)
+  reports a failed file that has the name of an imported file of another
+  directory.
+- [`gtrack.attr.import()`](https://tanaylab.github.io/misha/reference/gtrack.attr.import.md)
+  removes an attribute whose value is `NA` instead of storing `"NA"`.
+- The import, export and `file =` arguments accept paths that start with
+  `~`, and `gsynth.save(compress = TRUE)` saves to the name it is given
+  instead of adding `.zip`.
+
+Memory and large genomes:
+
 - [`gquantiles()`](https://tanaylab.github.io/misha/reference/gquantiles.md)
   and `gcor(method = "spearman")` work where `gmax.data.size` allows
   more values than shared memory can be allocated for, as its default
@@ -159,533 +458,139 @@
   and
   [`gintervals.mapply()`](https://tanaylab.github.io/misha/reference/gintervals.mapply.md)
   with a small numeric iterator over a large scope.
-- **Behavior fix:**
-  [`gsegment()`](https://tanaylab.github.io/misha/reference/gsegment.md)
-  no longer extends a segment over the gaps of the scope: each interval
-  of `intervals` has segments of its own.
-- **Behavior fix:**
-  [`gintervals.summary()`](https://tanaylab.github.io/misha/reference/gintervals.summary.md)
-  and
-  [`gintervals.quantiles()`](https://tanaylab.github.io/misha/reference/gintervals.quantiles.md)
-  of a sparse track saved as a big intervals set no longer give the
-  values of a whole chromosome to its first interval.
-- [`gdist()`](https://tanaylab.github.io/misha/reference/gdist.md),
-  [`gbins.summary()`](https://tanaylab.github.io/misha/reference/gbins.summary.md)
-  and
-  [`gbins.quantiles()`](https://tanaylab.github.io/misha/reference/gbins.quantiles.md)
-  stop when the breaks define more than 2^31 - 1 bins, instead of
-  crashing.
-- [`gintervals.quantiles()`](https://tanaylab.github.io/misha/reference/gintervals.quantiles.md)
-  over a 1D and 2D scope with a 2D iterator returns the 2D intervals
-  also in one process.
-- **Behavior fix:** `gintervals.liftover(canonic = TRUE)` with
-  `value_col` no longer merges adjacent pieces of different values,
-  which kept the first value and lost the others.
-- [`gintervals.liftover()`](https://tanaylab.github.io/misha/reference/gintervals.liftover.md)
-  with `value_col` returns `NA` instead of -2147483648 as the `chain_id`
-  of a piece with several chains.
-- **Behavior fix:**
-  [`gtrack.liftover()`](https://tanaylab.github.io/misha/reference/gtrack.liftover.md)
-  stops when a file of the source track is damaged or cannot be read,
-  instead of leaving its chromosome out.
-- **Behavior fix:**
-  [`gtrack.liftover()`](https://tanaylab.github.io/misha/reference/gtrack.liftover.md)
-  aggregates both values where chains with the same id on two source
-  chromosomes (joined chain files) land on one target; one was dropped.
-- [`gtrack.liftover()`](https://tanaylab.github.io/misha/reference/gtrack.liftover.md)
-  by a chain that names none of the source track’s chromosomes warns and
-  writes an empty track of the source’s type. The one of an indexed
-  dense track had no bin size and ended the R session when it was read,
-  a 2D one was a sparse track, and a source of one file per chromosome
-  was an error.
-- Reading a dense track without a bin size is an error instead of ending
-  the R session.
-- **Behavior fix:** a value equal to a break is always counted in the
-  bin that ends at it, `(x1, x2]`. With evenly spaced breaks that have
-  fractional steps or a fractional first break
-  (`seq(0.1, 1, by = 0.1)`),
-  [`gdist()`](https://tanaylab.github.io/misha/reference/gdist.md),
-  [`gpartition()`](https://tanaylab.github.io/misha/reference/gpartition.md),
-  [`glookup()`](https://tanaylab.github.io/misha/reference/glookup.md),
-  [`gtrack.lookup()`](https://tanaylab.github.io/misha/reference/gtrack.lookup.md),
-  [`gbins.summary()`](https://tanaylab.github.io/misha/reference/gbins.summary.md),
-  [`gbins.quantiles()`](https://tanaylab.github.io/misha/reference/gbins.quantiles.md),
-  [`gcis_decay()`](https://tanaylab.github.io/misha/reference/gcis_decay.md)
-  and `global.percentile` virtual tracks could count it in the next bin.
-  With far outer breaks at equal distances (-1e9, 0.1, 1e9) a value next
-  to a break, such as 0.1 as a track stores it, could be counted on the
-  wrong side of it. Other values, whole-number breaks and unevenly
-  spaced breaks were right.
-- [`gintervals.import_gff()`](https://tanaylab.github.io/misha/reference/gintervals.import_gff.md)
-  reads GFF3 files with strand `?` (loaded as 0) and with sequences
-  after a `##FASTA` line; both were errors.
-- **Behavior fix:** intervals with chromosome aliases (`1` for `chr1`)
-  are no longer left out, without an error, where a function goes over a
-  big intervals set or writes one
-  ([`gintervals.intersect()`](https://tanaylab.github.io/misha/reference/gintervals.intersect.md),
-  [`gintervals.diff()`](https://tanaylab.github.io/misha/reference/gintervals.diff.md),
-  [`gintervals.neighbors()`](https://tanaylab.github.io/misha/reference/gintervals.neighbors.md),
-  `intervals.set.out`).
-- [`gintervals.load()`](https://tanaylab.github.io/misha/reference/gintervals.load.md)
-  of an updated indexed big set of a loaded dataset returns the updated
-  rows; it returned the old ones.
-- Processes that update different chromosomes of one big intervals set
-  at once with
-  [`gintervals.update()`](https://tanaylab.github.io/misha/reference/gintervals.update.md)
-  all keep their rows; those of one could be left out by
-  [`gintervals.load()`](https://tanaylab.github.io/misha/reference/gintervals.load.md).
-- A
-  [`gintervals.update()`](https://tanaylab.github.io/misha/reference/gintervals.update.md)
-  that fails to make a big intervals set small, or a small one big,
-  keeps the set: in a directory the user cannot write to, its data were
-  deleted. There the set now stays big.
-- A 2D track file that was cut short or damaged is an error. It was read
-  as a part of its contacts, or crashed R.
-- A read error in the middle of an input file of
-  [`gtrack.2d.import()`](https://tanaylab.github.io/misha/reference/gtrack.2d.import.md),
-  [`gtrack.2d.import_contacts()`](https://tanaylab.github.io/misha/reference/gtrack.2d.import_contacts.md)
-  and other text importers is an error; the rest of the file was left
-  out of the track.
-- 2D scopes no longer crash R in a genome of more than 65,535 contigs.
-- **Behavior fix:** computed 2D tracks of expected contacts from
-  fragment ends count the pairs inside a `band`, not those outside it.
-- [`gtrack.2d.gen_insu_track()`](https://tanaylab.github.io/misha/reference/gtrack.2d.gen_insu_track.md):
-  a contact of infinite value no longer removes the insulation of every
-  later bin of its chromosome.
-- **Behavior fix:**
-  [`gintervals.import_bed()`](https://tanaylab.github.io/misha/reference/gintervals.import_bed.md)
-  keeps names that look like numbers as they are (`0012` became `12`).
-- [`gintervals.normalize()`](https://tanaylab.github.io/misha/reference/gintervals.normalize.md)
-  takes the name of an intervals set with a vector of sizes.
-- **Behavior fix:**
-  [`ggenome.implant()`](https://tanaylab.github.io/misha/reference/ggenome.implant.md)
-  stops on a FASTA record whose header has no name (`> chr1`) or on
-  bases before the first record; their bases were added to the record
-  after them, which moved every coordinate of that chromosome.
-- **Behavior fix:**
-  [`gsynth.save()`](https://tanaylab.github.io/misha/reference/gsynth.save.md)
-  writes the breaks of the model so that they read back exactly; breaks
-  taken from track values (quantiles) moved, and bins of the loaded
-  model held another stratum.
-- **Behavior fix:**
-  [`gsynth.score()`](https://tanaylab.github.io/misha/reference/gsynth.score.md)
-  takes a bin as sparse only when it has no context at all; with
-  `pseudocount = 0` one context the bin never saw made the whole bin
-  sparse.
-- `gsynth.score(overwrite = TRUE)` keeps the existing track if scoring
-  its replacement fails.
-- **Behavior fix:**
-  [`ggenome.implant()`](https://tanaylab.github.io/misha/reference/ggenome.implant.md)
-  and
-  [`ggenome.transplant()`](https://tanaylab.github.io/misha/reference/ggenome.transplant.md)
-  refuse an output that is a file they read (the reference FASTA, the
-  donor, their `.fai`) or a file of the current database; the reference
-  was emptied and then deleted.
-- [`ggenome.implant()`](https://tanaylab.github.io/misha/reference/ggenome.implant.md)
-  replaces its output, its `.fai` and an existing `trackdb_path` only
-  once the new ones are complete, and reports a failed write (a full
-  disk, a quota) instead of returning with a truncated FASTA.
-- `gsynth.replace_kmer(output_format = "fasta")` reports a failed write
-  instead of leaving a truncated file.
-- **Behavior fix:**
-  [`gsynth.sample()`](https://tanaylab.github.io/misha/reference/gsynth.sample.md)
-  of a model trained with `pseudocount = 0` draws the base after a
-  context its bin never saw from the model’s base composition; it was
-  always T.
-- Converting one database, track or interval set to the indexed format
-  in two sessions at once, or while
-  [`gtrack.modify()`](https://tanaylab.github.io/misha/reference/gtrack.modify.md)
-  or
-  [`gintervals.update()`](https://tanaylab.github.io/misha/reference/gintervals.update.md)
-  changes it, no longer loses its sequence, values or intervals: one
-  session waits for the other. PyMisha takes the same locks.
-- `gdb.install_intervals(overwrite = TRUE)` keeps the existing sets when
-  the new ones cannot be saved, and stops on a gzip file cut short or a
-  RepeatMasker file that is not one.
-- `gdir.rm("link/", recursive = TRUE)` removes the link, not the files
-  it leads to.
-- [`gtrack.mv()`](https://tanaylab.github.io/misha/reference/gtrack.mv.md)
-  no longer deletes a track that another session creates in the
-  directory it leaves empty.
-- The unfinished track of a session that still runs is no longer removed
-  after 24 hours.
-- [`gdb.create()`](https://tanaylab.github.io/misha/reference/gdb.create.md)
-  keeps the chromosome aliases of the loaded database.
-- [`gtrack.attr.import()`](https://tanaylab.github.io/misha/reference/gtrack.attr.import.md)
-  removes an attribute whose value is `NA` instead of storing `"NA"`.
-- A child process of a multitasked call that is ended by SIGTERM from
-  outside is an error, as one ended by SIGKILL was;
-  [`gsummary()`](https://tanaylab.github.io/misha/reference/gsummary.md),
-  [`gscreen()`](https://tanaylab.github.io/misha/reference/gscreen.md)
-  and [`gdist()`](https://tanaylab.github.io/misha/reference/gdist.md)
-  returned wrong results.
-- A misha call that finds no rows, made by a function in a track
-  expression or by the function of
-  [`gintervals.mapply()`](https://tanaylab.github.io/misha/reference/gintervals.mapply.md),
-  no longer ends the child process that makes it, which lost that
-  process’s results.
-- The `sum` virtual track of a Dense track is right after a value over
-  10^12 times larger than the others has left a sliding window; it
-  stayed wrong to the end of the chromosome.
-- [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md)
-  with `options(gmultitasking.strategy = "tracks")` and no iterator
-  takes the iterator from all the expressions; values could land on the
-  wrong rows.
-- **Behavior fix:** `max.pos.abs`, `max.pos.relative`, `min.pos.abs` and
-  `min.pos.relative` virtual tracks with a filter that splits the
-  interval return the right position on indexed tracks; they returned a
-  wrong one or `NaN`.
-- **Behavior fix:** `nearest` virtual tracks of a sparse or array track
-  return the average of an interval that holds the first value of the
-  chromosome also next to another virtual track of the same track; they
-  returned that first value.
-- **Behavior fix:** `quantile` virtual tracks with a filter weigh all
-  the unmasked values equally also when they are more than
-  `gmax.data.size` (10,000 for a data frame source); the result was far
-  off.
-- **Behavior fix:** `quantile` virtual tracks of a data frame source are
-  exact up to `gmax.data.size` values in an interval, as for tracks, not
-  up to 10,000.
-- **Behavior fix:** a factor column of a data frame source of a virtual
-  track is not taken as its values.
-- `distance.edge` virtual tracks accept a data frame source with a
-  numeric column, as `distance` does.
-- Virtual tracks of a data frame source or of sequence that specify
-  `dim` fail under a 1D iterator, as those of a track do; `dim` was
-  ignored.
-- **Wrong windows fixed:**
-  [`gextract.windows()`](https://tanaylab.github.io/misha/reference/gextract.windows.md)
-  of a list of interval sets of which some have a `strand` column and
-  some do not (such as stranded peaks with an unstranded background)
-  read the minus-strand rows as plus strand, in both `x` and `y`. It
-  also did when one set gave the strand as numbers and another as labels
-  (`"-"`). Now each row is read on its own strand. Extract again what
-  such calls gave: models trained on it saw the minus-strand windows
-  unreversed.
-- **Behavior fix:** `pwm.edit_distance`, `pwm.edit_distance.pos` and
-  `pwm.max.edit_distance` with `max_edits` of 5 or more count the
-  windows that need 5 or more substitutions; most of them came back as
-  `NA`. Calls with `max_indels` were right.
-- **Behavior fix:** `pwm.edit_distance`, `pwm.edit_distance.pos` and
-  `pwm.max.edit_distance` without `max_edits` are right for motifs of
-  about 85 columns and more; their counts were too small.
-- A very large `max_edits` in these virtual tracks (such as
-  `.Machine$integer.max`) means no limit; it ended the R session.
-- **Behavior fix:** `pwm.edit_distance.lse` and
-  `pwm.edit_distance.lse.pos` with `direction = "below"` are right when
-  the threshold is far below the score (about 30 log units or more, or a
-  sharp PSSM with `prior = 0`); they returned `NA` or too few edits.
-- **Behavior fix:** a `score.thresh` equal to the motif’s best possible
-  score (its lowest, with `direction = "below"`) asks for the best base
-  in every column, in the `pwm.edit_distance` virtual tracks,
-  `pwm.n_mutations` and
-  [`gseq.pwm_edits()`](https://tanaylab.github.io/misha/reference/gseq.pwm_edits.md).
-  Rounding decided before: many windows were `NA`, and others with than
-  without `max_edits`.
-- Edits of sequence virtual tracks keep all their bases past the end of
-  a sequence file shorter than its chromosome.
-- **Behavior fix:** the 2D intervals cut to a `band` no longer include
-  one base past its `d2` diagonal. Shifted 2D virtual tracks change
-  slightly.
-- `gdb.install_gc_track(overwrite = TRUE)` keeps the existing track if
-  building its replacement fails.
-- The `gseq.edit.*` builders and
-  [`gtrack.writer()`](https://tanaylab.github.io/misha/reference/gtrack.writer.md)
-  refuse fractional coordinates.
-- **Behavior fix:** `pwm.edit_distance`, `pwm.edit_distance.pos`,
-  `pwm.max.edit_distance` and
-  [`gseq.pwm_edits()`](https://tanaylab.github.io/misha/reference/gseq.pwm_edits.md)
-  with `direction = "below"` and `bidirect = TRUE` count the
-  substitutions that bring both strands below the threshold together;
-  they could return too few.
-- Chromosome aliases of `chrom_aliases.tsv` are accepted wherever a
-  chromosome is named, including interval data frames given to
-  [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md),
-  [`gscreen()`](https://tanaylab.github.io/misha/reference/gscreen.md)
-  and the set operations, and imported files.
-- **Behavior fix:**
-  [`gintervals.2d.union()`](https://tanaylab.github.io/misha/reference/gintervals.2d.union.md)
-  and
-  [`gintervals.2d.intersect()`](https://tanaylab.github.io/misha/reference/gintervals.2d.intersect.md)
-  resolve chromosome aliases (`1` for `chr1`); they returned `NA`
-  chromosomes or no rows.
-- [`gseq.kmer.dist()`](https://tanaylab.github.io/misha/reference/gseq.kmer.dist.md)
-  with a `mask` leaves out the masked bases of strand -1 intervals; it
-  left out those at the mirrored positions.
-- **Behavior fix:**
-  [`gdb.build_genome()`](https://tanaylab.github.io/misha/reference/gdb.build_genome.md)
-  from NCBI names the contigs of a GCA assembly by `chrom_naming` and
-  writes valid aliases for them.
-- Opening a database from many sessions at once no longer leaves its
-  `.db.cache` marked dirty, which made every later session rescan.
-- **Behavior fix:** `neighbor.count` virtual tracks count a source
-  interval at distance exactly `params`, as `distance.edge` and
-  [`gintervals.neighbors()`](https://tanaylab.github.io/misha/reference/gintervals.neighbors.md)
-  report it.
-- A `.db.cache` lock left by a killed session is recognised as stale
-  also when the file server’s clock differs from the host’s.
-- **Behavior fix:**
-  [`gintervals.annotate()`](https://tanaylab.github.io/misha/reference/gintervals.annotate.md)
-  saves its result to `intervals.set.out` also when no neighbor is
-  found.
-- **Behavior fix:** a quantile that falls on an infinite value is that
-  infinity instead of `NaN`
-  ([`gquantiles()`](https://tanaylab.github.io/misha/reference/gquantiles.md),
-  [`gintervals.quantiles()`](https://tanaylab.github.io/misha/reference/gintervals.quantiles.md),
-  [`gbins.quantiles()`](https://tanaylab.github.io/misha/reference/gbins.quantiles.md)
-  and `quantile` virtual tracks).
-- **Behavior fix:** the `utr5` and `utr3` sets of
-  [`gintervals.import_genes()`](https://tanaylab.github.io/misha/reference/gintervals.import_genes.md)
-  are the parts of the exons outside the coding region (they were 1 bp);
-  sets created earlier need to be imported again.
-- `gtrack.array.extract(intervals.set.out = )` no longer fails on an
-  empty result.
-- **Behavior fix:**
-  [`gsynth.sample()`](https://tanaylab.github.io/misha/reference/gsynth.sample.md)
-  draws the bases without a k-mer context (the first `k` of an interval,
-  those after an N) from the model’s base composition instead of
-  uniformly.
-- **Behavior fix:** the default `gmax.processes`, and the processes and
-  threads of a call, count the CPUs the R session may use (its affinity
-  mask and cgroup limit) instead of all the CPUs of the node.
-- **Behavior fix:** in a session with a memory limit (a batch job, a
-  container) the default `gmax.data.size` and `gmax.mem.usage` and the
-  memory for the results of child processes follow the limit, not the
-  RAM of the node.
-- **Behavior fix:** in such a session a call that needs more memory than
-  the limit leaves fails with an error, or samples in
-  [`gquantiles()`](https://tanaylab.github.io/misha/reference/gquantiles.md),
-  instead of the session being killed.
-- **Behavior fix:** a session that may use fewer CPUs than the node has
-  (a batch job, a container) defaults to `gmax.processes` of all of
-  them, at most 32, not 70%. With more than 70% of the node’s CPUs, the
-  default `gmax.data.size` is divided by that count and is smaller.
-- Scripts written for misha before 4.2.0 that pass `ALLGENOME`,
-  `ALLGENOME[[1]]` or `ALLGENOME[[2]]` as the intervals of a function
-  run again, with a deprecation warning; many functions failed with
-  “object ‘ALLGENOME’ not found”.
-- **Behavior fix:**
-  [`gwilcox()`](https://tanaylab.github.io/misha/reference/gwilcox.md)
-  returns chromosome coordinates also for a scope that does not start at
-  0, its intervals end within the scope, and those of different scope
-  intervals are not merged.
-- `gwilcox(intervals.set.out = )` saves the intervals of all the scope
-  intervals of a chromosome, not only of the last one.
-- **Behavior fix:**
-  [`gtrack.create_pwm_energy()`](https://tanaylab.github.io/misha/reference/gtrack.create_pwm_energy.md)
-  divides each PSSM row by its sum before it adds the prior, so its
-  values are those of the `pwm` virtual track also for rows that do not
-  sum to 1.
-- `gwilcox(intervals.set.out = )` saves a valid set when the last
-  chromosome of the scope has no significant interval; such a set could
-  not be loaded.
-- `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
-- `gdb.install_intervals(overwrite = TRUE)` removes an existing set also
-  when the source has no intervals for it.
-- [`ggenome.implant()`](https://tanaylab.github.io/misha/reference/ggenome.implant.md)
-  and
-  [`ggenome.transplant()`](https://tanaylab.github.io/misha/reference/ggenome.transplant.md)
-  refuse a `trackdb_path` that is the output directory or one above it;
-  with `overwrite = TRUE` that directory was deleted.
-- Errors that name a track which is on disk but not known to the
-  session, such as one another session created, say so and suggest
-  [`gdb.reload()`](https://tanaylab.github.io/misha/reference/gdb.reload.md).
-- **Behavior fix:**
-  [`gtrack.2d.import_contacts()`](https://tanaylab.github.io/misha/reference/gtrack.2d.import_contacts.md)
-  skips the lines of a `.pairs` file that are marked as duplicates
-  (`pair_type` DD) and reports their number.
-- A failed write of track or interval set attributes, a track variable,
-  the read-only attributes, the column names of an array track or an
-  updated interval set
-  ([`gintervals.update()`](https://tanaylab.github.io/misha/reference/gintervals.update.md))
-  leaves the old file as it was. It was lost or cut off.
-- [`gtrack.attr.set()`](https://tanaylab.github.io/misha/reference/gtrack.attr.set.md),
-  [`gtrack.attr.import()`](https://tanaylab.github.io/misha/reference/gtrack.attr.import.md),
-  [`gintervals.attr.set()`](https://tanaylab.github.io/misha/reference/gintervals.attr.set.md),
-  [`gintervals.attr.import()`](https://tanaylab.github.io/misha/reference/gintervals.attr.import.md)
-  and updates of small sets by
-  [`gintervals.update()`](https://tanaylab.github.io/misha/reference/gintervals.update.md)
-  from several processes at once are all kept; most were lost.
 - Multitasked
   [`gquantiles()`](https://tanaylab.github.io/misha/reference/gquantiles.md)
   and
   [`gintervals.quantiles()`](https://tanaylab.github.io/misha/reference/gintervals.quantiles.md)
   are exact up to `gmax.data.size` values, as in one process; they
   sampled as soon as one process had more than its share.
-- **Behavior fix:**
-  [`gtrack.attr.import()`](https://tanaylab.github.io/misha/reference/gtrack.attr.import.md)
-  checks the whole table first: one that changes a read-only attribute,
-  or names a track that cannot be written, changes no track.
-- **Behavior fix:**
-  [`gtrack.import()`](https://tanaylab.github.io/misha/reference/gtrack.import.md)
-  of a BED file no longer stops at a row with more columns than the ones
-  before it, which left the rest of the file out of the track.
+- 2D scopes no longer crash R in a genome of more than 65,535 contigs,
+  nor do
+  [`gdist()`](https://tanaylab.github.io/misha/reference/gdist.md),
+  [`gbins.summary()`](https://tanaylab.github.io/misha/reference/gbins.summary.md)
+  and
+  [`gbins.quantiles()`](https://tanaylab.github.io/misha/reference/gbins.quantiles.md)
+  with breaks that define more than 2^31 - 1 bins, which are an error.
+- [`gseq.kmer.dist()`](https://tanaylab.github.io/misha/reference/gseq.kmer.dist.md)
+  counts the k-mers of intervals of 2^31 bases or more, and
+  [`gintervals.to_mat()`](https://tanaylab.github.io/misha/reference/gintervals.to_mat.md)
+  labels coordinates over 2^31.
+
+Sessions and processes:
+
 - Ctrl-C is no longer lost when it comes as a call ends, or before a
-  misha call that a track expression makes; a script used to carry on.
-- Ctrl-C stops
-  [`gdb.convert_to_indexed()`](https://tanaylab.github.io/misha/reference/gdb.convert_to_indexed.md);
-  it was reported as a failure of one track and the conversion went on.
+  misha call that a track expression makes, and it stops
+  [`gdb.convert_to_indexed()`](https://tanaylab.github.io/misha/reference/gdb.convert_to_indexed.md).
+  A
+  [`gseq.pwm()`](https://tanaylab.github.io/misha/reference/gseq.pwm.md)
+  call that stops on its arguments no longer disables it.
 - The processes of a multitasked call end with the R process that made
   it (on Linux), such as a worker of
   [`parallel::mclapply()`](https://rdrr.io/r/parallel/mclapply.html)
-  that is killed or interrupted; they ran on, and `mclapply()` could
-  wait for them.
-- `gintervals.ls(db = )` lists the sets of the database when no dataset
-  is loaded; in a new session it returned none.
-- `gdb.install_intervals(overwrite = TRUE)` removes the `rmsk_<class>`
-  sets of repeat classes that the new source does not have.
-- **Behavior fix:** a filtered virtual track of an intervals data frame
-  counts the values of an unmasked part that holds both `Inf` and
-  `-Inf`; it returned `NaN`, or 0 for `size` and `exists`.
-- **Behavior fix:** for data frame sources `min` of infinite values is
-  `Inf` and `max` of `-Inf` values is `-Inf`, not `NaN`.
-- **Behavior fix:** with zeros in the PSSM and `prior = 0`,
-  `gseq.pwm_edits(direction = "below")` counts one substitution to a
-  base of probability 0 as enough; it returned too many edits or no row.
-- **Behavior fix:** `pwm.n_mutations`, `pwm.edit_distance.lse` and
-  `pwm.edit_distance.lse.pos` virtual tracks are right for such PSSMs
-  too, in both directions.
-- **Behavior fix:**
-  [`gtrack.modify()`](https://tanaylab.github.io/misha/reference/gtrack.modify.md)
-  calls of several processes on one track are all kept: a call waits for
-  the one before it. In an indexed database modifications of different
-  chromosomes were lost, in the per-chromosome format those of one
-  chromosome.
-- **Behavior fix:**
-  [`gtrack.smooth()`](https://tanaylab.github.io/misha/reference/gtrack.smooth.md)
-  of an expression with an infinite value, such as
-  [`log2()`](https://rdrr.io/r/base/Log.html) of 0, changes only the
-  bins whose window holds it; many bins outside the window were `NaN`
-  too.
-- [`gtrack.smooth()`](https://tanaylab.github.io/misha/reference/gtrack.smooth.md)
-  reports a disk that fills while the last bins of a chromosome are
-  written; it ended the R session.
-- [`gtrack.copy()`](https://tanaylab.github.io/misha/reference/gtrack.copy.md)
-  reports an error of the file system that shows only when the copy is
-  closed; it could leave a copy with wrong values.
-- [`gtrack.copy()`](https://tanaylab.github.io/misha/reference/gtrack.copy.md)
-  without `overwrite = TRUE` is an error when another session creates
-  the destination track during the copy; it replaced that track.
-- A damaged count in the file of an array track is an error; it could
-  end the R session.
-- **Behavior fix:** virtual tracks of one indexed dense or sparse track
-  projected with `gvtrack.iterator(dim = 1)` and `dim = 2` keep to their
-  own chromosomes; a 2D scan over several chromosome pairs could read
-  one of them from the wrong chromosome.
-- `gextract(file = )` and `gtrack.array.extract(file = )` report a
-  failed write, as on a full disk, also for a small file; it was lost.
-- **Behavior fix:**
-  [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md)
-  of the intervals of a 2D track with an iterator of rectangles returns
-  in several processes the `intervalID` it returns in one; it counted
-  from 1 in each process.
+  that is killed or interrupted.
+- Opening a database from many sessions at once no longer leaves its
+  `.db.cache` marked dirty, which made every later session rescan. A
+  lock of it left by a killed session is recognized as stale also when
+  the file server’s clock differs from the host’s.
+- Errors that name a track which is on disk but not known to the
+  session, such as one another session created, say so and suggest
+  [`gdb.reload()`](https://tanaylab.github.io/misha/reference/gdb.reload.md).
+
+Other errors and crashes:
+
+- [`gseq.pwm()`](https://tanaylab.github.io/misha/reference/gseq.pwm.md),
+  [`gseq.kmer()`](https://tanaylab.github.io/misha/reference/gseq.kmer.md)
+  and
+  [`gseq.pwm_edits()`](https://tanaylab.github.io/misha/reference/gseq.pwm_edits.md):
+  `neutral_chars` and `gap_chars` may be in lower case, `spat.min`,
+  `spat.max` and `extend` near the largest integer do not overflow,
+  empty results have the columns of the others, and intervals named by a
+  chromosome alias are clipped at the chromosome end.
+  [`gseq.pwm()`](https://tanaylab.github.io/misha/reference/gseq.pwm.md)
+  takes an integer `spat.factor`.
+- A very large `max_edits` in the edit distance virtual tracks (such as
+  `.Machine$integer.max`) means no limit; it ended the R session.
+- Edits of sequence virtual tracks keep all their bases past the end of
+  a sequence file shorter than its chromosome.
+- [`gvtrack.create()`](https://tanaylab.github.io/misha/reference/gvtrack.create.md)
+  of a potts function accepts `e =` as an argument, and `distance.edge`
+  virtual tracks accept a data frame source with a numeric column, as
+  `distance` does.
 - [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md)
   with an iterator of rectangles and a `band` no longer runs forever
   when the scope is a 2D track or a big intervals set whose last
   interval is outside the band.
-- `gextract(intervals_join = "intervals")` keeps the class of `Date`,
-  `POSIXct` and other such columns.
-- **Behavior fix:** a track expression that holds more than one R
-  expression (`"a; b"`) is an error; only the first was evaluated.
+- [`gintervals.quantiles()`](https://tanaylab.github.io/misha/reference/gintervals.quantiles.md)
+  over a 1D and 2D scope with a 2D iterator returns the 2D intervals
+  also in one process.
+- `gtrack.info(validate = TRUE)` works on indexed 2D tracks.
+- The help of
+  [`ggenome.implant()`](https://tanaylab.github.io/misha/reference/ggenome.implant.md)
+  and
+  [`ggenome.transplant()`](https://tanaylab.github.io/misha/reference/ggenome.transplant.md)
+  describes the `strand` column of the intervals: with a donor database,
+  the sequence of a row with strand -1 is implanted reverse
+  complemented.
 
 #### Performance
+
+Results are unchanged.
 
 - [`gtrack.attr.export()`](https://tanaylab.github.io/misha/reference/gtrack.attr.export.md)
   and
   [`gtrack.ls()`](https://tanaylab.github.io/misha/reference/gtrack.ls.md)
-  with attribute filters read the attributes of many tracks on several
-  threads: over 10 times faster for tracks on a network file system that
-  were not read before.
-- [`gdb.reload()`](https://tanaylab.github.io/misha/reference/gdb.reload.md),
+  with attribute filters are over 10 times faster for tracks on a
+  network file system that were not read before, and
+  [`gdb.reload()`](https://tanaylab.github.io/misha/reference/gdb.reload.md),
   and
   [`gsetroot()`](https://tanaylab.github.io/misha/reference/gdb.init.md)
-  when it has to scan the database, list the directories of tracks on
-  several threads: 2 to 3 times faster on a database of 68,000 tracks on
-  a network file system.
-- [`gintervals.rm()`](https://tanaylab.github.io/misha/reference/gintervals.rm.md)
-  of a small interval set, and saving over one, no longer start a
-  process to remove its file.
-- Functions that take a named interval set
-  ([`gintervals.load()`](https://tanaylab.github.io/misha/reference/gintervals.load.md),
-  the set operations,
-  [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md)
-  and others) no longer look up the names of the owner and the group of
-  its file, which took about 0.5 ms per call where users are listed on a
-  network server.
-- [`gseq.kmer.dist()`](https://tanaylab.github.io/misha/reference/gseq.kmer.dist.md)
-  is several times faster (the whole human genome at `k = 6` in 5 s
-  instead of 37 s); results are unchanged.
-- [`gseq.pwm()`](https://tanaylab.github.io/misha/reference/gseq.pwm.md)
-  starts only as many processes as its sequences are worth, and one for
-  a small input: scoring up to tens of thousands of sequences, as in a
-  loop over a motif library, is several times faster. Results are
-  unchanged.
-- Calls on dense tracks
-  ([`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md),
-  [`gsummary()`](https://tanaylab.github.io/misha/reference/gsummary.md),
-  [`gscreen()`](https://tanaylab.github.io/misha/reference/gscreen.md)
-  and others) and
-  [`gtrack.info()`](https://tanaylab.github.io/misha/reference/gtrack.info.md)
-  start 2-5 times faster in a genome with hundreds of contigs, such as
-  hg38 with its 455.
-- [`gtrack.exists()`](https://tanaylab.github.io/misha/reference/gtrack.exists.md),
-  [`gvtrack.create()`](https://tanaylab.github.io/misha/reference/gvtrack.create.md)
-  and the other functions that take a track name look it up several
-  times faster in a database of many tracks.
-- Writes of track attributes, track variables and the other metadata
-  files are 10-15% faster on a network file system.
-- Calls that do little work (set operations on a few intervals,
+  when it has to scan the database, 2 to 3 times.
+- Small calls have less overhead: calls that name an intervals set or a
+  track, set operations on a few intervals,
   [`gvtrack.create()`](https://tanaylab.github.io/misha/reference/gvtrack.create.md),
-  [`gtrack.info()`](https://tanaylab.github.io/misha/reference/gtrack.info.md))
-  have less fixed overhead.
-- Scattered intervals of dense tracks and of the sequence
-  ([`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md),
-  [`gextract.windows()`](https://tanaylab.github.io/misha/reference/gextract.windows.md),
-  [`gseq.extract()`](https://tanaylab.github.io/misha/reference/gseq.extract.md),
-  [`gseq.onehot()`](https://tanaylab.github.io/misha/reference/gseq.onehot.md))
-  read several times faster when their files are not in the page cache,
-  as on a network file system.
-- A region of a 2D track is read without reading the rest of its
-  chromosome pair, so extracting it takes less time and memory.
-- 2D virtual tracks over a grid or many intervals,
-  [`gextract.matrix()`](https://tanaylab.github.io/misha/reference/gextract.matrix.md),
-  and a 2D track read at the contacts of another are 1.3 to 5 times
-  faster.
-- [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md)
-  and the other scans of a 2D track over scattered 2D intervals read
-  only the contacts the intervals reach, and are many times faster.
-- Scans of a rectangles or points 2D track over its own contacts
-  ([`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md),
-  [`gquantiles()`](https://tanaylab.github.io/misha/reference/gquantiles.md),
-  [`gsummary()`](https://tanaylab.github.io/misha/reference/gsummary.md),
-  [`gcis_decay()`](https://tanaylab.github.io/misha/reference/gcis_decay.md))
-  are several times faster.
-- A 2D track read at the contacts of another 2D track, or through
-  shifted 2D virtual tracks, takes up to a fifth less time.
-- [`gtrack.import()`](https://tanaylab.github.io/misha/reference/gtrack.import.md)
-  reads, unzips and writes a file a block at a time: its memory no
-  longer grows with the file, and compressed text is not unzipped to
-  disk first.
-- [`gvtrack.filter()`](https://tanaylab.github.io/misha/reference/gvtrack.filter.md)
-  with the name of an intervals set reads the set once per session, not
-  at every call, while its file is unchanged.
-- `pwm.edit_distance.lse` and `pwm.edit_distance.lse.pos` virtual tracks
-  are several times faster; the values are unchanged.
-- `kmer.count`, `kmer.frac`, `masked.count` and `masked.frac` virtual
-  tracks are 1.3 to 6 times faster; the values are unchanged.
-- A single `avg`, `nearest`, `min` or `max` virtual track of a dense
-  track with `sshift`/`eshift` wider than the iterator’s step is
-  computed from the previous window instead of reading each window
-  whole: 7 to 11 times faster for a 10 kb window over 20 bp bins; the
-  values are unchanged.
+  [`gtrack.info()`](https://tanaylab.github.io/misha/reference/gtrack.info.md),
+  and writes of attributes and track variables. Calls on dense tracks
+  start 2 to 5 times faster in a genome with hundreds of contigs, such
+  as hg38 with its 455.
 - Multitasked scans
   ([`gsummary()`](https://tanaylab.github.io/misha/reference/gsummary.md),
   [`gdist()`](https://tanaylab.github.io/misha/reference/gdist.md),
   [`gquantiles()`](https://tanaylab.github.io/misha/reference/gquantiles.md),
   [`gscreen()`](https://tanaylab.github.io/misha/reference/gscreen.md)
-  and others) are 15 to 25% faster; results are unchanged.
-- `gextract(file = )` writes a tab-delimited file 1.5 to 4 times faster;
-  the file is unchanged.
+  and others) are 15 to 25% faster, and `gextract(file = )` writes a
+  tab-delimited file 1.5 to 4 times faster.
+- Scattered intervals of dense tracks and of the sequence
+  ([`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md),
+  [`gextract.windows()`](https://tanaylab.github.io/misha/reference/gextract.windows.md),
+  [`gseq.extract()`](https://tanaylab.github.io/misha/reference/gseq.extract.md),
+  [`gseq.onehot()`](https://tanaylab.github.io/misha/reference/gseq.onehot.md))
+  read several times faster when their files are not in the page cache.
+- [`gextract()`](https://tanaylab.github.io/misha/reference/gextract.md)
+  and the other scans of a 2D track over scattered intervals read only
+  the contacts the intervals reach, and are many times faster with less
+  memory. Scans of a 2D track over its own contacts are several times
+  faster, and 2D virtual tracks,
+  [`gextract.matrix()`](https://tanaylab.github.io/misha/reference/gextract.matrix.md)
+  and a 2D track read at the contacts of another 1.3 to 5 times.
+- [`gseq.kmer.dist()`](https://tanaylab.github.io/misha/reference/gseq.kmer.dist.md)
+  is several times faster (the whole human genome at `k = 6` in 5 s
+  instead of 37 s), and so is
+  [`gseq.pwm()`](https://tanaylab.github.io/misha/reference/gseq.pwm.md)
+  of up to tens of thousands of sequences, as in a loop over a motif
+  library.
+- `pwm.edit_distance.lse` and `pwm.edit_distance.lse.pos` virtual tracks
+  are several times faster, and `kmer.count`, `kmer.frac`,
+  `masked.count` and `masked.frac` 1.3 to 6 times.
+- A single `avg`, `nearest`, `min` or `max` virtual track of a dense
+  track with `sshift`/`eshift` wider than the iterator’s step is 7 to 11
+  times faster for a 10 kb window over 20 bp bins.
+- [`gvtrack.filter()`](https://tanaylab.github.io/misha/reference/gvtrack.filter.md)
+  with the name of an intervals set reads the set once per session while
+  its file is unchanged.
+- [`gtrack.import()`](https://tanaylab.github.io/misha/reference/gtrack.import.md)
+  reads, unzips and writes a file a block at a time: its memory no
+  longer grows with the file, and compressed text is not unzipped to
+  disk first.
 
 ## misha 5.24.0
 
