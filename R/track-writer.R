@@ -576,7 +576,7 @@ print.gtrack.writer <- function(x, ...) {
                     }
                     moved[i] <- TRUE
                 }
-                ids[i] <- .Call("C_gfile_ids", staging[i], PACKAGE = "misha")
+                ids[i] <- .Call(C_gfile_ids, staging[i])
                 if (!.gtrack.writer.rename(staging[i], finals[i])) {
                     stop(sprintf("Failed to rename %s -> %s", staging[i], finals[i]), call. = FALSE)
                 }
@@ -621,7 +621,7 @@ print.gtrack.writer <- function(x, ...) {
 .gtrack.writer.rollback <- function(tracks, finals, asides, moved, published, ids) {
     kept <- character(0)
     for (i in which(published | moved)) {
-        if (published[i] && identical(.Call("C_gfile_ids", finals[i], PACKAGE = "misha"), ids[i])) {
+        if (published[i] && identical(.Call(C_gfile_ids, finals[i]), ids[i])) {
             .gdb.trash(finals[i])
         }
         if (moved[i] && .gtrack.writer.exists(asides[i])) {

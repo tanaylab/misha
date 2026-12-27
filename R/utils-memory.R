@@ -78,7 +78,7 @@ calculate_optimal_gmax_data_size <- function(sys_mem) {
 # at most the CPU limit of its cgroup (a container's --cpus). parallel::detectCores() counts all the CPUs of
 # the node. proc_dir and sys_root: the files the cgroup limit is read from, given by tests (see CpuCount.h).
 .process_cpu_count <- function(proc_dir = NULL, sys_root = "") {
-    .Call("gprocess_cpu_count", proc_dir, sys_root)
+    .Call(gprocess_cpu_count, proc_dir, sys_root)
 }
 
 # The default of gmax.processes, from the cores this process may use (cpus) and those of the node (NA: not
@@ -106,7 +106,7 @@ calculate_optimal_gmax_data_size <- function(sys_mem) {
 # cgroup and the ancestors of it (v1 memory.limit_in_bytes, v2 memory.max), where that is lower than the RAM;
 # 0 otherwise. proc_dir and sys_root as for .process_cpu_count().
 .process_memory_limit <- function(proc_dir = NULL, sys_root = "") {
-    .Call("gprocess_memory_limit", proc_dir, sys_root)
+    .Call(gprocess_memory_limit, proc_dir, sys_root)
 }
 
 # The default of gmax.data.size. Under a memory limit (0: none), at most 70% of it over the processes of
@@ -127,13 +127,13 @@ calculate_optimal_gmax_data_size <- function(sys_mem) {
 # result of func, which take record_bytes bytes each while it is made in R, need more memory than is left:
 # ConfigurationManager::verify_memory_now() in C++. Nothing without a limit.
 .gverify_memory <- function(func, num_records, record_bytes, unit = "intervals") {
-    invisible(.Call("gverify_memory", func, as.numeric(num_records), as.numeric(record_bytes), unit))
+    invisible(.Call(gverify_memory, func, as.numeric(num_records), as.numeric(record_bytes), unit))
 }
 
 # The most rows of record_bytes bytes that a call may hold: options(gmax.data.size), or fewer under a memory
 # limit of the job, as many as fit into share of what is left of it
 .gmax_rows <- function(record_bytes, share = 1) {
-    .Call("gmax_rows", as.numeric(record_bytes), as.numeric(share))
+    .Call(gmax_rows, as.numeric(record_bytes), as.numeric(share))
 }
 
 #' Format bytes as human-readable string

@@ -631,10 +631,10 @@ test_that("a bigwig export that fails after opening its file keeps the file alre
     expect_identical(list.files(dir, all.files = TRUE, no.. = TRUE), "x.bw")
 
     # a write that fails inside create() (as on a full disk)
-    withr::defer(.Call("C_test_file_size_limit", -1))
-    .Call("C_test_file_size_limit", 100)
+    withr::defer(.Call(C_test_file_size_limit, -1))
+    .Call(C_test_file_size_limit, 100)
     msg <- tryCatch(gtrack.export_bigwig("dense_track", f), error = function(e) conditionMessage(e))
-    .Call("C_test_file_size_limit", -1)
+    .Call(C_test_file_size_limit, -1)
     expect_match(msg, "Failed to write to bigWig file")
     expect_equal(readLines(f), "keep me")
     expect_identical(list.files(dir, all.files = TRUE, no.. = TRUE), "x.bw")

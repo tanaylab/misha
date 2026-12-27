@@ -93,7 +93,7 @@ test_that("the lock files are those PyMisha locks, in the directory of the attri
     expect_equal(gintervals.ls(), c("big", "small"))
 
     # a linked file: where the link leads
-    lock_path <- function(path) .Call("C_gattributes_lock_path", path, PACKAGE = "misha")
+    lock_path <- function(path) .Call(C_gattributes_lock_path, path)
     link <- file.path(db, "tracks/linked.iattr")
     file.symlink("sp.track/x.y.iattr", link)
     expect_equal(lock_path(link), file.path(db, "tracks/sp.track/.iattr.lock"))

@@ -222,8 +222,6 @@ SEXP C_gsynth_replace_kmer(SEXP _target, SEXP _replacement, SEXP _intervals,
         }
         // output_format == 2: vector mode, no file to open
 
-        size_t total_replacements = 0;
-
         // Process each chromosome's intervals
         for (int chromid = 0; chromid < num_chroms; ++chromid) {
             const vector<GInterval>& intervals = intervals_per_chrom[chromid];
@@ -251,8 +249,7 @@ SEXP C_gsynth_replace_kmer(SEXP _target, SEXP _replacement, SEXP _intervals,
                 seqfetch.read_interval(read_interval, chromkey, seq);
 
                 // Perform iterative replacement
-                size_t num_replaced = replace_kmer_iterative(seq, target, replacement);
-                total_replacements += num_replaced;
+                replace_kmer_iterative(seq, target, replacement);
 
                 // Write output based on format
                 if (output_format == 2) {

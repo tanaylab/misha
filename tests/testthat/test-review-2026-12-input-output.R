@@ -1,8 +1,8 @@
 # Failed writes, damaged input files and unusual arguments of the import, export and sequence functions
 
 file_size_limit <- function(bytes, code) {
-    .Call("C_test_file_size_limit", as.numeric(bytes))
-    on.exit(.Call("C_test_file_size_limit", -1))
+    .Call(C_test_file_size_limit, as.numeric(bytes))
+    on.exit(.Call(C_test_file_size_limit, -1))
     code
 }
 

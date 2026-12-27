@@ -37,7 +37,7 @@
 # 1 when the lock was taken for the holder `token`, 0 when another process holds it, 2 when this
 # process holds it already
 .gdb.publish_trylock <- function(lock, token) {
-    .gwith_umask(.Call("C_gpublish_trylock", lock, token, PACKAGE = "misha"))
+    .gwith_umask(.Call(C_gpublish_trylock, lock, token))
 }
 
 # Evaluates `expr` under the locks of the namespaces of `paths`. The locks are released when it
@@ -90,7 +90,7 @@
 # Releases the locks of a handle; releasing them again, or a lock that was not obtained, does nothing.
 .gdb.publish_unlock <- function(handle) {
     for (lock in handle$locks) {
-        .Call("C_gpublish_unlock", lock, handle$token, PACKAGE = "misha")
+        .Call(C_gpublish_unlock, lock, handle$token)
     }
     handle$locks <- character(0)
     invisible()
@@ -137,7 +137,7 @@
 # attributes of tracks are locked where they are written, in C++ (gset_tracks_attrs).
 # The conversion of a big interval set to the indexed format holds these locks too (.gdb.with_conversion_lock).
 .gdb.with_attributes_lock <- function(path, expr) {
-    .gdb.with_lock_file(.Call("C_gattributes_lock_path", path, PACKAGE = "misha"), "Another process keeps the lock of the attributes", expr)
+    .gdb.with_lock_file(.Call(C_gattributes_lock_path, path), "Another process keeps the lock of the attributes", expr)
 }
 
 # Evaluates `expr`, which converts the big interval set at `set_dir` to the indexed format, under the locks
@@ -154,7 +154,7 @@
         })
     }
     parent <- sub("\\.interv$", ".iattr", set_dir)
-    if (.gdb.may_lock(.Call("C_gattributes_lock_path", parent, PACKAGE = "misha"))) {
+    if (.gdb.may_lock(.Call(C_gattributes_lock_path, parent))) {
         .gdb.with_attributes_lock(parent, convert())
     } else {
         convert()
@@ -165,7 +165,7 @@
 # not lock a file that can only be read)
 .gdb.may_lock <- function(lock) {
     token <- sprintf("%d%s", Sys.getpid(), basename(tempfile("")))
-    on.exit(.Call("C_gpublish_unlock", lock, token, PACKAGE = "misha"))
+    on.exit(.Call(C_gpublish_unlock, lock, token))
     tryCatch(
         {
             .gdb.publish_trylock(lock, token)

@@ -1,4 +1,12 @@
+# Calls a C++ entry point, given as a string or as its registered symbol, with the other arguments.
+# misha's library finds no routine by its name (R_forceSymbols), so a string is looked up among the
+# symbols that useDynLib() defines in the namespace.
 .gcall <- function(...) {
+    if (is.character(..1)) {
+        routine <- get(..1, envir = topenv(), inherits = FALSE)
+        return((function(name, ...) .gcall(routine, ...))(...))
+    }
+
     # The number of misha calls running in this process (this one not counted): above zero, this
     # call is nested in another one, made by R code that the outer call runs (a track expression,
     # the FUN of gintervals.mapply), in the parent or in one of its kids. Kept in R, and restored
@@ -17,7 +25,7 @@
     invisible(list(...))
     depth <- .gcall_depth()
     if (depth == 0L) {
-        .Call("C_lifetime_repair")
+        .Call(C_lifetime_repair)
     }
     on.exit(assign(".GCALL_DEPTH", depth, envir = .misha), add = TRUE)
     assign(".GCALL_DEPTH", depth + 1L, envir = .misha)
@@ -35,19 +43,19 @@
     # happen on the way out of an error or an interrupt too, or the outer call loses
     # its own diagnostics and inherits whatever the failed inner call had queued.
     outer <- .gtake_pending_diagnostics()
-    outer_write_error <- .Call("C_take_write_error", NULL)
+    outer_write_error <- .Call(C_take_write_error, NULL)
     completed <- FALSE
     on.exit(
         {
             # Random numbers the call drew advance .Random.seed, as an R function's draws do
             # (rdb::r_unif_rand); otherwise R's next draw would repeat them.
-            .Call("C_save_rng_state")
+            .Call(C_save_rng_state)
             mine <- .gtake_pending_diagnostics()
             # A file the call failed to finish writing (see BufferedFile::write_error): the
             # final flush happens when C++ closes the file, often in a destructor that cannot
             # raise anything. Taken on every exit, so a failed call does not leave it behind
             # for the next one; an outer call's (this one is nested in it) is put back.
-            write_error <- .Call("C_take_write_error", outer_write_error)
+            write_error <- .Call(C_take_write_error, outer_write_error)
             if (length(outer)) {
                 assign(".GPENDING.DIAGNOSTICS", outer, envir = .misha)
             }
@@ -87,7 +95,7 @@
                 pskill(Sys.getpid(), SIGKILL)
             }
             # a Ctrl-C that came as the call ended: raised here, not wherever R looks next
-            .Call("C_check_user_interrupt")
+            .Call(C_check_user_interrupt)
         },
         interrupt = function(interrupt) {
             stop("Command interrupted!", call. = FALSE)
@@ -162,7 +170,7 @@
 # (replace_file() in src/ReplaceFile.cpp): a write that fails raises an error naming the file and
 # leaves the old one as it was.
 .greplace_file <- function(path, data) {
-    why <- .gwith_umask(.Call("C_greplace_file", path, data, PACKAGE = "misha"))
+    why <- .gwith_umask(.Call(C_greplace_file, path, data))
     if (!is.null(why)) {
         stop(sprintf("Failed to write %s: %s", path, why), call. = FALSE)
     }
@@ -189,17 +197,17 @@
     if (file.exists(dest) && file.access(dest, 2) != 0) {
         check("permission denied")
     }
-    in_place <- isFALSE(.Call("C_gfile_is_regular", dest, PACKAGE = "misha")) || (file.exists(dest) && file.access(dirname(dest), 2) != 0)
+    in_place <- isFALSE(.Call(C_gfile_is_regular, dest)) || (file.exists(dest) && file.access(dirname(dest), 2) != 0)
     tmp <- if (in_place) dest else file.path(dirname(dest), .gdb.staging_name(basename(dest)))
     writer <- NULL
     done <- FALSE
     on.exit(if (!done) {
-        if (typeof(writer) == "externalptr") try(.Call("C_gtext_close", writer), silent = TRUE)
+        if (typeof(writer) == "externalptr") try(.Call(C_gtext_close, writer), silent = TRUE)
         if (!in_place) unlink(tmp)
     })
-    writer <- check(.gwith_umask(.Call("C_gtext_open", tmp, gz)))
-    write(function(text) check(.Call("C_gtext_write", writer, text)))
-    check(.Call("C_gtext_close", writer))
+    writer <- check(.gwith_umask(.Call(C_gtext_open, tmp, gz)))
+    write(function(text) check(.Call(C_gtext_write, writer, text)))
+    check(.Call(C_gtext_close, writer))
     if (!in_place) {
         .gkeep_file_mode(dest, tmp)
         if (!suppressWarnings(file.rename(tmp, dest))) {
@@ -265,7 +273,7 @@
 # shipped. Internal and unexported: it exists so tests can assert on the invariant itself
 # rather than on a side effect of it.
 .glifetime_counters <- function() {
-    .Call("C_lifetime_counters")
+    .Call(C_lifetime_counters)
 }
 
 # The number of .gcall()s running in this process (see .gcall)
@@ -596,7 +604,8 @@
 #' gdb.init_examples()
 #' \donttest{
 #' outdir <- tempdir()
-#' gwget("ftp://hgdownload.soe.ucsc.edu/goldenPath/hg19/chromosomes/md5sum.txt", path = outdir)
+#' # try(): the server may not answer
+#' try(gwget("ftp://hgdownload.soe.ucsc.edu/goldenPath/hg19/chromosomes/md5sum.txt", path = outdir))
 #' }
 #'
 #' @export gwget

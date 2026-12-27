@@ -261,7 +261,7 @@ gseq.extract <- function(intervals = NULL, pad = FALSE, mask = NULL) {
     if (!nrow(spans)) {
         return(seqs)
     }
-    .Call("C_gseq_mask_strings", seqs, as.integer(spans$row), as.numeric(spans$from), as.numeric(spans$to))
+    .Call(C_gseq_mask_strings, seqs, as.integer(spans$row), as.numeric(spans$from), as.numeric(spans$to))
 }
 
 .gseq_check_mask <- function(mask) {

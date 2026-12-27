@@ -139,7 +139,8 @@ bool TextLines::read_line(char *&line, size_t &len, bool &terminated)
 		// Keep the partial line and read more after it; one byte stays free for a NUL
 		size_t left = m_end - m_pos;
 
-		memmove(m_buf.data(), m_buf.data() + m_pos, left);
+		if (left)
+			memmove(m_buf.data(), m_buf.data() + m_pos, left);
 		if (m_buf.size() < left + BLOCK_SIZE + 1)
 			m_buf.resize(left + BLOCK_SIZE + 1);
 		m_pos = 0;

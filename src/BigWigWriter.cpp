@@ -118,7 +118,8 @@ struct State {
 			TGLError<BigWigWriter>(BigWigWriter::BAD_STATE, "Invalid bigWig writer state");
 
 		sizes.resize(h.num_chroms);
-		memcpy(sizes.data(), p, h.num_chroms * 4);
+		if (h.num_chroms)
+			memcpy(sizes.data(), p, h.num_chroms * 4);
 		p += h.num_chroms * 4;
 
 		names.resize(h.num_chroms);
@@ -134,7 +135,8 @@ struct State {
 		if ((uint64_t)(end - p) != h.num_leaves * sizeof(Leaf))
 			TGLError<BigWigWriter>(BigWigWriter::BAD_STATE, "Invalid bigWig writer state");
 		leaves.resize(h.num_leaves);
-		memcpy(leaves.data(), p, h.num_leaves * sizeof(Leaf));
+		if (h.num_leaves)
+			memcpy(leaves.data(), p, h.num_leaves * sizeof(Leaf));
 	}
 
 	void serialize(vector<char> &buf)

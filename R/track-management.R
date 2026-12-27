@@ -7,7 +7,7 @@
 .gtrack_listed <- function(names) {
     gtracks <- get("GTRACKS", envir = .misha)
     if (is.character(names) && length(names) == 1L && is.character(gtracks)) {
-        listed <- .Call("C_gtrack_listed", names, gtracks, PACKAGE = "misha")
+        listed <- .Call(C_gtrack_listed, names, gtracks)
         if (!is.null(listed)) {
             return(listed)
         }

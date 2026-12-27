@@ -310,7 +310,6 @@ SEXP C_gsynth_train(SEXP _chrom_ids, SEXP _chrom_starts, SEXP _chrom_ends,
         progress.init(total_range, 1000000);
 
         // Statistics
-        uint64_t total_valid = 0;
         uint64_t total_masked = 0;
         uint64_t total_n = 0;
 
@@ -410,9 +409,6 @@ SEXP C_gsynth_train(SEXP _chrom_ids, SEXP _chrom_starts, SEXP _chrom_ends,
                         context_idx, next_base_idx, k,
                         revcomp_context_idx, revcomp_next_idx);
                     model.increment_count(bin_idx, revcomp_context_idx, revcomp_next_idx);
-
-                    // Count as 2 k-mers (forward + reverse complement)
-                    total_valid += 2;
                 }
             }
 

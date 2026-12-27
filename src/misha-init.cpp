@@ -391,8 +391,9 @@ static const R_CallMethodDef CallEntries[] = {
 extern "C" void attribute_visible R_init_misha(DllInfo *dll)
 {
     R_registerRoutines(dll, NULL, CallEntries, NULL, NULL);
-    // Symbols stay reachable by name (.Call("gextract", ...)); only the arity check and
-    // the restriction to the table above are switched on. R_forceSymbols() is
-    // deliberately not set: every call site in R/ names its routine with a string.
+    // R code reaches the routines of the table above, and only them, by the symbols that
+    // useDynLib(misha, .registration = TRUE) defines in the namespace: .Call("gextract", ...)
+    // is an error, .gcall("C_gextract", ...) looks the symbol up. CRAN's checks ask for both settings.
     R_useDynamicSymbols(dll, FALSE);
+    R_forceSymbols(dll, TRUE);
 }

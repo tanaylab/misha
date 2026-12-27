@@ -22,8 +22,8 @@ local_metadata_db <- function(env = parent.frame()) {
 }
 
 with_limit <- function(bytes, code) {
-    .Call("C_test_file_size_limit", as.numeric(bytes))
-    on.exit(.Call("C_test_file_size_limit", -1))
+    .Call(C_test_file_size_limit, as.numeric(bytes))
+    on.exit(.Call(C_test_file_size_limit, -1))
     code
 }
 

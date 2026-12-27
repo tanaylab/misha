@@ -77,12 +77,6 @@ static void write_fasta(ofstream& ofs, const string& chrom_name,
     }
 }
 
-// Overload kept for internal call sites that don't care about .fai.
-static inline void write_fasta(ofstream& ofs, const string& chrom_name,
-                                const vector<char>& seq, int line_width = 60) {
-    write_fasta(ofs, chrom_name, seq, line_width, 0, nullptr);
-}
-
 /**
  * Helper: Stops with the error of a failed write of written_path (the FASTA output or its .fai;
  * err: errno of the failure, 0 if unknown), after removing the .fai next to the FASTA output,

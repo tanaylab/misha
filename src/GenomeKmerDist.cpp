@@ -119,9 +119,6 @@ SEXP C_gseq_kmer_dist(SEXP _intervals, SEXP _k, SEXP _mask, SEXP _envir) {
         // Initialize counts
         const int8_t *codes = base_codes();
         vector<uint64_t> counts(num_kmers, 0);
-        uint64_t total_valid = 0;
-        uint64_t total_masked = 0;
-        uint64_t total_n = 0;
 
         // Process each interval
         for (intervals->begin_iter(); !intervals->isend(); intervals->next()) {
@@ -183,17 +180,14 @@ SEXP C_gseq_kmer_dist(SEXP _intervals, SEXP _k, SEXP _mask, SEXP _envir) {
                 if (has_mask &&
                     (is_position_masked(genome_pos, mask_ivs, mask_cursor) ||
                      (mask_cursor < mask_ivs.size() && mask_ivs[mask_cursor].start < genome_pos + k))) {
-                    ++total_masked;
                     continue;
                 }
 
                 if (num_valid < k) {
-                    ++total_n;
                     continue;
                 }
 
                 ++counts[kmer_idx];
-                ++total_valid;
             }
 
             progress.report(iv.end - iv.start);
