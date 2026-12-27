@@ -1,7 +1,7 @@
 # misha 5.25.1
 
 * `gseq.onehot(codes = TRUE)` returns one code per base (A, C, G, T as 0 to 3, anything else 4) as an N x L matrix, a quarter of the size of the one-hot array.
-* **Behavior fix:** `gseq.onehot()`, `gextract.windows()` and `gseq.edit.transplant()` refuse a strand that is not -1, 0, 1, "+", "-", ".", "*" or "", as `gseq.extract()` does; they read any other value, `NA` included, as the plus strand. A column whose name only starts with `strand` (`strand_bias`) is no longer taken as the strand, also in `gseq.extract()` with a `mask`, which masked the wrong bases. Run calls on such intervals again.
+* **Behavior fix:** `gseq.onehot()`, `gextract.windows()` and `gseq.edit.transplant()` refuse a strand that is not -1, 0, 1, "+", "-", ".", "*" or "", as `gseq.extract()` does; they used to read any other value, `NA` included, as the plus strand. A column whose name only starts with `strand` (`strand_bias`) is no longer taken as the strand, also in `gseq.extract()` with a `mask`, which masked the wrong bases. Run calls on such intervals again.
 * `gextract.windows()` warns when it drops a column of the intervals: one named `index`, `set`, `signal_start` or `signal_end`, whose name the result uses, or the second of two columns with the same name.
 
 # misha 5.25.0
