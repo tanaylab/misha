@@ -104,6 +104,49 @@ test_that("gseq.onehot checks its input", {
     expect_error(gseq.onehot(data.frame(chrom = "chrZ", start = 0, end = 10)))
 })
 
+# the base codes of gseq.onehot(codes = TRUE), from its one-hot array
+codes_ref <- function(x, dtype = "integer") {
+    x <- array(as.integer(x), dim(x))
+    res <- 4L - 4L * x[, 1, ] - 3L * x[, 2, ] - 2L * x[, 3, ] - x[, 4, ]
+    res <- matrix(res, nrow = dim(x)[1])
+    storage.mode(res) <- dtype
+    res
+}
+
+test_that("gseq.onehot(codes = TRUE) of strings: lowercase, N, IUPAC codes and gaps", {
+    expect_identical(gseq.onehot("AcGTN", codes = TRUE), matrix(as.raw(0:4), nrow = 1))
+    seqs <- c("ACGTNRYacgtn-.", "tttTTTgggGGa*a")
+    for (dtype in c("raw", "integer", "double")) {
+        expect_identical(gseq.onehot(seqs, dtype = dtype, codes = TRUE), codes_ref(gseq.onehot(seqs), dtype))
+    }
+    expect_identical(gseq.onehot(character(0), codes = TRUE), matrix(raw(0), 0, 0))
+    expect_identical(dim(gseq.onehot(c("", ""), codes = TRUE)), c(2L, 0L))
+    expect_error(gseq.onehot(c("ACGT", "ACG"), codes = TRUE), "same length")
+    expect_error(gseq.onehot(NA_character_, codes = TRUE), "NA")
+})
+
+test_that("gseq.onehot(codes = TRUE) of intervals: strand, pad and mask", {
+    len1 <- gintervals.all()$end[1]
+    iv <- rbind(windows_iv(60, 101, seed = 60427), data.frame(
+        chrom = "chr1", start = c(-50, len1 - 70, len1 + 5, 10000), end = c(51, len1 + 31, len1 + 106, 10101)
+    ))
+    iv$strand <- rep(c(1, -1), 32)
+    mask <- data.frame(chrom = "chr1", start = c(0, 10010, len1 - 20), end = c(20, 10030, len1))
+    for (dtype in c("raw", "integer", "double")) {
+        expect_identical(gseq.onehot(iv, pad = TRUE, dtype = dtype, codes = TRUE), codes_ref(gseq.onehot(iv, pad = TRUE), dtype))
+        x <- gseq.onehot(iv, pad = TRUE, dtype = dtype, mask = mask, codes = TRUE)
+        expect_identical(x, codes_ref(gseq.onehot(iv, pad = TRUE, mask = mask), dtype))
+    }
+    expect_false(identical(x, gseq.onehot(iv, pad = TRUE, dtype = "double", codes = TRUE)))
+    # intervals and their strings
+    expect_identical(gseq.onehot(iv, pad = TRUE, codes = TRUE), gseq.onehot(gseq.extract(iv, pad = TRUE), codes = TRUE))
+    expect_error(gseq.onehot(iv, codes = TRUE), "runs past")
+    expect_identical(.glifetime_counters(), c(ref_count = 0L, protect_count = 0L))
+    expect_identical(dim(gseq.onehot(iv[1, ], codes = TRUE)), c(1L, 101L))
+    expect_error(gseq.onehot(iv, codes = NA), "codes must be TRUE or FALSE")
+    expect_error(gseq.onehot(iv, codes = c(TRUE, TRUE)), "codes must be TRUE or FALSE")
+})
+
 test_that("gextract.windows centres the windows and matches gseq.onehot and gextract.matrix", {
     iv <- windows_iv(50, 1, seed = 11)
     iv$end <- iv$start + sample(1:400, nrow(iv), replace = TRUE)
@@ -259,6 +302,94 @@ test_that("gextract.windows keeps the strand of a set when other sets have none,
     expect_null(read(list(cbind(pos, score = 1), neg))$intervals$score)
 })
 
+test_that("a strand that is not a strand is an error, as in gseq.extract", {
+    iv <- gintervals(1, c(10000, 20000), c(10012, 20012))
+    good <- cbind(iv, strand = c(1, -1))
+    for (bad in list("-1", "minus", NA_character_, factor("rev"), 5, 0.5, NA_real_, TRUE)) {
+        x <- cbind(iv, strand = bad)
+        expect_error(gseq.extract(x))
+        expect_error(gseq.onehot(x), "strand")
+        expect_error(gextract.windows(x, width = 100), "strand")
+        expect_error(gextract.windows(x, tracks = "dense_track", width = 100, sequence = FALSE), "strand")
+        expect_error(gextract.windows(list(good, x), width = 100), "strand")
+        expect_error(gseq.edit.transplant(iv, x), "strand")
+        # not read
+        expect_identical(gextract.windows(x, width = 100, use_strand = FALSE)$x, gextract.windows(iv, width = 100)$x)
+    }
+    # nor in a list of sets, whose strands are put in one form; with use_strand the error names the set
+    plain <- gextract.windows(list(a = iv, b = iv), width = 100)$x
+    for (bad in list(NA, "bad", NA_character_, factor("rev"), 5, NA_real_, TRUE)) {
+        for (first in list(c(1, -1), c("+", "-"))) {
+            sets <- list(a = cbind(iv, strand = first), b = cbind(iv, strand = bad))
+            expect_identical(gextract.windows(sets, width = 100, use_strand = FALSE)$x, plain)
+            expect_error(gextract.windows(sets, width = 100), "Set b: .*strand")
+        }
+    }
+    # a set without rows has no strand to refuse
+    none <- data.frame(chrom = character(0), start = numeric(0), end = numeric(0), strand = logical(0))
+    for (use in c(TRUE, FALSE)) {
+        w <- gextract.windows(list(a = good, b = none), width = 100, use_strand = use)
+        expect_identical(w$x, gextract.windows(good, width = 100, use_strand = use)$x)
+    }
+    for (plus in list(1, 0, 1L, "+", ".", "*", "", factor("+"))) {
+        expect_identical(gseq.onehot(cbind(iv, strand = plus)), gseq.onehot(iv))
+    }
+    for (minus in list(-1, -1L, "-", factor("-"))) {
+        expect_identical(gseq.onehot(cbind(iv, strand = minus)), gseq.onehot(cbind(iv, strand = -1)))
+    }
+})
+
+test_that("a column whose name only starts with 'strand' is not the strand", {
+    iv <- gintervals(1, c(10000, 20000), c(10012, 20012))
+    other <- cbind(iv, strand_bias = c(-1, 0.3))
+    mask <- gintervals(1, 10000, 10004)
+    expect_identical(gseq.onehot(other), gseq.onehot(iv))
+    expect_identical(gseq.onehot(other, mask = mask), gseq.onehot(iv, mask = mask))
+    expect_identical(gseq.extract(other, mask = mask), gseq.extract(iv, mask = mask))
+    expect_identical(gseq.edit.transplant(iv, other), gseq.edit.transplant(iv, iv))
+    w <- gextract.windows(other, tracks = "dense_track", width = 100, binsize = 10)
+    ref <- gextract.windows(iv, tracks = "dense_track", width = 100, binsize = 10)
+    expect_identical(w$x, ref$x)
+    expect_identical(w$y, ref$y)
+    expect_null(w$intervals[["strand"]])
+    expect_identical(w$intervals$strand_bias, c(-1, 0.3))
+})
+
+test_that("gextract.windows warns of the caller's columns that it drops", {
+    iv <- gintervals(1, c(10000, 20000), c(10001, 20001))
+    windows <- function(x, ...) gextract.windows(x, width = 100, ...)
+    # the columns that the message names, all in one warning
+    dropped <- function(expr) {
+        messages <- character(0)
+        withCallingHandlers(expr, warning = function(w) {
+            messages <<- c(messages, conditionMessage(w))
+            invokeRestart("muffleWarning")
+        })
+        if (!length(messages)) {
+            return(NULL)
+        }
+        expect_length(messages, 1)
+        regmatches(messages, gregexpr("'[^']+'", messages))[[1]]
+    }
+    own <- cbind(iv, index = 5:6, set = "s", signal_start = 1, signal_end = 2, score = 3)
+    expect_identical(dropped(windows(own)), c("'index'", "'set'"))
+    expect_identical(dropped(windows(own, tracks = "dense_track")), c("'index'", "'set'", "'signal_start'", "'signal_end'"))
+    expect_identical(suppressWarnings(windows(own))$intervals$signal_start, c(1, 1))
+    expect_identical(dropped(windows(list(own, iv))), c("'index'", "'set'"))
+
+    twice <- cbind(iv, a = 1:2, b = 3:4)
+    names(twice)[5] <- "a"
+    expect_identical(dropped(windows(twice)), "'a'")
+    expect_null(dropped(windows(list(iv, twice)))) # 'a' is not in every set
+    expect_identical(dropped(windows(list(twice, cbind(iv, a = 1)))), "'a'")
+    expect_identical(suppressWarnings(windows(twice))$intervals$a, 1:2)
+
+    # nothing of the caller's is lost
+    plain <- cbind(iv, strand = c(1, -1), score = 1)
+    expect_null(dropped(windows(plain, tracks = "dense_track")))
+    expect_null(dropped(windows(list(pos = plain, neg = iv), tracks = "dense_track")))
+})
+
 test_that("gextract.windows checks its arguments and handles no windows", {
     iv <- gintervals(1, 1000, 1001)
     expect_error(gextract.windows(iv), "Usage")
@@ -287,7 +418,7 @@ test_that("gseq.onehot leaves the lifetime counters balanced, on errors too", {
     expect_identical(.glifetime_counters(), c(ref_count = 0L, protect_count = 0L))
     expect_error(gseq.onehot(c("ACGT", "AC")), "same length")
     expect_identical(.glifetime_counters(), c(ref_count = 0L, protect_count = 0L))
-    expect_error(.gcall("C_gseq_onehot", "chrNope", 0, 10, FALSE, FALSE, 0L, NULL, NULL, NULL, .misha_env()), "does not exist")
+    expect_error(.gcall("C_gseq_onehot", "chrNope", 0, 10, FALSE, FALSE, 0L, FALSE, NULL, NULL, NULL, .misha_env()), "does not exist")
     expect_identical(.glifetime_counters(), c(ref_count = 0L, protect_count = 0L))
 })
 

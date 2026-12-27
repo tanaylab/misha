@@ -1,8 +1,11 @@
 ## R CMD check results
 
+The checks of this section, the test environments and the reverse dependency below are those
+of 5.25.0. They have not been repeated for 5.25.1.
+
 0 errors | 0 warnings | 1 note
 
-* Version jumps in minor (submitted: 5.25.0, existing: 5.11.23).
+* Version jumps in minor (submitted: 5.25.1, existing: 5.11.23).
   The versions between were released on GitHub only.
 
 ## Changes
@@ -25,8 +28,8 @@
 
 ## Reverse dependencies
 
-shaman is the one reverse dependency on CRAN. One test of shaman 2.1.1 fails with this
-version: it compares the coordinates in an error message, and misha now cuts the 2D
+shaman is the one reverse dependency on CRAN. One test of shaman 2.1.1 fails with
+5.25.0: it compares the coordinates in an error message, and misha now cuts the 2D
 intervals at a band one base shorter (a bug fix, see NEWS.md). The functions of shaman are
 not affected. We also maintain shaman; a version whose test accepts both is submitted first.
 

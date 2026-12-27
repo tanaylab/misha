@@ -8,7 +8,8 @@ gseq.onehot(
   x = NULL,
   pad = FALSE,
   dtype = c("raw", "integer", "double"),
-  mask = NULL
+  mask = NULL,
+  codes = FALSE
 )
 }
 \arguments{
@@ -30,9 +31,13 @@ bases are the same genome positions, reverse complemented with the rest.
 Only for intervals. A row with an NA start or end is an error;
 \code{end = Inf} masks to the chromosome end. Fractional coordinates are
 rounded down and a negative one is 0.}
+
+\item{codes}{if TRUE, return one code per base (0 to 4) instead of the
+one-hot encoding (see Details)}
 }
 \value{
-An array of dimensions \code{c(N, 4, L)}.
+An array of dimensions \code{c(N, 4, L)}, or a matrix of dimensions
+\code{c(N, L)} with \code{codes = TRUE}.
 }
 \description{
 Returns the one-hot encoding of genomic intervals of equal width, read
@@ -57,10 +62,19 @@ indexing, i.e. \code{(batch, channels, length)}.)
 For intervals with a 'strand' column, a row with strand -1 (or "-") is
 reverse complemented, as in \code{\link{gseq.extract}}: its encoding is that
 of the reverse complement of the forward sequence. The encoding is computed
-in C++ straight from the sequence store; no character strings are made.
+in C++ straight from the sequence store; no character strings are made. The
+other strands are 1 and 0, or "+", ".", "*" and ""; any other value, NA
+included, is an error.
+
+With \code{codes = TRUE} the result is a matrix of dimensions \code{c(N, L)}
+with one code per base: A is 0, C is 1, G is 2, T is 3, and anything else,
+masked bases and positions outside the chromosome included, is 4. The codes
+are those of pymisha's \code{gseq_onehot(codes=True)}. They start at 0: add 1
+to use them as R indices.
 
 The array takes \code{N * 4 * L} bytes for \code{dtype = "raw"}, 4 times
-that for "integer" and 8 times for "double".
+that for "integer" and 8 times for "double"; a matrix of codes takes a
+quarter of that.
 }
 \examples{
 \dontshow{
@@ -73,6 +87,9 @@ dim(x)
 x[1, , ]
 
 gseq.onehot(c("ACGTN", "acgtn"), dtype = "integer")[2, , ]
+
+# one code per base
+gseq.onehot("ACGTN", dtype = "integer", codes = TRUE)
 
 }
 \seealso{

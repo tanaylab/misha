@@ -29,6 +29,7 @@ local_quantile2d_db <- function(env = parent.frame()) {
     x <- sample(quantile2d_sizes[["chr1"]], 3000) - 1
     y <- pmin(pmax(x + round(rnorm(length(x), 0, 30000)), 0), quantile2d_sizes[["chr1"]] - 1)
     contacts <- withr::local_tempfile(fileext = ".tsv")
+    withr::local_options(scipen = 100) # (write.table() writes 1e+05 otherwise)
     write.table(
         data.frame(
             chrom1 = "chr1", start1 = x, end1 = x + 1, chrom2 = "chr1", start2 = y, end2 = y + 1,

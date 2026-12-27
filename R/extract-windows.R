@@ -21,10 +21,19 @@
 #' For intervals with a 'strand' column, a row with strand -1 (or "-") is
 #' reverse complemented, as in \code{\link{gseq.extract}}: its encoding is that
 #' of the reverse complement of the forward sequence. The encoding is computed
-#' in C++ straight from the sequence store; no character strings are made.
+#' in C++ straight from the sequence store; no character strings are made. The
+#' other strands are 1 and 0, or "+", ".", "*" and ""; any other value, NA
+#' included, is an error.
+#'
+#' With \code{codes = TRUE} the result is a matrix of dimensions \code{c(N, L)}
+#' with one code per base: A is 0, C is 1, G is 2, T is 3, and anything else,
+#' masked bases and positions outside the chromosome included, is 4. The codes
+#' are those of pymisha's \code{gseq_onehot(codes=True)}. They start at 0: add 1
+#' to use them as R indices.
 #'
 #' The array takes \code{N * 4 * L} bytes for \code{dtype = "raw"}, 4 times
-#' that for "integer" and 8 times for "double".
+#' that for "integer" and 8 times for "double"; a matrix of codes takes a
+#' quarter of that.
 #'
 #' @param x intervals of equal width (a data frame or the name of an intervals
 #' set), or a character vector of sequences of equal length
@@ -41,7 +50,10 @@
 #' Only for intervals. A row with an NA start or end is an error;
 #' \code{end = Inf} masks to the chromosome end. Fractional coordinates are
 #' rounded down and a negative one is 0.
-#' @return An array of dimensions \code{c(N, 4, L)}.
+#' @param codes if TRUE, return one code per base (0 to 4) instead of the
+#' one-hot encoding (see Details)
+#' @return An array of dimensions \code{c(N, 4, L)}, or a matrix of dimensions
+#' \code{c(N, L)} with \code{codes = TRUE}.
 #' @seealso \code{\link{gseq.extract}}, \code{\link{gextract.windows}}
 #' @keywords ~extract ~DNA ~sequence
 #' @examples
@@ -56,13 +68,19 @@
 #'
 #' gseq.onehot(c("ACGTN", "acgtn"), dtype = "integer")[2, , ]
 #'
+#' # one code per base
+#' gseq.onehot("ACGTN", dtype = "integer", codes = TRUE)
+#'
 #' @export gseq.onehot
-gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "double"), mask = NULL) {
+gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "double"), mask = NULL, codes = FALSE) {
     if (is.null(x)) {
-        stop("Usage: gseq.onehot(x, pad = FALSE, dtype = \"raw\", mask = NULL)", call. = FALSE)
+        stop("Usage: gseq.onehot(x, pad = FALSE, dtype = \"raw\", mask = NULL, codes = FALSE)", call. = FALSE)
     }
     if (!is.logical(pad) || length(pad) != 1 || is.na(pad)) {
         stop("pad must be TRUE or FALSE", call. = FALSE)
+    }
+    if (!is.logical(codes) || length(codes) != 1 || is.na(codes)) {
+        stop("codes must be TRUE or FALSE", call. = FALSE)
     }
     dtype <- .gonehot_dtype(dtype)
     if (!is.null(mask)) {
@@ -73,8 +91,8 @@ gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "doub
         if (!is.null(mask)) {
             stop("mask needs x given as intervals of the genome", call. = FALSE)
         }
-        res <- .gcall("C_gseq_onehot_strings", x, FALSE, dtype)
-        return(.gonehot_dimnames(res))
+        res <- .gcall("C_gseq_onehot_strings", x, FALSE, dtype, codes)
+        return(if (codes) res else .gonehot_dimnames(res))
     }
 
     .gcheckroot()
@@ -89,8 +107,8 @@ gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "doub
     }
     w <- .gonehot_width(x$start, x$end)
     chroms <- as.character(.gchroms(as.character(x$chrom)))
-    minus <- .gonehot_minus(x$strand, nrow(x))
-    # the masked cells are set to 0 by the C++ code in the array it makes
+    minus <- .gonehot_minus(x[["strand"]], nrow(x))
+    # the masked cells are set to 0 (codes: 4) by the C++ code in the array it makes
     spans <- if (!is.null(mask)) .gseq_mask_spans(chroms, x$start, x$end, rep(w, nrow(x)), minus, mask)
     if (is.null(spans) || !nrow(spans)) {
         spans <- list(row = NULL, from = NULL, to = NULL)
@@ -99,9 +117,9 @@ gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "doub
     }
     res <- .gcall(
         "C_gseq_onehot", chroms, as.numeric(x$start), as.numeric(w), minus,
-        pad, dtype, spans$row, spans$from, spans$to, .misha_env()
+        pad, dtype, codes, spans$row, spans$from, spans$to, .misha_env()
     )
-    .gonehot_dimnames(res)
+    if (codes) res else .gonehot_dimnames(res)
 }
 
 .gonehot_dtype <- function(dtype) {
@@ -134,18 +152,40 @@ gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "doub
     w
 }
 
+# A strand column as numbers -1, 0 and 1. Any other value is an error, as where the C++ code reads
+# intervals. Callers take the column with [["strand"]]: $strand of a data frame also matches a column
+# whose name only starts with "strand".
+.gstrand_values <- function(strand) {
+    if (!length(strand)) {
+        return(numeric(0))
+    }
+    if (anyNA(strand)) {
+        stop(sprintf("Invalid strand value (NA) at index %d", which(is.na(strand))[1]), call. = FALSE)
+    }
+    if (is.character(strand) || is.factor(strand)) {
+        return(.gparse_strand_vec(strand, "the strand column"))
+    }
+    if (!is.numeric(strand)) {
+        stop("The strand column must hold numbers or labels (\"+\", \"-\", \".\")", call. = FALSE)
+    }
+    bad <- which(!(strand %in% c(-1, 0, 1)))
+    if (length(bad)) {
+        stop(sprintf("Invalid strand value %g at index %d", strand[bad[1]], bad[1]), call. = FALSE)
+    }
+    as.numeric(strand)
+}
+
 # TRUE for the rows with strand -1 or "-"
 .gonehot_minus <- function(strand, n = length(strand)) {
     if (is.null(strand)) {
         return(logical(n))
     }
-    neg <- if (is.numeric(strand)) strand == -1 else as.character(strand) == "-"
-    neg %in% TRUE
+    .gstrand_values(strand) == -1
 }
 
 # The sets of a list of intervals with their strands in one form, so that rbind keeps them: a set
 # without a strand column gets no strand (0, or "." among labels) when another has one, and labels
-# become numbers when some sets have numbers.
+# become numbers when some sets have numbers. The strands are not checked here.
 .gwindows_set_strands <- function(sets) {
     has <- vapply(sets, function(iv) "strand" %in% names(iv), logical(1))
     numeric <- vapply(sets[has], function(iv) is.numeric(iv$strand), logical(1))
@@ -161,6 +201,21 @@ gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "doub
         }
         iv
     })
+}
+
+# Warns of the caller's columns that gextract.windows drops: those with the name of a column of the
+# result, and the second of two with one name (cols: the names that every set has; the others are not
+# returned, as documented).
+.gwindows_warn_dropped <- function(sets, cols, has_tracks) {
+    taken <- intersect(c("index", "set", if (has_tracks) c("signal_start", "signal_end")), unlist(lapply(sets, names)))
+    twice <- intersect(unlist(lapply(sets, function(iv) names(iv)[duplicated(names(iv))])), cols)
+    dropped <- union(taken, twice)
+    if (length(dropped)) {
+        warning(sprintf(
+            "gextract.windows drops columns of the intervals whose name is taken by the result or by an earlier column: %s",
+            paste0("'", dropped, "'", collapse = ", ")
+        ), call. = FALSE)
+    }
 }
 
 #' Fixed-width windows as arrays for machine learning
@@ -229,7 +284,8 @@ gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "doub
 #' \code{\link{gextract.matrix}} returns for the bin (e.g. the mean of a dense
 #' track; use a virtual track with \code{func = "sum"} for sums).
 #' @param use_strand if TRUE, rows with strand -1 are reverse complemented (see
-#' Details)
+#' Details), and a strand other than -1, 0, 1, "+", "-", ".", "*" and "", NA
+#' included, is an error. If FALSE, the strand is not used.
 #' @param exclude intervals whose overlapping windows are dropped, or NULL
 #' @param min_counts,max_counts bounds on the sum of 'count_track' over the
 #' signal window (inclusive), or NULL
@@ -248,7 +304,9 @@ gseq.onehot <- function(x = NULL, pad = FALSE, dtype = c("raw", "integer", "doub
 #' 'chrom', 'start' and 'end' of the sequence window (jitter included), the
 #' 'strand' column if any, 'signal_start' and 'signal_end' with tracks, the
 #' other columns of 'intervals', 'index' (the row in 'intervals', 1-based) and,
-#' for a list, 'set'}
+#' for a list, 'set'. Columns of 'intervals' named 'index', 'set' or, with
+#' tracks, 'signal_start' and 'signal_end' are dropped with a warning, and so is
+#' the second of two columns with the same name}
 #' \item{dropped}{the dropped rows: 'index' and 'reason'}
 #' @seealso \code{\link{gseq.onehot}}, \code{\link{gextract.matrix}},
 #' \code{\link{gseq.extract}}
@@ -345,14 +403,24 @@ gextract.windows <- function(intervals = NULL,
         sets <- lapply(intervals, load1)
         labels <- if (is.null(names(sets))) seq_along(sets) else names(sets)
         set <- rep(labels, vapply(sets, nrow, integer(1)))
+        if (use_strand) {
+            for (i in seq_along(sets)) {
+                tryCatch(.gstrand_values(sets[[i]][["strand"]]), error = function(e) {
+                    stop(sprintf("Set %s: %s", labels[i], conditionMessage(e)), call. = FALSE)
+                })
+            }
+        }
         sets <- .gwindows_set_strands(sets)
         cols <- Reduce(intersect, lapply(sets, names))
+        .gwindows_warn_dropped(sets, cols, !is.null(tracks))
         intervals <- do.call(rbind, lapply(sets, function(iv) as.data.frame(iv)[, cols, drop = FALSE]))
         rownames(intervals) <- NULL
     } else {
         intervals <- load1(intervals)
+        .gwindows_warn_dropped(list(intervals), names(intervals), !is.null(tracks))
     }
     n0 <- nrow(intervals)
+    minus <- .gonehot_minus(if (use_strand) intervals[["strand"]], n0)
     starts <- intervals$start
     ends <- intervals$end
     if (!is.numeric(starts) || !is.numeric(ends) || any(!is.finite(starts)) || any(!is.finite(ends)) ||
@@ -403,11 +471,9 @@ gextract.windows <- function(intervals = NULL,
                 }
                 rm(m)
             }
-            if (use_strand) {
-                neg <- which(.gonehot_minus(intervals$strand, n0)[keep])
-                if (length(neg)) {
-                    y[neg, , ] <- y[neg, , num_bins:1, drop = FALSE]
-                }
+            neg <- which(minus[keep])
+            if (length(neg)) {
+                y[neg, , ] <- y[neg, , num_bins:1, drop = FALSE]
             }
         }
         dimnames(y) <- list(NULL, track_names, NULL)
@@ -434,7 +500,7 @@ gextract.windows <- function(intervals = NULL,
     if (sequence) {
         x <- .gcall(
             "C_gseq_onehot", chroms[keep], as.numeric(seq_start[keep]), win_len,
-            .gonehot_minus(if (use_strand) intervals$strand else NULL, n0)[keep], FALSE, dtype, NULL, NULL, NULL, .misha_env()
+            minus[keep], FALSE, dtype, FALSE, NULL, NULL, NULL, .misha_env()
         )
         x <- .gonehot_dimnames(x)
     }
@@ -443,8 +509,8 @@ gextract.windows <- function(intervals = NULL,
         chrom = intervals$chrom[keep], start = seq_start[keep], end = seq_start[keep] + win_len,
         stringsAsFactors = FALSE
     )
-    if (!is.null(intervals$strand)) {
-        out$strand <- intervals$strand[keep]
+    if (!is.null(intervals[["strand"]])) {
+        out$strand <- intervals[["strand"]][keep]
     }
     if (!is.null(tracks)) {
         out$signal_start <- sig_start[keep]

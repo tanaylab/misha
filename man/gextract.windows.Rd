@@ -43,7 +43,8 @@ sequence only. Its names, if any, name the second dimension of 'y'.}
 track; use a virtual track with \code{func = "sum"} for sums).}
 
 \item{use_strand}{if TRUE, rows with strand -1 are reverse complemented (see
-Details)}
+Details), and a strand other than -1, 0, 1, "+", "-", ".", "*" and "", NA
+included, is an error. If FALSE, the strand is not used.}
 
 \item{exclude}{intervals whose overlapping windows are dropped, or NULL}
 
@@ -69,7 +70,9 @@ NULL}
 'chrom', 'start' and 'end' of the sequence window (jitter included), the
 'strand' column if any, 'signal_start' and 'signal_end' with tracks, the
 other columns of 'intervals', 'index' (the row in 'intervals', 1-based) and,
-for a list, 'set'}
+for a list, 'set'. Columns of 'intervals' named 'index', 'set' or, with
+tracks, 'signal_start' and 'signal_end' are dropped with a warning, and so is
+the second of two columns with the same name}
 \item{dropped}{the dropped rows: 'index' and 'reason'}
 }
 \description{

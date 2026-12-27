@@ -203,7 +203,7 @@ gseq.edit.transplant <- function(intervals, source, row = NULL) {
         stop(sprintf("%s: %d source intervals for %d edits", fn, nrow(source), n), call. = FALSE)
     }
     pick <- if (nrow(source) == 1) rep(1L, n) else seq_len(n)
-    strand <- ifelse(.gonehot_minus(source$strand, nrow(source)), -1L, 1L)
+    strand <- ifelse(.gonehot_minus(source[["strand"]], nrow(source)), -1L, 1L)
     .gseq_edit_table(intervals, row, intervals$start, intervals$end, list(
         op = "copy",
         chrom_src = as.character(source$chrom)[pick],
